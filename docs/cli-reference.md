@@ -201,7 +201,7 @@ Run the image-specific legacy differential test separately:
 python3 tests/rom_replay.py --exe build/emu98-cli --rom /path/to/owned-flash.bin
 ```
 
-The replay checks seven raw LCD hashes, including Roadstar's home screen. Add `--nor-timed` to verify six supported frames and the inherited strict-NOR Roadstar rejection (not a passing Roadstar workload).
+The replay checks seven raw LCD hashes, including Roadstar's home screen. Add `--nor-timed` to check the same frames with timed NOR and verify that both program operations complete without rejected commands.
 
 Run the optional native storage/recovery integration test with your own exact historical baseline:
 

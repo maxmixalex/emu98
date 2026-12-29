@@ -708,7 +708,6 @@ void CalculatorWindow::install_skin(const QString& path) {
     }
     display_.skin_foreground = QColor(skin.lcd_on);
     display_.skin_background = QColor(skin.lcd_off);
-    screen->set_palette(display_.current());
     screen->present(observed);
     calculator_ = replacement;
     screen_ = screen;
@@ -725,10 +724,10 @@ void CalculatorWindow::install_skin(const QString& path) {
         lcd_dock_->setWidget(dock_screen_);
         if (previous)
             previous->deleteLater();
-        dock_screen_->set_palette(display_.current());
         dock_screen_->present(observed);
         set_split_display(split_display_);
     }
+    apply_lcd_palette();
     apply_rotations();
     update_manual_skin(this);
     calculator_->setFocus(Qt::OtherFocusReason);
@@ -944,14 +943,17 @@ void CalculatorWindow::apply_lcd_palette() {
     auto palette = display_.current();
     const auto observed = observation();
     const bool powered = observed.loaded && observed.lcd_enabled && !observed.deep_standby;
+    if (observed.profile.id == fx_sh3_slim_boot.id)
+        palette.backlit = observed.slim_backlight;
     if (!powered)
         palette.backlit = false;
+    last_slim_backlight_ = observed.slim_backlight;
     screen_->set_palette(palette);
     if (dock_screen_)
         dock_screen_->set_palette(palette);
     if (backlight_action_) {
         backlight_action_->setEnabled(powered);
-        backlight_action_->setChecked(powered && display_.current().backlit);
+        backlight_action_->setChecked(palette.backlit);
     }
     last_lcd_powered_ = powered;
 }
@@ -962,7 +964,7 @@ void CalculatorWindow::refresh_backlight() {
 
 void CalculatorWindow::refresh_backlight(const RuntimeObservation& observed) {
     const bool powered = observed.loaded && observed.lcd_enabled && !observed.deep_standby;
-    if (powered != last_lcd_powered_) {
+    if (powered != last_lcd_powered_ || last_slim_backlight_ != observed.slim_backlight) {
         if (!powered) {
             shift_pending_ = false;
             display_.backlight_enabled = false;
@@ -982,6 +984,12 @@ void CalculatorWindow::select_lcd_palette(const QString& id) {
 void CalculatorWindow::toggle_backlight() {
     const auto observed = observation();
     if (!observed.loaded || !observed.lcd_enabled || observed.deep_standby) {
+        apply_lcd_palette();
+        return;
+    }
+    if (observed.profile.id == fx_sh3_slim_boot.id) {
+        if (!playback_locked() && !storage_dialog_active_ && !import_future_)
+            runtime_.call([](Session& session) { session.machine().key("LIGHT"); });
         apply_lcd_palette();
         return;
     }
@@ -1706,7 +1714,7 @@ void CalculatorWindow::build_docks() {
     lcd_dock_->setObjectName(QStringLiteral("lcd-dock"));
     dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_, false);
     dock_screen_->setMinimumSize(256, 128);
-    dock_screen_->set_palette(display_.current());
+    apply_lcd_palette();
     dock_screen_->present(observation());
     lcd_dock_->setWidget(dock_screen_);
     addDockWidget(Qt::LeftDockWidgetArea, lcd_dock_);
@@ -2480,6 +2488,8 @@ void CalculatorWindow::debug_edit_register() {
 void CalculatorWindow::press(const std::string& key) {
     if (playback_locked() || !observation().loaded || import_future_ || storage_dialog_active_)
         return;
+    if ((key == "LIGHT" || key == "HELP") && observation().profile.id != fx_sh3_slim_boot.id)
+        return;
     try {
         auto& count = held_[key];
         if (count == 0) {
@@ -2491,7 +2501,8 @@ void CalculatorWindow::press(const std::string& key) {
             } else {
                 const auto light_key =
                     rom_identity_.board == BoardVariant::fd10_pro ? "ALPHA" : "OPTN";
-                if (key == light_key && (shift_pending_ || held_.contains("SHIFT")))
+                if (observation().profile.id != fx_sh3_slim_boot.id && key == light_key &&
+                    (shift_pending_ || held_.contains("SHIFT")))
                     toggle_backlight();
                 shift_pending_ = false;
             }
@@ -2790,7 +2801,9 @@ void CalculatorWindow::update_identity() {
     if (observation().loaded)
         rom_identity_ = runtime_.call([](Session& session) { return session.baseline_identity(); });
     if (backlight_action_)
-        hint(backlight_action_, rom_identity_.board == BoardVariant::fd10_pro
+        hint(backlight_action_, observation().profile.id == fx_sh3_slim_boot.id
+                                    ? "Toggle backlight (LIGHT)"
+                                : rom_identity_.board == BoardVariant::fd10_pro
                                     ? "Toggle backlight (SHIFT, then ALPHA)"
                                     : "Toggle backlight (SHIFT, then OPTN)");
 }
@@ -3741,8 +3754,12 @@ void CalculatorWindow::sample_gif() {
         return;
     }
     const auto palette = display_.current();
+    const bool backlit =
+        observed.lcd_enabled && !observed.deep_standby &&
+        (observed.profile.id == fx_sh3_slim_boot.id ? observed.slim_backlight : palette.backlit);
+    const auto background = backlit ? palette.backlight : palette.background;
     try {
-        gif_->append(observed.lcd, palette.foreground.rgb(), palette.background.rgb(), gif_delay_);
+        gif_->append(observed.lcd, palette.foreground.rgb(), background.rgb(), gif_delay_);
     } catch (const std::exception&) {
         stop_gif();
     }

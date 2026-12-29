@@ -23,9 +23,11 @@ QKeySequence sequence(const QString& text) {
     return QKeySequence::fromString(text, QKeySequence::PortableText);
 }
 } // namespace
-HostBindings default_host_bindings(bool surveying) {
+HostBindings default_host_bindings(bool surveying, bool slim) {
     HostBindings result;
-    for (const auto& key : key_bindings(surveying ? "fx-fd10-pro" : gii_sh4a.id))
+    for (const auto& key : key_bindings(surveying ? "fx-fd10-pro"
+                                        : slim    ? fx_sh3_slim_boot.id
+                                                  : gii_sh4a.id))
         result.emplace(key.name, QStringList{});
     const auto assign = [&result](const std::string& key, Qt::Key host,
                                   Qt::Key alternate = Qt::Key_unknown) {
@@ -51,6 +53,10 @@ HostBindings default_host_bindings(bool surveying) {
     for (const char c : std::string_view("0123456789.+-*/^(),"))
         if (result.contains(std::string(1, c)))
             assign(std::string(1, c), Qt::Key(c));
+    if (slim && !surveying) {
+        assign("HELP", Qt::Key_H);
+        assign("LIGHT", Qt::Key_L);
+    }
     if (surveying) {
         assign("PROG", Qt::Key_P);
         assign("DMS", Qt::Key_D);
@@ -64,7 +70,8 @@ HostBindings default_host_bindings(bool surveying) {
 }
 
 bool valid_host_bindings(const HostBindings& bindings) {
-    const auto defaults = default_host_bindings(bindings.contains("SIDE_EXE"));
+    const auto defaults =
+        default_host_bindings(bindings.contains("SIDE_EXE"), bindings.contains("HELP"));
     if (bindings.size() != defaults.size())
         return false;
     std::set<int> used;
@@ -121,8 +128,9 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings, boo
     int row = 0;
     auto key_font = table->font();
     key_font.setStyleStrategy(QFont::PreferNoShaping); // Keep AC/ON as five literal characters.
-    for (const auto& key :
-         key_bindings(bindings.contains("SIDE_EXE") ? "fx-fd10-pro" : gii_sh4a.id)) {
+    for (const auto& key : key_bindings(bindings.contains("SIDE_EXE") ? "fx-fd10-pro"
+                                        : bindings.contains("HELP")   ? fx_sh3_slim_boot.id
+                                                                      : gii_sh4a.id)) {
         const auto& values = bindings.at(std::string(key.name));
         auto* label =
             new QTableWidgetItem(QString::fromLatin1(key.name.data(), qsizetype(key.name.size())));
@@ -160,17 +168,17 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings, boo
                 table->cellWidget(table->currentRow(), table->currentColumn())))
             editor->clear();
     });
-    QObject::connect(defaults_button, &QPushButton::clicked, page,
-                     [table, surveying = bindings.contains("SIDE_EXE")] {
-                         const auto defaults = default_host_bindings(surveying);
-                         for (int r = 0; r < table->rowCount(); ++r) {
-                             const auto values =
-                                 defaults.at(table->item(r, 0)->text().toStdString());
-                             for (int col = 1; col <= 2; ++col)
-                                 qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))
-                                     ->setKeySequence(sequence(values.value(col - 1)));
-                         }
-                     });
+    QObject::connect(
+        defaults_button, &QPushButton::clicked, page,
+        [table, surveying = bindings.contains("SIDE_EXE"), slim = bindings.contains("HELP")] {
+            const auto defaults = default_host_bindings(surveying, slim);
+            for (int r = 0; r < table->rowCount(); ++r) {
+                const auto values = defaults.at(table->item(r, 0)->text().toStdString());
+                for (int col = 1; col <= 2; ++col)
+                    qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))
+                        ->setKeySequence(sequence(values.value(col - 1)));
+            }
+        });
     return page;
 }
 

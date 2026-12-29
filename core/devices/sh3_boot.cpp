@@ -326,7 +326,9 @@ void Machine::service_sh3_sd_dma() {
             continue;
         const auto source = sd_->source_;
         if ((receiving && source != SdController::TransferSource::media &&
-             source != SdController::TransferSource::scr) ||
+             source != SdController::TransferSource::scr &&
+             source != SdController::TransferSource::status &&
+             source != SdController::TransferSource::written) ||
             (transmitting && source != SdController::TransferSource::media_write))
             continue;
         auto src = reg(base), dst = reg(base + 4), count = reg(base + 8) & 0xffffffu;

@@ -40,16 +40,53 @@
 
 namespace emu98::desktop {
 namespace {
+// CompletionItemKind values from the Language Server Protocol.
+Ink suggestion_role(int kind) {
+    switch (kind) {
+    case 2:
+    case 3:
+    case 4:
+        return Ink::function;
+    case 5:
+    case 10:
+        return Ink::property;
+    case 6:
+        return Ink::variable;
+    case 7:
+    case 8:
+    case 13:
+    case 22:
+    case 25:
+        return Ink::type;
+    case 9:
+        return Ink::module;
+    case 12:
+    case 20:
+    case 21:
+        return Ink::constant;
+    case 14:
+        return Ink::keyword;
+    case 24:
+        return Ink::op;
+    default:
+        return Ink::text;
+    }
+}
 class SuggestionRow final : public QStyledItemDelegate {
   public:
     SuggestionRow(QAbstractItemView* list, const QHash<QString, QJsonObject>& items,
-                  const QString& prefix)
-        : QStyledItemDelegate(list), items_(items), prefix_(prefix) {}
+                  const QString& prefix, const QString& language)
+        : QStyledItemDelegate(list), items_(items), prefix_(prefix), language_(language) {}
     QSize sizeHint(const QStyleOptionViewItem& opt, const QModelIndex& index) const override {
         auto size = QStyledItemDelegate::sizeHint(opt, index);
         if (items_.isEmpty())
             return size;
-        return {std::clamp(size.width() + 185, 280, 480), size.height() + 5};
+        const auto label = index.data().toString();
+        auto face = opt.font;
+        ink_style(suggestion_role(items_.value(label)["kind"].toInt()), language_).apply(face);
+        const QFontMetrics metrics(face);
+        return {std::clamp(metrics.horizontalAdvance(label) + 185, 280, 480),
+                std::max(metrics.height(), size.height()) + 5};
     }
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override {
@@ -95,13 +132,15 @@ class SuggestionRow final : public QStyledItemDelegate {
         painter->setPen(selected ? fg : option.palette.color(QPalette::Link));
         painter->drawText(QRect(area.topLeft(), QSize(25, area.height())), Qt::AlignCenter, glyph);
         int x = area.left() + 30;
+        const auto style = ink_style(suggestion_role(kind), language_);
+        style.apply(face);
         qsizetype pos = 0;
         for (const QChar ch : label) {
             const bool matched =
                 pos < prefix_.size() && ch.toCaseFolded() == prefix_[pos].toCaseFolded();
             if (matched)
                 ++pos;
-            face.setBold(matched);
+            face.setBold(matched || style.bold);
             painter->setFont(face);
             painter->setPen(!matched || selected ? fg : option.palette.color(QPalette::Link));
             const int width = painter->fontMetrics().horizontalAdvance(ch);
@@ -128,17 +167,13 @@ class SuggestionRow final : public QStyledItemDelegate {
   private:
     const QHash<QString, QJsonObject>& items_;
     const QString& prefix_;
+    const QString& language_;
 };
 } // namespace
 CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent), gutter_(this), completion_(&options_, this) {
-    auto fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    fixed.setPointSize(zoom_points_);
-    fixed.setStyleStrategy(QFont::PreferNoShaping);
-    setFont(fixed);
     show_types_ = QSettings().value("editor/inlayTypes", false).toBool();
     setLineWrapMode(QPlainTextEdit::NoWrap);
-    setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
     gutter_.setObjectName(QStringLiteral("code-line-numbers"));
     gutter_.installEventFilter(this);
     gutter_.setToolTip(ui("Click a chevron to fold or unfold a block."));
@@ -174,15 +209,12 @@ CodeEditor::CodeEditor(QWidget* parent)
             gutter_.update(0, area.y(), gutter_.width(), area.height());
     });
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &CodeEditor::mark_line);
-    resize_gutter();
-    refresh_colors();
     completion_.setObjectName(QStringLiteral("code-completion"));
     completion_.setWidget(this);
     completion_.setCaseSensitivity(Qt::CaseInsensitive);
-    // Keep the C/O in AC/ON from shaping into a percent-sign ligature.
-    completion_.popup()->setFont(fixed);
-    completion_.popup()->setItemDelegate(
-        new SuggestionRow(completion_.popup(), completion_items_, completion_prefix_));
+    completion_.popup()->setItemDelegate(new SuggestionRow(completion_.popup(), completion_items_,
+                                                           completion_prefix_, language_.id));
+    refresh_colors();
     connect(&completion_, qOverload<const QString&>(&QCompleter::activated), this,
             &CodeEditor::insert_completion);
     analysis_.setSingleShot(true);
@@ -249,11 +281,7 @@ void CodeEditor::set_type_hints(bool enabled) {
 QFont CodeEditor::hint_font() const {
     auto f = font();
     f.setPointSizeF(std::max(6.0, f.pointSizeF() * .85));
-    const auto style = ink_style(Ink::inlay_type, language_.id);
-    f.setBold(style.bold);
-    f.setItalic(style.italic);
-    f.setUnderline(style.underline);
-    f.setStrikeOut(style.strike);
+    ink_style(Ink::inlay_type, language_.id).apply(f);
     return f;
 }
 int CodeEditor::hint_width(const QString& label) const {
@@ -307,18 +335,21 @@ void CodeEditor::refresh_colors() {
     colors.setColor(QPalette::Base, color(Ink::background));
     colors.setColor(QPalette::Text, color(Ink::text));
     colors.setColor(QPalette::AlternateBase, color(Ink::gutter));
+    // Line numbers need the scheme's contrast even if the application
+    // palette uses the opposite light/dark setting.
+    auto numbers = color(Ink::text);
+    numbers.setAlphaF(.74);
+    colors.setColor(QPalette::PlaceholderText, numbers);
     colors.setColor(QPalette::Highlight, color(Ink::selection));
     colors.setColor(QPalette::HighlightedText,
                     color(Ink::selection).lightness() < 135 ? Qt::white : Qt::black);
     setPalette(colors);
-    for (auto* highlighter : document()->findChildren<QSyntaxHighlighter*>())
-        highlighter->rehighlight();
+    zoom_to(zoom_points_);
     mark_line();
 }
 void CodeEditor::configure(CodeLanguage language) {
     language_ = std::move(language);
     close_signature();
-    zoom_to(zoom_points_);
     lsp_.open(language_.id, language_.path, language_.graph_modules);
     semantic_.clear();
     type_hints_.clear();
@@ -334,8 +365,11 @@ void CodeEditor::configure(CodeLanguage language) {
 void CodeEditor::zoom_to(int points) {
     QScopedValueRollback guard(highlighting_, true);
     zoom_points_ = std::clamp(points, 8, 40);
-    auto face = font();
+    auto face = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    ink_style(Ink::text, language_.id).apply(face);
     face.setPointSize(zoom_points_);
+    // Keep the C/O in AC/ON from shaping into a percent-sign ligature.
+    face.setStyleStrategy(QFont::PreferNoShaping);
     setFont(face);
     completion_.popup()->setFont(face);
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
@@ -517,24 +551,25 @@ bool CodeEditor::eventFilter(QObject* target, QEvent* event) {
         if (top > area.bottom())
             break;
         const auto number = block.blockNumber();
+        const int height = qRound(blockBoundingRect(block).height());
         painter.setPen(
             palette().color(number == current ? QPalette::Text : QPalette::PlaceholderText));
         if (number + 1 == error_line_)
             painter.setPen(error_color());
-        painter.drawText(0, top, gutter_.width() - fold_width() - 3, fontMetrics().height(),
+        painter.drawText(0, top, gutter_.width() - fold_width() - 3, height,
                          Qt::AlignRight | Qt::AlignVCenter, QString::number(number + 1));
         if (breakpoints_.contains(number + 1)) {
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing);
             painter.setPen(Qt::NoPen);
             painter.setBrush(color(Ink::breakpoint));
-            painter.drawEllipse(QPoint(8, top + fontMetrics().height() / 2), 5, 5);
+            painter.drawEllipse(QPoint(8, top + height / 2), 5, 5);
             painter.restore();
         }
         if (foldable(number)) {
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing);
-            painter.translate(gutter_.width() - fold_width() / 2, top + fontMetrics().height() / 2);
+            painter.translate(gutter_.width() - fold_width() / 2, top + height / 2);
             if (block.userData())
                 painter.rotate(-90);
             painter.setPen(QPen(palette().color(QPalette::Text), 1.4, Qt::SolidLine, Qt::RoundCap,
@@ -856,8 +891,12 @@ void CodeEditor::insert_completion(const QString& completion) {
 
 void CodeEditor::resize_gutter() {
     const auto rect = contentsRect();
-    const int width = fontMetrics().horizontalAdvance(QString::number(std::max(99, blockCount()))) +
-                      12 + fold_width() + (language_.breakpoint ? 14 : 0);
+    const auto metrics = fontMetrics();
+    int widest = 0;
+    for (char digit = '0'; digit <= '9'; ++digit)
+        widest = std::max(widest, metrics.horizontalAdvance(QLatin1Char(digit)));
+    const int digits = int(QString::number(std::max(99, blockCount())).size());
+    const int width = widest * digits + 12 + fold_width() + (language_.breakpoint ? 14 : 0);
     setViewportMargins(width, 0, 0, 0);
     gutter_.setGeometry(rect.left(), rect.top(), width, rect.height());
 }
@@ -1252,12 +1291,13 @@ void CodeEditor::display(QTextBrowser* view, const CodeHint& info, const QPoint&
         QStringLiteral(
             "QTextBrowser { color:%1; background:%2; border:1px solid %3; border-radius:5px; }")
             .arg(fg.name(), tint(4), tint(24)));
-    const auto face = font().family().toHtmlEscaped();
+    InkStyle base;
+    base.family = font().family();
     const auto visible = display_label(info);
     view->setAccessibleDescription(info.signature);
     const auto code = [&](bool sample) {
-        return QStringLiteral("<div style=\"font-family:'%1';font-size:%2pt;\">%3</div>")
-            .arg(face, QString::number(std::min(zoom_points_, 22)),
+        return QStringLiteral("<div style=\"%1font-size:%2pt;\">%3</div>")
+            .arg(base.css(), QString::number(std::min(zoom_points_, 22)),
                  hints::markup(visible, language_.id, sample));
     };
     QStringList pieces;

@@ -1,8 +1,8 @@
 # 1. Introduction
 
-[CASIO Python](python.en.md) » 1. Introduction　|　[previous](python.en.md)　|　[next](python-02-lexical.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 1. Introduction  |  [Previous](python-language.en.md)  |  [Next](python-02-lexical.en.md)
 
-This reference specifies the syntax and semantics of programs executed by CASIO Python. Chapters 2 through 10 cover tokens, objects, execution, expressions, statements and modules. The [library reference](python-11-builtins.en.md) describes built-in functions and modules.
+This reference specifies the syntax and semantics of programs executed by CASIO Python. Chapters 2 through 10 cover tokens, objects, execution, expressions, statements and modules. The [library reference](python-library.en.md) describes built-in functions and modules.
 
 ## 1.1. Notation
 
@@ -23,7 +23,7 @@ Choose CASIO Python under **Tools → Program editor**. A loaded ROM without PYT
 | File name | Start with a letter. Use up to eight ASCII letters or digits, then `.py`. |
 | Location | Keep the entry script and modules together in the storage root. |
 | Text | Use the ASCII subset of UTF-8. Indent with spaces. |
-| Calculator editor | The fx-9750GIII 3.40 editor accepts 150 lines of 127 characters each. |
+| Calculator editor | The fx-9750GIII 3.50 editor accepts 150 lines of 127 characters each. |
 
 These limits apply to on-device editing. Emu98 can open longer files. Execution also requires sufficient interpreter memory.
 
@@ -40,5 +40,3 @@ The following results were obtained by running imports on OS 3.50 and 3.71 in Em
 **Implementation note.** On-device source editing, parsing, and execution impose separate limits. A long file may run even when it exceeds the editor's line limit. A successful parse does not resolve module names. Execution of an unavailable import raises `ImportError`.
 
 **Implementation note.** The implementation described here is the MicroPython port on monochrome calculators. Version notes refer to calculator OS releases. A desktop Python version alone does not determine which constructs or modules are available.
-
-[CASIO Python](python.en.md) » 1. Introduction　|　[previous](python.en.md)　|　[next](python-02-lexical.en.md)

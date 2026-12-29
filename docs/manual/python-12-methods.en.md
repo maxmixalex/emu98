@@ -1,6 +1,6 @@
 # Built-in types
 
-[CASIO Python](python.en.md) » Built-in types　|　[previous](python-11-builtins.en.md)　|　[next](python-12-types-exceptions.en.md)
+[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » Built-in types  |  [Previous](python-11-builtins.en.md)  |  [Next](python-12-types-exceptions.en.md)
 
 ## Truth value testing
 
@@ -249,4 +249,34 @@ print("-".join(fields))          # 2-5-9
 print("n={}".format(len(fields)))  # n=3
 ```
 
-[CASIO Python](python.en.md) » Built-in types　|　[previous](python-11-builtins.en.md)　|　[next](python-12-types-exceptions.en.md)
+## Bytes and integers
+
+A `bytes` object is an immutable sequence of bytes. `b"AB"[0]` yields the integer `65`, while `b"AB"[:1]` yields `b"A"`. Convert text to bytes with `bytes("AB", "utf-8")` and back with `str(b"AB", "utf-8")`. On the calculator, `str` has no `encode` method, and `bytes` has no `decode` method.
+
+`int.from_bytes(data, byteorder)`
+
+Interpret a byte string as a nonnegative integer. With `"big"` the most significant byte comes first. With `"little"` the least significant byte comes first. `int.from_bytes(b"AB", "big")` evaluates to `65 * 256 + 66`, or `16706`.
+
+`int.to_bytes(length, byteorder)`
+
+Return `length` bytes in the specified order. Supply both arguments explicitly. Before writing a fixed-width field, check that the value fits. OS 3.50 truncates high bytes when the length is too small. For example, `(258).to_bytes(1, "big")` yields `b"\x02"`.
+
+```python
+n = 258
+if 0 <= n < 65536:
+    data = n.to_bytes(2, "big")
+    print(data[0], data[1])            # 1 2
+    print(int.from_bytes(data, "big")) # 258
+```
+
+## Replacement fields and separators
+
+An empty field `{}` in `str.format` takes the next argument. A number selects a position, starting at `0`. The format specifier after a colon controls width and precision. `"{:03d}".format(7)` pads to three digits with leading zeros. `"{:.2f}".format(1.234)` keeps two decimal places.
+
+```python
+print("{1}, {0}".format(2, 5))    # 5, 2
+print("x={:03d}".format(7))       # x=007
+print("a b c".rsplit(" ", 1))     # ['a b', 'c']
+```
+
+For splitting on whitespace from the right, `rsplit()` accepts no arguments. OS 3.50 raises `NotImplementedError` for `rsplit(None, 1)`. Specify a separator when limiting the number of splits.

@@ -182,7 +182,8 @@ void SdController::set_inserted(bool inserted) {
     inserted_ = inserted;
     clear_transfer();
     response_.fill(0);
-    app_ = ready_ = selected_ = false;
+    app_ = ready_ = selected_ = four_bit_ = false;
+    written_blocks_ = 0;
     info1_ &= ~5u;
     info2_ &= ~0x37fu;
     // SDHI INFO1 card-remove and card-insert are latched status bits. Keep
@@ -193,6 +194,7 @@ void SdController::clear_transfer() {
     source_ = TransferSource::none;
     fifo_offset_ = 0;
     fifo_size_ = pos_ = 0;
+    block_size_ = 512;
     info2_ &= ~0x300u;
     write_block_.fill(0);
     cached_sector_.reset();
@@ -205,14 +207,22 @@ u32 SdController::read(u32 off, unsigned n) {
     case 0x1e:
         return info2_ | 0x2080;
     case 0x30: {
-        if ((source_ != TransferSource::scr && source_ != TransferSource::media) ||
+        if (source_ == TransferSource::none || source_ == TransferSource::media_write ||
             pos_ + 2 > fifo_size_)
             throw Fault("SDHI FIFO underflow");
         std::array<u8, 2> data{};
         try {
             if (source_ == TransferSource::scr)
                 std::copy_n(scr_.begin() + pos_, 2, data.begin());
-            else if (file_) {
+            else if (source_ == TransferSource::status) {
+                // SD Status [511:510] DAT_BUS_WIDTH. No protected area or
+                // performance class is advertised by the emulated card.
+                if (!pos_ && four_bit_)
+                    data[0] = 0x80;
+            } else if (source_ == TransferSource::written) {
+                data[0] = u8(written_blocks_ >> (24 - pos_ * 8));
+                data[1] = u8(written_blocks_ >> (16 - pos_ * 8));
+            } else if (file_) {
                 // The hardware FIFO exposes halfwords, but the backing file is
                 // read once per sector, not once per guest MMIO access.
                 const u64 offset = fifo_offset_ + pos_;
@@ -262,7 +272,8 @@ void SdController::write(u32 off, unsigned n, u32 value) {
         if (!(v & 1)) {
             info1_ = info2_ = 0;
             response_.fill(0);
-            app_ = ready_ = selected_ = false;
+            app_ = ready_ = selected_ = four_bit_ = false;
+            written_blocks_ = 0;
             regs_[0xd8 / 2] = 0;
             clear_transfer();
         }
@@ -325,6 +336,7 @@ void SdController::write_fifo(u16 value) {
             throw;
         }
         ++sectors_written_;
+        ++written_blocks_;
         ++media_change_count_;
         write_block_.fill(0);
         if (pos_ == fifo_size_) {
@@ -359,7 +371,8 @@ void SdController::command(u16 word) {
     info2_ &= ~0x37fu;
     clear_transfer();
     if (cmd == 0) {
-        selected_ = ready_ = false;
+        selected_ = ready_ = four_bit_ = false;
+        written_blocks_ = 0;
         info1_ |= 1;
         return;
     }
@@ -376,17 +389,24 @@ void SdController::command(u16 word) {
             info1_ |= 1;
             return;
         }
-        if (selected_ && (cmd == 6 || cmd == 23 || cmd == 42)) {
-            response_short(0x900);
-            info1_ |= 1;
-            return;
-        }
-        if (selected_ && cmd == 51) {
-            response_short(0x900);
-            source_ = TransferSource::scr;
-            fifo_size_ = u32(scr_.size());
-            block_size_ = 8;
-            info2_ |= 0x100;
+        // SD Physical Layer §4.3.9: only defined application commands
+        // acknowledge APP_CMD. Others retain the ordinary CMD meaning.
+        if (selected_ &&
+            (cmd == 6 || cmd == 13 || cmd == 22 || cmd == 23 || cmd == 42 || cmd == 51)) {
+            u32 status = 0x920; // TRAN, READY_FOR_DATA, APP_CMD
+            if (cmd == 6) {
+                if (arg & 1)
+                    status |= 1u << 22; // Reserved data bus width.
+                else
+                    four_bit_ = (arg & 2) != 0;
+            } else if (cmd == 13 || cmd == 22 || cmd == 51) {
+                source_ = cmd == 13   ? TransferSource::status
+                          : cmd == 22 ? TransferSource::written
+                                      : TransferSource::scr;
+                fifo_size_ = block_size_ = cmd == 13 ? 64 : cmd == 22 ? 4 : u32(scr_.size());
+                info2_ |= 0x100;
+            }
+            response_short(status);
             info1_ |= 1;
             return;
         }
@@ -397,7 +417,7 @@ void SdController::command(u16 word) {
         break;
     case 55:
         app_ = true;
-        response_short(0x120);
+        response_short(selected_ ? 0x920 : 0x120);
         break;
     case 2:
     case 10:
@@ -446,6 +466,8 @@ void SdController::command(u16 word) {
             info2_ |= 8;
             return;
         }
+        if (writing)
+            written_blocks_ = 0;
         source_ = writing ? TransferSource::media_write : TransferSource::media;
         fifo_offset_ = offset;
         fifo_size_ = count * 512;

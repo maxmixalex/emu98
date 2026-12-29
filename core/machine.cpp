@@ -42,7 +42,8 @@ constexpr IrqMap irqmap[] = {
     {0xc20, 6, 8, 5, 2},     {0xc40, 6, 4, 5, 4},    {0x900, 4, 4, 2, 1},    {0xd00, 8, 12, 6, 16},
     {0xfa0, 11, 12, 8, 2},   {0x800, 4, 12, 1, 1},   {0x820, 4, 12, 1, 2},   {0x840, 4, 12, 1, 4},
     {0x860, 4, 12, 1, 8},    {0xb80, 5, 8, 5, 16},   {0xba0, 5, 8, 5, 32},   {0xaa0, 10, 12, 10, 2},
-    {0xa20, 5, 4, 9, 2},     {0xbe0, 5, 12, 5, 128}, {0x560, 1, 12, 4, 8},   {0xc00, 6, 12, 5, 1}};
+    {0xa80, 10, 12, 10, 1},  {0xac0, 10, 12, 10, 4}, {0xa20, 5, 4, 9, 2},    {0xbe0, 5, 12, 5, 128},
+    {0x560, 1, 12, 4, 8},    {0xc00, 6, 12, 5, 1}};
 constexpr u32 sh4a_dmaor = 0xfe008060;
 constexpr std::array<u32, 6> sh4a_dma_channels{0xfe008020, 0xfe008030, 0xfe008040,
                                                0xfe008050, 0xfe008070, 0xfe008080};
@@ -523,7 +524,7 @@ int Machine::irq_priority(u32 event, bool& masked) const {
         // SH7705-compatible ADC and CASIO's custom RTC-clock timer.
         if (event >= 0x400 && event <= 0x440 && !(event & 0x1fu))
             return int((reg(0xfffffee2) >> (12u - (event - 0x400) / 8u)) & 15u);
-        if (event == 0x480 || event == 0x4a0)
+        if (event == 0x480 || event == 0x4a0 || event == 0x4c0)
             return int(reg(0xfffffee2) & 15u);
         if (event == 0x700)
             return int((reg(0xa4000018) >> 12) & 15u);
@@ -588,6 +589,7 @@ void Machine::key(std::string_view name, std::string_view action) {
         keys_.fill(0);
         tap_queue_.clear();
         tap_active_ = 0;
+        tap_next_ = tap_release_ = 0;
         key_down_at_.clear();
         key_release_at_.clear();
         dirty_ = true;
@@ -616,13 +618,13 @@ void Machine::key(std::string_view name, std::string_view action) {
         tap_queue_.push_back(code);
     else if (action == "down") {
         key_release_at_.erase(code);
-        key_down_at_[code] = cpu.cycles;
+        key_down_at_.try_emplace(code, cpu.cycles);
         key_matrix(7 - (code & 15), code >> 4, true);
     } else if (action == "up") {
         auto j = key_down_at_.find(code);
         if (j != key_down_at_.end() && cpu.cycles < j->second + 3 * scan_period(profile))
             key_release_at_[code] = j->second + 3 * scan_period(profile);
-        else
+        else if (code != tap_active_ && !key_release_at_.contains(code))
             key_matrix(7 - (code & 15), code >> 4, false);
         key_down_at_.erase(code);
     } else
@@ -654,14 +656,17 @@ void Machine::scan_keys() {
 void Machine::drive_keys() {
     for (auto i = key_release_at_.begin(); i != key_release_at_.end();) {
         if (cpu.cycles >= i->second) {
-            key_matrix(7 - (i->first & 15), i->first >> 4, false);
+            if (tap_active_ != i->first)
+                key_matrix(7 - (i->first & 15), i->first >> 4, false);
             i = key_release_at_.erase(i);
         } else
             ++i;
     }
     if (tap_active_) {
         if (cpu.cycles >= tap_release_) {
-            key_matrix(7 - (tap_active_ & 15), tap_active_ >> 4, false);
+            // The contact closes while either input source owns the switch.
+            if (!key_down_at_.contains(tap_active_) && !key_release_at_.contains(tap_active_))
+                key_matrix(7 - (tap_active_ & 15), tap_active_ >> 4, false);
             tap_active_ = 0;
             tap_next_ = cpu.cycles + 3 * scan_period(profile);
         }
@@ -755,7 +760,14 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         }
         if (!(a & 0x10000))
             return lcd_counter_ & 3;
-        return (lcd_reg_ == 7 || lcd_reg_ == 10) ? lcd[(lcd_row_ & 63) * 16 + (lcd_col_ & 15)] : 0;
+        if (lcd_reg_ != 7 && lcd_reg_ != 10)
+            return 0;
+        u32 result = 0;
+        for (unsigned i = 0; i < n; ++i) {
+            result = result << 8 | lcd_cell();
+            advance_lcd();
+        }
+        return result;
     }
     if (b == 0xa44b0000) {
         if (o < 12) {
@@ -877,7 +889,51 @@ bool Machine::lcd_display_enabled() const noexcept {
 }
 const std::array<u8, 1024>& Machine::visible_lcd() const noexcept {
     static constexpr std::array<u8, 1024> blank{};
-    return lcd_display_enabled() ? lcd : blank;
+    if (!lcd_display_enabled())
+        return blank;
+    if (ml_lcd_)
+        return lcd;
+    // The Slim panel is wired in the opposite COM and SEG directions. At
+    // reset its OS selects 0x03 for the same bitmap other boards show at 0x0f.
+    const unsigned wiring = profile.id == fx_sh3_slim_boot.id ? 12u : 0u;
+    const auto mode = reg(0xb4010000, 15 ^ wiring) ^ wiring;
+    if (!(mode & 2))
+        return blank; // Icon-only mode
+    const auto z = reg(0xb4010005) & 63u;
+    if (!z && mode == 15)
+        return lcd;
+    for (unsigned y = 0; y < 64; ++y) {
+        const auto row = ((mode & 8 ? y : 63 - y) + z) & 63;
+        for (unsigned x = 0; x < 16; ++x) {
+            auto bits = lcd[row * 16 + x];
+            if (!(mode & 4)) {
+                bits = u8(((bits & 0x55u) << 1) | ((bits >> 1) & 0x55u));
+                bits = u8(((bits & 0x33u) << 2) | ((bits >> 2) & 0x33u));
+                bits = u8((bits << 4) | (bits >> 4));
+            }
+            lcd_scanout_[y * 16 + x] = bits;
+        }
+    }
+    return lcd_scanout_;
+}
+u8& Machine::lcd_cell() {
+    const auto page = lcd_reg_ == 10 ? lcd_col_ & 15u : lcd_col_ % 20u;
+    if (lcd_reg_ == 7 && lcd_row_ == 64)
+        return lcd_extra_[256 + page];
+    const unsigned row = lcd_row_ & 63u;
+    if (page >= 16)
+        return lcd_extra_[row * 4 + page - 16];
+    return lcd[row * 16 + page];
+}
+void Machine::advance_lcd() {
+    // T6K11 CSE controls both R7 reads and writes (datasheet, pp. 23-28).
+    // The later controller's streaming interface (R10) has 16 visible pages.
+    if (lcd_reg_ == 10)
+        lcd_col_ = (lcd_col_ + 1) & 15;
+    else if (lcd_counter_ < 2)
+        lcd_col_ = u8((lcd_col_ + (lcd_counter_ ? 1 : 19)) % 20);
+    else if (lcd_row_ != 64)
+        lcd_row_ = (lcd_row_ + (lcd_counter_ == 3 ? 1 : 63)) & 63;
 }
 bool Machine::examination_mode() const noexcept {
     // The stock OS marks the preserved CASIOMEM backup during an exam.
@@ -1032,14 +1088,14 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
                 continue;
             }
             if (!(a & 0x10000)) {
-                lcd_reg_ = ch;
+                lcd_reg_ = ch & 15u;
                 continue;
             }
             switch (lcd_reg_) {
             case 0: {
-                const bool was_enabled = lcd_display_enabled();
+                const auto previous = reg(0xb4010000, 15);
                 regs_[0xb4010000] = ch & 0x0fu;
-                if (was_enabled != lcd_display_enabled())
+                if (previous != (ch & 15u))
                     ++lcd_generation;
                 break;
             }
@@ -1053,9 +1109,15 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             case 1:
                 lcd_counter_ = ch & 3;
                 break;
+            case 5:
+                if (reg(0xb4010005) != (ch & 63u)) {
+                    regs_[0xb4010005] = ch & 63u;
+                    ++lcd_generation;
+                }
+                break;
             case 4:
                 if (ch & 128)
-                    lcd_row_ = ch & 63;
+                    lcd_row_ = ch & 64 ? ch & 63 : 64;
                 else
                     lcd_col_ = ch & 31;
                 break;
@@ -1067,20 +1129,14 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
                 break;
             case 7:
             case 10: {
-                auto& p = lcd[(lcd_row_ & 63) * 16 + (lcd_col_ & 15)];
+                auto& p = lcd_cell();
                 ++lcd_writes;
                 if (p != ch) {
                     p = ch;
-                    ++lcd_generation;
+                    if (lcd_reg_ == 10 || (lcd_row_ < 64 && lcd_col_ < 16))
+                        ++lcd_generation;
                 }
-                if (lcd_reg_ == 10 || lcd_counter_ == 1)
-                    lcd_col_ = (lcd_col_ + 1) & 15;
-                else if (!lcd_counter_)
-                    lcd_col_ = (lcd_col_ - 1) & 15;
-                else if (lcd_counter_ == 3)
-                    lcd_row_ = (lcd_row_ + 1) & 63;
-                else
-                    lcd_row_ = (lcd_row_ - 1) & 63;
+                advance_lcd();
                 break;
             }
             default:

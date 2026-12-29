@@ -94,7 +94,9 @@ class SdController {
     friend class SnapshotCodec;
     friend class Machine;
     friend class Session;
-    enum class TransferSource : std::uint8_t { none, scr, media, media_write };
+    enum class TransferSource : std::uint8_t { none, scr, media, media_write, status, written };
+    bool four_bit_ = false;
+    std::uint32_t written_blocks_ = 0; // Complete blocks of the most recent CMD24/25.
     std::vector<std::uint8_t> image_;
     std::optional<SparseSdImage> sparse_;
     std::shared_ptr<FileSdImage> file_;

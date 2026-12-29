@@ -303,8 +303,11 @@ template <class Port> void Sh4Executor<Port>::dsp_packet(u16 op) {
         auto after = addr;
         if (mode >= 2) {
             after += mode == 2 ? width : cpu.r[index];
-            if ((cpu.sr & modulo) && u16(addr) == u16(cpu.dsp.mod))
-                after = (addr & 0xffff0000u) | (cpu.dsp.mod >> 16);
+            // SH4AL-DSP §3.2.2. ME is MOD[31:16], MS is MOD[15:0].
+            // DMY wins if software sets both bits. MOVS never wraps.
+            const auto enabled = cpu.sr & 0x800u ? 0x800u : cpu.sr & 0x400u;
+            if (modulo && modulo == enabled && u16(addr) == (cpu.dsp.mod >> 16))
+                after = (addr & 0xffff0000u) | u16(cpu.dsp.mod);
         }
         const auto raw = cpu.dsp.reg[reg];
         const auto value = reg == 13 || reg == 15 ? detail::sx8(raw) : width == 2 ? raw >> 16 : raw;

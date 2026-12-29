@@ -62,6 +62,54 @@ u32 le32(std::span<const u8> bytes, std::size_t offset) {
            (u32(bytes[offset + 3]) << 24);
 }
 
+void lcd_pages() {
+    const auto image = fixture();
+    Session session(make(image));
+    auto& m = session.machine();
+    constexpr u32 select = 0xb4000000, data = 0xb4010000;
+    const auto address = [](Machine& guest, u8 row, u8 page) {
+        guest.write(select, 1, 4);
+        guest.write(data, 1, row);
+        guest.write(data, 1, page);
+        guest.write(select, 1, 7);
+    };
+    address(m, 0xc0, 19);
+    m.write(data, 2, 0x5541);
+    require(m.lcd[0] == 0x41 && m.lcd[3] == 0, "T6K11 page 19 wraps to 0");
+    address(m, 0x80, 0);
+    m.write(data, 1, 0x7e);
+    require(m.lcd[0] == 0x41, "Icon data aliases visible RAM");
+    const auto saved = session.save_snapshot();
+    auto fork = session.fork();
+    require(le32(saved, 8) == 19 && fork.save_snapshot() == saved,
+            "Hidden LCD pages must survive snapshots");
+    auto& g = fork.machine();
+    address(g, 0x80, 0);
+    require(g.read(data, 1) == 0x7e, "Icon flag readback");
+    address(g, 0xc0, 19);
+    require(g.read(data, 2) == 0x5541, "Display read strobe advances the page");
+    g.write(select, 1, 1);
+    g.write(data, 1, 0);
+    address(g, 0xc0, 0);
+    require(g.read(data, 1) == 0x41 && g.read(data, 1) == 0x55, "Page decrement wrap");
+    g.write(select, 1, 1);
+    g.write(data, 1, 3);
+    address(g, 0xff, 0);
+    g.write(data, 1, 0x03);
+    require(g.read(data, 1) == 0x41, "Row increment wrap");
+    g.write(select, 1, 5);
+    g.write(data, 1, 63);
+    require(g.visible_lcd()[0] == 3 && g.visible_lcd()[16] == 0x41 && g.lcd[0] == 0x41,
+            "Z start line changes scanout only");
+    g.write(select, 1, 0);
+    g.write(data, 1, 11);
+    require(g.visible_lcd()[0] == 0xc0, "Segment shift direction");
+    g.write(data, 1, 7);
+    require(g.visible_lcd()[63 * 16] == 3, "Common scan direction");
+    g.write(data, 1, 13);
+    require(g.visible_lcd()[0] == 0, "Icon-only mode");
+}
+
 void rtc_calendar() {
     const auto image = fixture();
     Session session(make(image));
@@ -96,7 +144,7 @@ void rtc_calendar() {
                     guest->read(base + 0x0a, 1) == 0x29 && guest->read(base + 0x0c, 1) == 2 &&
                     guest->read(base + 0x0e, 2) == 0x2024,
                 "RTC midnight carries through leap day and weekday");
-        require(guest->read(base + 0x1c, 1) == 9, "Enabled RTC second alarm latches at midnight");
+        require(guest->read(base + 0x1c, 1) == 0x89, "RTC alarm and carry latch at midnight");
         guest->write(base + 0x1c, 1, 8);
         require(guest->read(base + 0x1c, 1) == 8, "RTC alarm acknowledges by writing zero");
         guest->write(base + 2, 1, 0x42);
@@ -115,6 +163,107 @@ void rtc_calendar() {
     std::cout << "PASS programmable RTC calendar, leap carry and v10 snapshot\n";
 }
 
+void rtc_events() {
+    constexpr u32 base = 0xa413fec0;
+    const auto image = fixture();
+    {
+        Machine m(image);
+        const auto hz = m.profile.model_ips;
+        m.cpu.sleeping = true;
+        m.set_sr(MD | IMASK);
+        m.write(base + 0x1e, 1, 0x1b);
+        for (unsigned tick = 1; tick <= 256; ++tick) {
+            const auto edge = (hz * tick + 255) / 256;
+            m.run(edge - m.cpu.cycles - 1);
+            require(m.read(base + 0x1e, 1) == 0x19, "RTC PEF not asserted before fractional edge");
+            m.run(1);
+            require(m.inspect_hardware().rtc_control2 == 0x99, "RTC PEF latched at tick boundary");
+            m.write(base + 0x1e, 1, 0x19);
+        }
+        require(m.read(base + 2, 1) == 1, "256 periodic edges align with one calendar second");
+    }
+    {
+        std::vector<u8> rom(fx_sh3_boot.flash_bytes, 0xff);
+        std::copy_n("CASIOWIN", 8, rom.begin() + fx_sh3_boot.signature_offset);
+        constexpr std::array<u8, 4> loop{0xaf, 0xfe, 0, 9};
+        std::copy(loop.begin(), loop.end(), rom.begin());
+        constexpr std::array<u8, 12> literals{0xff, 0xff, 0xff, 0x82, 0xff, 0xff,
+                                              0xff, 0xec, 0xff, 0xff, 0xfe, 0xc0};
+        std::copy(literals.begin(), literals.end(), rom.begin() + 0x100);
+        Machine sh3(rom, true, std::nullopt, fx_sh3_boot.id);
+        sh3.cpu.sleeping = true;
+        sh3.set_sr(MD | IMASK | BL);
+        sh3.cpu.vbr = 0x88000000;
+        sh3.write(sh3.cpu.vbr + 0x600, 2, 0x0009);
+        sh3.write(0xfffffee2, 2, 8);
+        sh3.write(0xfffffedc, 1, 0x10);
+        sh3.run(sh3.profile.model_ips + 1);
+        require(sh3.cpu.sleeping && sh3.read(0xfffffedc, 1) == 0x90,
+                "SH3 RTC carry flag remains pending with IMASK set");
+        sh3.set_sr(MD | BL);
+        sh3.run(1);
+        require(!sh3.cpu.sleeping && sh3.cpu.interrupts == 1 && sh3.read(0xa4000000, 4) == 0x4c0,
+                "SH3 RTC carry wakes SLEEP at INTEVT2 0x4c0");
+    }
+    {
+        Machine m(image);
+        m.set_sr(MD | BL | IMASK);
+        m.cpu.pc = 0x88001000;
+        m.write(m.cpu.pc, 4, 0x001b0009); // SLEEP, NOP
+        m.write(0xa4080028, 2, 0xa000);
+        m.write(base + 0x10, 1, 0x81);
+        m.write(base + 0x1c, 1, 0x18);
+        m.write(base + 0x1e, 1, 0x69);
+        m.run(m.profile.model_ips + 2);
+        require(m.cpu.sleeping && !m.cpu.interrupts && m.cpu.pc == 0x88001002,
+                "An IRQ masked in SR does not resume SH4A SLEEP");
+        m.set_sr(MD | BL);
+        m.run(1);
+        require(!m.cpu.sleeping && m.cpu.interrupts == 1 && m.read(0xff000028, 4) == 0xa80 &&
+                    m.cpu.spc == 0x88001002 && (m.cpu.ssr & BL),
+                "Simultaneous RTC events take the alarm first even with BL set");
+        m.write(base + 0x1c, 1, 0x98);
+        m.cpu.sleeping = true;
+        m.run(1);
+        require(m.read(0xff000028, 4) == 0xaa0, "RTC periodic precedes carry");
+        m.write(base + 0x1e, 1, 0x69);
+        m.cpu.sleeping = true;
+        m.run(1);
+        require(m.read(0xff000028, 4) == 0xac0, "RTC carry remains pending");
+    }
+    for (bool alarm : {false, true}) {
+        Machine m(image);
+        m.write(0xa4150020, 4, 0x20); // SH7305 native standby
+        const auto hz = m.profile.model_ips;
+        m.cpu.sleeping = true;
+        m.set_sr(MD);
+        m.cpu.vbr = 0x88000000;
+        m.write(m.cpu.vbr + 0x600, 4, 0xaffe0009);
+        m.write(0xa4080028, 2, 0xa000);
+        m.write(0xa40800a8, 1, alarm ? 1 : 4);
+        if (alarm)
+            m.write(base + 0x10, 1, 0x81);
+        m.write(base + 0x1c, 1, alarm ? 8 : 16);
+        m.run(hz - 1);
+        require(!(m.read(base + 0x1c, 1) & 0x81), "No early RTC status flag");
+        auto recovered = SnapshotCodec::load(SnapshotCodec::save(m, image), image);
+        for (auto* guest : {&m, recovered.get()}) {
+            guest->run(3);
+            require(guest->deep_standby() && !guest->cpu.interrupts &&
+                        (guest->read(base + 0x1c, 1) & 0x81) == (alarm ? 0x81u : 0x80u),
+                    "RTC flags advance independently of IMR10");
+            guest->write(0xa40800e8, 1, alarm ? 1 : 4);
+            guest->run(4);
+            require(!guest->cpu.sleeping && guest->cpu.interrupts == 1 &&
+                        guest->read(0xff000028, 4) == (alarm ? 0xa80u : 0xac0u),
+                    "Unmasking RTC alarm and carry selects the corresponding event");
+            guest->write(base + 0x1c, 1, alarm ? 8 : 16);
+            guest->run(2);
+            require(!(guest->read(base + 0x1c, 1) & 0x81),
+                    "Acknowledged RTC flag stays clear within the same second");
+        }
+    }
+}
 void clock_snapshot() {
     const auto image = fixture();
     Session session(make(image));
@@ -359,7 +508,7 @@ void compatibility() {
     m.set_breakpoint(0xa0000004);
     m.add_breakpoint(0xa0000008);
     m.write(0xb4000000, 1, 4);
-    m.write(0xb4010000, 1, 0x80);
+    m.write(0xb4010000, 1, 0xc0);
     m.write(0xb4010000, 1, 0);
     m.write(0xb4000000, 1, 7);
     m.write(0xb4010000, 1, 0x81);
@@ -702,6 +851,84 @@ void sized_media_and_led() {
     std::cout << "PASS sized SD and LED pulse snapshot\n";
 }
 
+void sd_application_commands() {
+    Session s(make(fixture()));
+    auto& m = s.machine();
+    m.attach_sparse_sd(SparseSdImage::formatted(4ull * 1024 * 1024 * 1024), true);
+    const auto w = [&](u32 offset, u16 value) { m.write(SdController::base + offset, 2, value); };
+    const auto r = [&](u32 offset) { return m.read(SdController::base + offset, 2); };
+    const auto command = [&](u16 cmd, u32 arg = 0) {
+        w(4, u16(arg));
+        w(6, u16(arg >> 16));
+        w(0, cmd);
+    };
+    command(55);
+    command(41, 0x40000000);
+    command(7, 0x10000);
+    const auto app = [&](u16 cmd, u32 arg = 0) {
+        command(55, 0x10000);
+        require(r(0xc) == 0x920, "Selected card stays in TRAN when acknowledging CMD55");
+        command(cmd, arg);
+        require(r(0xc) == 0x920, "Card acknowledges supported application command");
+    };
+    app(6, 2);
+    app(13);
+    require(m.sd()->busy() && (r(0x1e) & 0x100) && r(0x30) == 0x8000,
+            "ACMD13 starts a 4-bit SD Status transfer");
+    const auto status = s.save_snapshot();
+    auto fork = s.fork();
+    require(le32(status, 8) == 18 && fork.save_snapshot() == status,
+            "SD Status snapshot retains the partially read FIFO");
+    for (unsigned i = 1; i < 32; ++i)
+        require(!r(0x30) && !fork.machine().read(SdController::base + 0x30, 2),
+                "SD Status unadvertised fields remain zero");
+    require(!m.sd()->busy() && (r(0x1c) & 4) && !m.sd()->sectors_read() &&
+                s.save_snapshot() == fork.save_snapshot(),
+            "64-byte SD Status ends without a media read");
+    command(13, 0x10000);
+    require(r(0xc) == 0x900 && !m.sd()->busy(), "CMD13 reports only the R1 status");
+    app(6, 0);
+    app(13);
+    require(r(0x30) == 0, "ACMD6 restores the default one-bit bus");
+    command(12);
+
+    w(0x26, 512);
+    w(0xa, 3);
+    command(25, 0x300);
+    for (unsigned i = 0; i < 2 * 256 + 1; ++i)
+        w(0x30, 0x1234);
+    // A legacy V8 card encoded only the FIFO cursor. Remove the V18
+    // prefix to exercise restoration at an interrupted multiblock write.
+    auto legacy = s.save_snapshot();
+    require(le32(legacy, 8) == 18 && le32(legacy, 80) == 8, "V18 wraps the V8 sparse card");
+    legacy[8] = 8;
+    legacy.erase(legacy.begin() + 80, legacy.begin() + 89);
+    for (unsigned i = 0; i < 4; ++i)
+        legacy[12 + i] = u8((legacy.size() - 80) >> (8 * i));
+    reseal(legacy);
+    auto migrated = SnapshotCodec::load(legacy, fixture());
+    require(SnapshotCodec::save(*migrated, fixture()) == s.save_snapshot(),
+            "Legacy SD cursor restores completed blocks before a partial sector");
+    command(12);
+    app(22);
+    require(r(0x30) == 0, "ACMD22 returns a big-endian count");
+    auto counter = s.fork();
+    require(r(0x30) == 2 && counter.machine().read(SdController::base + 0x30, 2) == 2 &&
+                !m.sd()->busy(),
+            "ACMD22 excludes the partial block stopped by CMD12");
+    command(24, 0x300);
+    for (unsigned i = 0; i < 256; ++i)
+        w(0x30, 0x1234);
+    app(22);
+    require(!r(0x30) && r(0x30) == 1 && m.sd()->sectors_written() == 3,
+            "ACMD22 counts only the last write, including unchanged blocks");
+    command(24, 0x300);
+    w(0x30, 0x1234);
+    command(12);
+    app(22);
+    require(!r(0x30) && !r(0x30), "ACMD22 reports zero after an incomplete single write");
+}
+
 void sparse_media() {
     auto image = fixture();
     constexpr u64 size = 32ull * 1024 * 1024 * 1024;
@@ -898,8 +1125,18 @@ void native(const char* path) {
     Session session(make(image));
     session.run(40'000'000);
     require(sha256(session.machine().lcd) ==
-                "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
-            "Original menu");
+                "1b22de68af3abd7b9efad88ed68104c18c0eeff2db06aeb63495e5318e4c1133",
+            "Original menu with a full battery");
+    {
+        // The old pixel fixture captured a one-bar battery. Verify it as
+        // a separate ADC setting rather than dropping the frame check.
+        Machine low(image);
+        low.set_adc_input(low.profile.battery_channel, 470);
+        low.run(40'000'000);
+        require(sha256(low.lcd) ==
+                    "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
+                "Original menu with one battery bar");
+    }
     const auto menu = session.save_snapshot();
     session.machine().key("EXE");
     session.run(1'000'000);
@@ -948,7 +1185,9 @@ int main(int argc, char** argv) {
             native(argv[1]);
         else if (argc == 1) {
             compatibility();
+            lcd_pages();
             rtc_calendar();
+            rtc_events();
             clock_snapshot();
             dma_snapshot();
             hardware_snapshot();
@@ -959,6 +1198,7 @@ int main(int argc, char** argv) {
             peripherals();
             writable_sd();
             sized_media_and_led();
+            sd_application_commands();
             sparse_media();
             giii_snapshot();
         } else

@@ -366,6 +366,15 @@ void synthetic() {
     slim.machine().write(0xa4000122, 1, 0);
     slim.machine().key("F6", "down");
     require(slim.machine().read(0xa4000120, 1) == 0xbf, "Slim named key maps to physical row");
+    slim.machine().key("F6", "release-all");
+    slim.machine().write(0xa4000102, 2, 0x9aaa);
+    slim.machine().key("HELP", "down");
+    require(slim.machine().read(0xa4000120, 1) == 0xfb, "Slim Help uses B6/A2");
+    slim.machine().key("LIGHT", "down");
+    require(slim.machine().read(0xa4000120, 1) == 0xf9, "Slim Light uses B6/A1");
+    slim.machine().key("LIGHT", "release-all");
+    slim.machine().write(0xa4000102, 2, 0xaa6a);
+    slim.machine().key("F6", "down");
     auto slim_fork = slim.fork();
     require(slim_fork.machine().profile.id == fx_sh3_slim_boot.id &&
                 slim_fork.machine().read(0xa4000120, 1) == 0xbf,
@@ -501,6 +510,23 @@ void probe(const char* path, const char* name, std::string_view digest,
     require(sha256(m.visible_lcd()) ==
                 "e93b627753fc1104e20cf63d43ed00fb29cc27c63456db6f7e16e6d4d6aef665",
             "Original MAIN MENU LCD");
+    if (profile.id == fx_sh3_slim_boot.id) {
+        auto copy = session.fork();
+        auto& guest = copy.machine();
+        guest.key("EXE");
+        guest.run(15'000'000);
+        guest.key("LIGHT");
+        guest.run(8'000'000);
+        require(guest.slim_backlight(), "Slim OS activated PD5");
+        guest.key("LIGHT");
+        guest.run(8'000'000);
+        require(!guest.slim_backlight(), "Slim OS deactivated PD5");
+        guest.key("HELP");
+        guest.run(8'000'000);
+        require(sha256(guest.visible_lcd()) ==
+                    "53f511346a180f334704eb829f436c3d0e059e7630de72934f21d8d2c1f1f33c",
+                "Slim OS Help category selector");
+    }
     const auto flash = m.flash_image();
     const std::vector<u8> initialized(flash.begin(), flash.end());
     require(m.nor_status()->programs > 0 && m.nor_status()->erases > 0 &&

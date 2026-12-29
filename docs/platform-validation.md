@@ -27,11 +27,13 @@ exhaustive SuperH ISA validation or a cycle-accurate CPU model.
 
 ## Local regression evidence
 
-On the reference 2.05 image, all seven compatibility-mode LCD hashes and all six
-supported timed-NOR LCD hashes matched the archived baseline. Both 25,000,000
-model-cycle boot snapshots matched the preceding build byte-for-byte, including
-CPU, RAM, device state and the unchanged format. The original ROM digest was
-unchanged. Roadstar remains an explicitly unsupported strict-NOR workload.
+The reference 2.05 replay checks seven LCD frames over 544 million cycles in
+both compatibility and timed NOR modes. The first sample captures the menu
+at 40 million cycles with a full battery. The owned-ROM snapshot test
+retains the one-bar frame as a separate assertion at ADC code 470. The other
+six frame hashes are unchanged, including Roadstar. The timed run completed
+two NOR program operations with zero rejected commands. The input ROM
+digest was unchanged in both runs.
 
 A five-run median using GCC 14 Release builds on the same Linux host measured:
 
@@ -72,7 +74,7 @@ must still pass.
 | --- | --- | --- |
 | Machine | SH7305 2.02/2.05; eight tested SH3 boot/OS pairs | Full SH3 parity, other PCB/OS combinations, GIII/OS 03.xx |
 | CPU / MMU | Standalone selected instruction and TLB tests; native regression | Full ISA, DSP, cache and hardware timing |
-| NOR | Deterministic synthetic timed x16 model | Physical chip timing or hardware power-cut outcomes; strict Roadstar workload |
+| NOR | Deterministic synthetic timed x16 model | Physical chip timing or hardware power-cut outcomes |
 | USB | Virtual native P7 read/write and snapshots on SH7305, SH7337, SH7355 | Complete updater, physical ROM acquisition and USB driver interoperability |
 | SD | SH3 GII FAT16/DMA; SH4A 2.05 compatibility-NOR FAT32 read/write up to 32 GiB | Strict-NOR SH4A initialization, physical timing, other board/OS combinations |
 | Storage | Bounded native virtual P7 import/browse/export and file management | General OS ABI, arbitrary guest file formats |

@@ -1,6 +1,6 @@
-# casioplot — Pixel graphics
+# Pixel graphics (casioplot)
 
-[CASIO Python](python.en.md) » casioplot — Pixel graphics　|　[previous](python-13-random.en.md)　|　[next](python-15-graph.en.md)
+[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » [Graphics and display](python-graphics.en.md) » Pixel graphics (casioplot)  |  [Previous](python-graphics.en.md)  |  [Next](python-15-graph.en.md)
 
 `casioplot` operates on a drawing buffer in memory. Drawing functions modify the buffer immediately. Call `show_screen()` to display the result.
 
@@ -51,5 +51,3 @@ cp.show_screen()
 ```
 
 **See also** On Graph 35+E II, [turtle](python-15-graph.en.md) and [matplotlib.pyplot](python-15-pyplot.en.md) supply additional graphics operations.
-
-[CASIO Python](python.en.md) » casioplot — Pixel graphics　|　[previous](python-13-random.en.md)　|　[next](python-15-graph.en.md)

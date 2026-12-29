@@ -1,6 +1,6 @@
 # Pixel-exact baseline for RDSTAR_3_2_05.BIN only.
 status
-wait 25000000
+wait 40000000
 frame 00-menu.raw
 status
 tap EXE

@@ -1,6 +1,6 @@
 # 2. 词法分析
 
-[CASIO Python](python.zh_CN.md) » 2. 词法分析　|　[上一页](python-01-files.zh_CN.md)　|　[下一页](python-03-collections.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 2. 词法分析  |  [上一页](python-01-files.zh_CN.md)  |  [下一页](python-03-collections.zh_CN.md)
 
 词法分析器将源文件分解为词法单元。解析器所见的语句边界由逻辑行决定。
 
@@ -69,5 +69,3 @@ imaginary ::= (digit+ | float) ("j" | "J")
 ## 2.5. 运算符和分隔符
 
 当相邻字符可以组成多个合法的词法单元时，取尽可能长的一项。例如，`a**b` 中的 `**` 是单个运算符。各运算符的结合方式见[表达式](python-05-expressions.zh_CN.md)。
-
-[CASIO Python](python.zh_CN.md) » 2. 词法分析　|　[上一页](python-01-files.zh_CN.md)　|　[下一页](python-03-collections.zh_CN.md)

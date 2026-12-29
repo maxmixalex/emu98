@@ -1,6 +1,6 @@
 # 3. Data model
 
-[CASIO Python](python.en.md) » 3. Data model　|　[previous](python-02-lexical.en.md)　|　[next](python-04-scope.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 3. Data model  |  [Previous](python-02-lexical.en.md)  |  [Next](python-04-scope.en.md)
 
 ## 3.1. Objects, values and types
 
@@ -50,4 +50,30 @@ print(len(row), row[1])  # 2 9
 
 **See also** [Built-in types](python-12-methods.en.md) for container operations and [Execution model](python-04-scope.en.md) for the scope of names.
 
-[CASIO Python](python.en.md) » 3. Data model　|　[previous](python-02-lexical.en.md)　|　[next](python-04-scope.en.md)
+## 3.5. Hashable objects
+
+Dictionary keys and set elements must be hashable. A key’s hash must remain stable throughout its lifetime. Equal keys must have equal hashes. A list can change in place and cannot serve as a key. A pair of integers in a tuple can represent a fixed coordinate.
+
+```python
+counts = {}
+for point in [(1, 2), (1, 3), (1, 2)]:
+    counts[point] = counts.get(point, 0) + 1
+print(counts[(1, 2)])  # 2
+```
+
+## 3.6. Iteration protocol
+
+The call `iter(obj)` obtains an iterator. Each `next(it)` consumes a value. Exhaustion raises `StopIteration`. A list can provide fresh iterators repeatedly. A shared iterator has a single current position.
+
+```python
+values = [4, 5, 6]
+it = iter(values)
+print(next(it))    # 4
+print(list(it))    # [5, 6]
+print(list(it))    # []
+print(values)      # [4, 5, 6]
+```
+
+## 3.7. Object lifetime
+
+The statement `del x` removes a binding. An object held by a list, dictionary, local variable or closure remains reachable. Losing the last reference does not guarantee immediate memory reclamation. See [reducing peak memory](python-memory.en.md) for allocation failures.

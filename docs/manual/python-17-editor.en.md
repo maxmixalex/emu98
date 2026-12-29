@@ -1,6 +1,6 @@
 # Editor
 
-[CASIO Python](python.en.md) » Editor　|　[previous](python-16-types.en.md)　|　[next](python-18-debug.en.md)
+[CASIO Python](python.en.md) » [Using the calculator and Emu98](python-using.en.md) » Editor  |  [Previous](python-transfer.en.md)  |  [Next](python-18-debug.en.md)
 
 ## Source navigation
 
@@ -34,4 +34,8 @@ Enable inlay type hints under **Settings → Editor → Python**. Open the curre
 
 Following `from` and `import` the editor offers [calculator modules](python-01-files.en.md) and ordinary `.py` files beside the script. The analyzer reads `.pyi` declarations for type information. A declaration alone does not create a transferable dependency.
 
-[CASIO Python](python.en.md) » Editor　|　[previous](python-16-types.en.md)　|　[next](python-18-debug.en.md)
+## Fonts and themes
+
+The scheme manager can assign installed fonts to ordinary text, comments, functions, parameters and inline type hints separately. Unset categories inherit the text font. If a font is absent on another computer the editor uses a fallback. These choices affect display only.
+
+An `.e98editor` file uses `fontName` for the font family and `fontStyle` for styling. To compare one token category, copy a built-in Catppuccin or Rosé Pine scheme to a user scheme and edit the copy.

@@ -1,6 +1,6 @@
 # 5. Expressions
 
-[CASIO Python](python.en.md) » 5. Expressions　|　[previous](python-04-scope.en.md)　|　[next](python-06-statements.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 5. Expressions  |  [Previous](python-04-scope.en.md)  |  [Next](python-06-statements.en.md)
 
 ## 5.1. Atoms and displays
 
@@ -81,4 +81,19 @@ The operands of a binary operator are evaluated from left to right. Precedence d
 
 A call evaluates the callable before the arguments. For example, `f(g(), h())` looks up `f`, calls `g` and `h` in order and finally calls `f`. Assignment evaluates its right-hand side before writing to any [targets](python-06-statements.en.md#section-1).
 
-[CASIO Python](python.en.md) » 5. Expressions　|　[previous](python-04-scope.en.md)　|　[next](python-06-statements.en.md)
+## 5.7. Comprehensions and generator expressions
+
+A list comprehension collects all its results. A generator expression in parentheses yields results on demand. Successive `for` clauses nest from left to right. Each `if` filters combinations produced by the preceding clauses.
+
+```python
+pairs = [(x, y) for x in [1, 2] for y in [2, 3] if x < y]
+print(pairs)  # [(1, 2), (1, 3), (2, 3)]
+squares = (x * x for x in range(4))
+print(sum(squares), list(squares))  # 14 []
+```
+
+The call to `sum` exhausts the iterator. Recreate the generator or retain a list if a second pass is necessary and the data fits in memory.
+
+## 5.8. Bitwise operations
+
+For integers, `x & mask` selects the bits set in the mask, `x | mask` sets them, and `x ^ mask` toggles them. Bitwise inversion satisfies `~x == -x - 1`. To keep just the low eight bits, apply `& 0xff` after inversion.

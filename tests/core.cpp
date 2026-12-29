@@ -182,6 +182,24 @@ static void peripheral_semantics(const std::vector<u8>& rom) {
         m.write(count, 4, 1);
         m.write(chcr, 4, 0x5001);
         expect(m.read(count, 4) == 1, "DMA waits for an unmodeled external request");
+        m.write(0xa4080010, 2, 0xa000);
+        m.write(0xa40800c4, 1, 3);
+        for (u32 offset : {0x10u, 0u}) {
+            m.write(chcr + offset, 4, 0);
+            m.write(sar + offset, 4, 0x88003000);
+            m.write(dar + offset, 4, 0x88004000 + offset);
+            m.write(count + offset, 4, 1);
+            m.write(chcr + offset, 4, 0x5405);
+        }
+        m.set_sr(MD);
+        m.run(2);
+        expect(m.cpu.interrupts == 1 && m.read(0xff000028, 4) == 0x800,
+               "DMA channel 0 wins simultaneous completion, regardless of request order");
+        m.write(chcr, 4, 0);
+        m.set_sr(MD);
+        m.run(2);
+        expect(m.cpu.interrupts == 2 && m.read(0xff000028, 4) == 0x820,
+               "DMA channel 1 stays pending");
     }
 }
 static void clock_semantics(const std::vector<u8>& rom) {
@@ -299,6 +317,34 @@ static void bus_waits(const std::vector<u8>& rom) {
     m.step();
     expect(m.read(0xa4610088, 2) == 0x8000, "Single-step finishes idle ADC");
 }
+static void key_ownership(const std::vector<u8>& rom) {
+    Machine m(rom, true);
+    peripheral_loop(m);
+    m.cpu.sleeping = true;
+    const auto held = [&] { return (m.read(0xa44b0000, 2) & (1 << 10)) != 0; };
+    const auto scan = m.profile.model_ips / 33;
+    m.key("EXE", "down");
+    m.run(2 * scan);
+    m.key("EXE", "down");
+    m.key("EXE", "up");
+    m.key("EXE", "up");
+    expect(held(), "Redundant key-up cancelled hardware hold time");
+    m.key("EXE");
+    m.run(2 * scan);
+    expect(held(), "Deferred release interrupted another tap");
+    m.run(2 * scan);
+    expect(!held(), "Duplicate down extended release or tap did not expire");
+    m.key("", "release-all");
+    m.key("EXE");
+    m.run(20);
+    expect(held(), "Reset left the next tap behind an old inter-key delay");
+    m.key("EXE", "down");
+    m.run(4 * scan);
+    expect(held(), "Tap completion released a physical hold");
+    m.key("EXE", "up");
+    expect(!held(), "Duplicate hold extended release");
+}
+
 static void adc_gate(const std::vector<u8>& rom) {
     Machine m(rom, true);
     peripheral_loop(m);
@@ -529,6 +575,7 @@ int main() {
         peripheral_semantics(rom);
         clock_semantics(rom);
         bus_waits(rom);
+        key_ownership(rom);
         adc_gate(rom);
         adc_idle(rom);
         delay_semantics(rom);
@@ -645,6 +692,8 @@ int main() {
             Machine standby(rom);
             standby.cpu.pc = 0x88001000;
             standby.cpu.sr = MD | BL;
+            standby.cpu.vbr = 0x88002000;
+            standby.write(standby.cpu.vbr + 0x600, 4, 0xaffe0009);
             standby.write(0x88001000, 2, 0x001b); // SLEEP
             standby.write(0x88001002, 2, 0xaffe); // BRA to itself
             standby.write(0x88001004, 2, 0x0009);
@@ -661,6 +710,10 @@ int main() {
             expect(standby.deep_standby(), "Native timer starts in standby");
             standby.run(10'000);
             expect(standby.deep_standby() == (mode != 0), "ETMU3 OFF wake source gating");
+            if (mode == 0)
+                expect(standby.cpu.interrupts == 1 && standby.cpu.spc == 0x88001002 &&
+                           (standby.cpu.ssr & BL) && standby.read(0xff000028, 4) == 0x900,
+                       "Standby wake takes the pending vector, preserving BL and the return PC");
         }
         {
             Machine idle(rom);

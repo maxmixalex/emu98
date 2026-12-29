@@ -1,6 +1,6 @@
-# casioplot — 像素绘图
+# 像素绘图 casioplot
 
-[CASIO Python](python.zh_CN.md) » casioplot — 像素绘图　|　[上一页](python-13-random.zh_CN.md)　|　[下一页](python-15-graph.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » [图形与显示](python-graphics.zh_CN.md) » 像素绘图 casioplot  |  [上一页](python-graphics.zh_CN.md)  |  [下一页](python-15-graph.zh_CN.md)
 
 `casioplot` 在内存中的绘图缓冲区上操作。绘图函数立即更新缓冲区，调用 `show_screen()` 才将结果显示在屏幕上。
 
@@ -51,5 +51,3 @@ cp.show_screen()
 ```
 
 **参见**　Graph 35+E II 另有 [turtle](python-15-graph.zh_CN.md) 和 [matplotlib.pyplot](python-15-pyplot.zh_CN.md) 两个绘图模块。
-
-[CASIO Python](python.zh_CN.md) » casioplot — 像素绘图　|　[上一页](python-13-random.zh_CN.md)　|　[下一页](python-15-graph.zh_CN.md)

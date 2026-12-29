@@ -1,6 +1,6 @@
 # 内置异常
 
-[CASIO Python](python.zh_CN.md) » 内置异常　|　[上一页](python-12-methods.zh_CN.md)　|　[下一页](python-13-math.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » 内置异常  |  [上一页](python-12-methods.zh_CN.md)  |  [下一页](python-numeric.zh_CN.md)
 
 异常处理器按继承关系匹配。捕获某个基类也会捕获其派生类。异常类可直接在 `except` 子句中使用。见[异常处理器的选择](python-09-errors.zh_CN.md)。
 
@@ -107,5 +107,3 @@
 `EOFError`
 
 读取时提前遇到输入末尾。
-
-[CASIO Python](python.zh_CN.md) » 内置异常　|　[上一页](python-12-methods.zh_CN.md)　|　[下一页](python-13-math.zh_CN.md)

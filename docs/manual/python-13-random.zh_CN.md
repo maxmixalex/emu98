@@ -1,6 +1,6 @@
-# random — 生成伪随机数
+# 伪随机数 random
 
-[CASIO Python](python.zh_CN.md) » random — 生成伪随机数　|　[上一页](python-13-math.zh_CN.md)　|　[下一页](python-14-plot.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » [数值与随机数](python-numeric.zh_CN.md) » 伪随机数 random  |  [上一页](python-13-math.zh_CN.md)  |  [下一页](python-graphics.zh_CN.md)
 
 本模块的函数共享一个生成器状态。在同一实现上，设定同一初始状态并按相同顺序调用各函数，可以重现一组样本。
 
@@ -48,4 +48,38 @@ random.seed(42)
 print(a == [random.randint(1, 6) for i in range(4)])  # True
 ```
 
-[CASIO Python](python.zh_CN.md) » random — 生成伪随机数　|　[上一页](python-13-math.zh_CN.md)　|　[下一页](python-14-plot.zh_CN.md)
+## 常见区间
+
+| 调用 | 可能取值 |
+| --- | --- |
+| `random.randrange(3)` | 0, 1, 2 |
+| `random.randrange(1, 8, 2)` | 1, 3, 5, 7 |
+| `random.randrange(6, 0, -2)` | 6, 4, 2 |
+| `random.randint(2, 3)` | 2, 3 |
+
+步长为 0，或沿给定步长无法取到任何元素时，`randrange` 引发 `ValueError`。以序列长度为上界选下标时，`randint(0, len(s))` 有可能等于序列长度。应使用 `randrange(len(s))`，或者直接用 `choice(s)` 选择元素。
+
+## 不放回抽样
+
+每次抽取一个位置，再用最后一项填补它。下一轮的候选区间缩小一个位置。这个算法复制一次输入序列，不会改变调用方传入的列表。
+
+```python
+import random
+
+def draw(values, n):
+    pool = list(values)
+    if n < 0 or n > len(pool):
+        raise ValueError("sample size")
+    picked = []
+    for i in range(n):
+        j = random.randrange(len(pool))
+        picked.append(pool[j])
+        pool[j] = pool[-1]
+        pool.pop()
+    return picked
+
+random.seed(42)
+print(draw(range(1, 11), 3))
+```
+
+不放回针对原序列中的位置。若输入有多个相等的元素，抽到的值仍可能相同。要复现实验，除了种子，还应保留输入顺序和随机函数的调用顺序。

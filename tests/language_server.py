@@ -458,6 +458,106 @@ spx
     ), results["issues"]
 
 
+def check_builtin_members(exe: str) -> None:
+    """Check calculator members without hiding methods on user types."""
+    script = """text = "abc"
+data = b"abc"
+n = 42
+span = range(4)
+z = 2 + 3j
+text.encode()
+data.decode()
+n.bit_length()
+span.count(3)
+text.format()
+text.startswith("a")
+n.to_bytes(1, "big")
+span.start
+z.real
+print("text.encode()")
+# text.encode()
+class Codec:
+    def encode(self): return 1
+codec = Codec()
+codec.encode()
+def convert(str: Codec):
+    return str.encode()
+"""
+    t = Transcript()
+    t.send("init", "initialize")
+    doc = {"uri": "untitled:casio-python"}
+    t.send(
+        "",
+        "textDocument/didOpen",
+        textDocument={**doc, "text": script, "languageId": "casio-python", "version": 1},
+    )
+    t.send("issues", "textDocument/diagnostic", textDocument=doc)
+    for prefix in ("text.en", "data.", "n.", "span.", "z.", "codec.en", "    return str.en"):
+        t.send(
+            prefix,
+            "textDocument/completion",
+            textDocument=doc,
+            position=lsp_position(script, prefix),
+        )
+    results = t.run(exe)
+    diagnostics = results.pop("issues")["items"]
+    assert {
+        issue["range"]["start"]["line"]
+        for issue in diagnostics
+        if issue["code"] == "unavailable-api"
+    } == {5, 6, 7, 8}, diagnostics
+    names = {
+        key: {item["label"] for item in value} for key, value in results.items() if key != "init"
+    }
+    assert "endswith" in names["text.en"] and "encode" not in names["text.en"]
+    assert "lower" in names["data."] and "decode" not in names["data."]
+    assert "to_bytes" in names["n."] and "bit_length" not in names["n."]
+    assert "start" in names["span."] and "count" not in names["span."]
+    assert "real" in names["z."] and "conjugate" not in names["z."]
+    assert "encode" in names["codec.en"] and "encode" in names["    return str.en"]
+    # Incomplete method names on chained calls must work while typing, even
+    # when ty has no declaration for the incomplete expression.
+    t = Transcript()
+    t.send("init", "initialize")
+    for version, line in enumerate(
+        (
+            '"abc".strip().en',
+            "(5).bi",
+            "range(5).co",
+            "class range:\n    def count(self): return 1\nrange().co",
+        ),
+        1,
+    ):
+        if version == 1:
+            t.send(
+                "",
+                "textDocument/didOpen",
+                textDocument={
+                    **doc,
+                    "text": line,
+                    "languageId": "casio-python",
+                    "version": version,
+                },
+            )
+        else:
+            t.send(
+                "",
+                "textDocument/didChange",
+                textDocument={**doc, "version": version},
+                contentChanges=[{"text": line}],
+            )
+        t.send(
+            str(version),
+            "textDocument/completion",
+            textDocument=doc,
+            position=lsp_position(line, line.splitlines()[-1]),
+        )
+    replies = t.run(exe)
+    assert {i["label"] for i in replies["1"]} == {"endswith"}, replies["1"]
+    assert not replies["2"] and not replies["3"]
+    assert "count" in {i["label"] for i in replies["4"]}
+
+
 def check_manual(exe: str) -> None:
     """Validate the published code blocks using the same parsers as the editor."""
     t = Transcript()
@@ -495,4 +595,5 @@ if __name__ == "__main__":
     check_calculator_imports(sys.argv[1])
     check_project(sys.argv[1])
     check_calculator_apis(sys.argv[1])
+    check_builtin_members(sys.argv[1])
     check_manual(sys.argv[1])

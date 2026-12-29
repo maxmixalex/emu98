@@ -51,7 +51,7 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
     links = re.findall(r'href="([^"]+)"', html)
     assert links == [
         f"{stem}.html{fragment}"
-        for stem, fragment in re.findall(r"\]\(([^)]+)\.md(#[\w-]+)?\)", md)
+        for stem, fragment in re.findall(r"\]\(([^)]+)\.md(#[\w.-]+)?\)", md)
     ], name
     for link in links:
         target, _, anchor = link.partition("#")
@@ -64,10 +64,15 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
     if "| --- |" in md:
         assert "<table " in html and "<th " in html and "<td>" in html
     if name.startswith("python"):
-        assert 'class="related"' in html and "navigator.clipboard.writeText(text)" in html
+        assert html.count('class="related"') == 1, name
+        assert "<footer" not in html and "navigator.clipboard.writeText(text)" in html
+        assert "—" not in md and "–" not in md
+        assert html.index('class="related"') < html.index("</p>")
+        if name == f"python-index.{locale}.html":
+            assert len({link for link in links if "#api-" in link}) > 150
         assert html.count('<div class="highlight-python">') == md.count("```python")
         if name == f"python.{locale}.html":
-            assert html.count('class="toc-child"') >= 30
+            assert html.count('class="toc-child"') >= 7
         if name.startswith("python-14-plot"):
             assert html.count('<dl class="py function">') == 5
     if name == f"{locale}.html":
@@ -87,7 +92,14 @@ def check_manual(assets: Path, installed: Path) -> None:
     source = Path(__file__).resolve().parents[1] / "docs" / "manual"
     expected = {p.with_suffix(".html").name for p in source.glob("*.md")}
     manual = ET.parse(assets / "manual.qhp")
-    assert {e.text for e in manual.findall(".//files/file")} == expected
+    assert {e.text for e in manual.findall(".//files/file")} == expected | {"manual.toc"}
+    toc = ET.parse(assets / "manual.toc").getroot()
+    project_toc = manual.find(".//toc")
+    assert project_toc is not None and ET.tostring(toc) == ET.tostring(project_toc)
+    languages = list(toc)
+    assert len(languages) == 2
+    for left, right in zip(languages[0].iter(), languages[1].iter(), strict=True):
+        assert left.attrib["ref"].replace("en.html", "zh_CN.html") == right.attrib["ref"]
     # The native browser keeps history by section number when the language changes.
     for name in sorted(expected):
         if name.endswith(".en.html"):
@@ -110,7 +122,20 @@ def check_manual(assets: Path, installed: Path) -> None:
                 p.with_suffix(".html").name for p in source.glob(f"{stem}-*.{locale}.md")
             )
             assert len(children) >= 7
-            assert [item.get("ref") for item in group] == children
+            if stem == "python":
+                refs = [item.attrib["ref"] for item in group.iter("section") if item is not group]
+                assert sorted(refs) == children
+                top = {item.attrib["ref"].split(".", 1)[0]: item for item in group}
+                for branch in ("tutorial", "library", "language", "using", "howto", "faq"):
+                    assert len(top[f"python-{branch}"]) >= 3
+                library = top["python-library"]
+                assert library.find(f"section[@ref='python-11-builtins.{locale}.html']") is not None
+                assert (
+                    library.find(f"section/section[@ref='python-14-plot.{locale}.html']")
+                    is not None
+                )
+            else:
+                assert [item.get("ref") for item in group] == children
             for child in children:
                 assert f'href="{root}"' in (assets / child).read_text(encoding="utf-8")
     assert seen == expected
@@ -120,8 +145,12 @@ def check_manual(assets: Path, installed: Path) -> None:
     with closing(sqlite3.connect(qch.as_uri() + "?mode=ro", uri=True)) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         stored = db.execute("SELECT Name, Data FROM FileNameTable JOIN FileDataTable ON FileId=Id")
-        pages = {name: zlib.decompress(data[4:]) for name, data in stored if name.endswith(".html")}
-        assert set(pages) == expected
+        pages = {
+            name: zlib.decompress(data[4:])
+            for name, data in stored
+            if name.endswith((".html", ".toc"))
+        }
+        assert set(pages) == expected | {"manual.toc"}
         for name, content in pages.items():
             assert content == (assets / name).read_bytes()
 

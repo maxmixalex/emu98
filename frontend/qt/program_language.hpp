@@ -1,4 +1,5 @@
 #pragma once
+#include <QFontDatabase>
 #include "code_editor.hpp"
 #include "emu98/program_source.hpp"
 #include "localization.hpp"
@@ -191,16 +192,28 @@ class Highlight final : public QSyntaxHighlighter {
         }
         if (!edit_->glyphs().available())
             return;
+        const bool use_text_font = !ink_style(Ink::text, "casio-basic").family.isEmpty();
+        // The transparent text below a native ROM bitmap supplies its caret
+        // cells. A proportional theme font must not distort their advances.
+        auto grid = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        grid.setPointSizeF(edit_->font().pointSizeF());
+        const auto advance = QFontMetricsF(grid).horizontalAdvance(QLatin1Char('0'));
         for (const auto& t : basic_tokens_in(text.toStdString())) {
             if (!t.code || text[t.start] == '\t')
                 continue;
             // Keep the document searchable and accessible. Only glyphs with a
             // verified bitmap are replaced. Preserve all syntax colors.
-            auto hide = [this](int pos, int n, u16 code) {
+            auto hide = [this, &grid, advance, use_text_font, &text](int pos, int n, u16 code) {
+                auto fmt = format(pos);
+                // A scoped family overrides the ROM bitmap. Escape sequences
+                // without a Unicode spelling still represent one calculator glyph.
+                if ((use_text_font || fmt.hasProperty(QTextFormat::FontFamilies)) &&
+                    !(n > 1 && text[pos] == '\\'))
+                    return false;
                 const auto bitmap = edit_->glyphs().columns(code);
                 if (bitmap.empty())
                     return false;
-                auto fmt = format(pos);
+                fmt.setFontFamilies(grid.families());
                 fmt.setProperty(QTextFormat::UserProperty, int(code));
                 fmt.setProperty(QTextFormat::UserProperty + 1,
                                 fmt.hasProperty(QTextFormat::ForegroundBrush)
@@ -209,8 +222,6 @@ class Highlight final : public QSyntaxHighlighter {
                 if (n > 1 || bitmap.size() > 6) {
                     fmt.setProperty(QTextFormat::UserProperty + 2, n);
                     // Width follows display cells, independently of escape or UTF-16 length.
-                    const auto advance =
-                        QFontMetricsF(edit_->font()).horizontalAdvance(QLatin1Char('0'));
                     fmt.setFontLetterSpacingType(QFont::AbsoluteSpacing);
                     fmt.setFontLetterSpacing(edit_->font().letterSpacing() - advance +
                                              advance * (qreal(bitmap.size()) / 6.0) / n);

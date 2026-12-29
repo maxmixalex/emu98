@@ -1,6 +1,6 @@
-# matplotlib.pyplot — Plots and charts
+# Plotting data (matplotlib.pyplot)
 
-[CASIO Python](python.en.md) » matplotlib.pyplot — Plots and charts　|　[previous](python-15-graph.en.md)　|　[next](python-16-types.en.md)
+[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » [Graphics and display](python-graphics.en.md) » Plotting data (matplotlib.pyplot)  |  [Previous](python-15-graph.en.md)  |  [Next](python-language.en.md)
 
 **Availability.** Graph 35+E II, OS 3.50 and 3.71. Import with `from matplotlib import pyplot as plt`. The entries below describe the calculator interface.
 
@@ -57,5 +57,3 @@ Draw an arrow from (x, y). The last two arguments give horizontal and vertical d
 `matplotlib.pyplot.show()`
 
 Display the current figure.
-
-[CASIO Python](python.en.md) » matplotlib.pyplot — Plots and charts　|　[previous](python-15-graph.en.md)　|　[next](python-16-types.en.md)

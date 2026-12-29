@@ -1,6 +1,6 @@
 # 类型标注
 
-[CASIO Python](python.zh_CN.md) » 类型标注　|　[上一页](python-15-pyplot.zh_CN.md)　|　[下一页](python-17-editor.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » 类型标注  |  [上一页](python-grammar.zh_CN.md)  |  [下一页](python-howto.zh_CN.md)
 
 ## 函数注解
 
@@ -31,4 +31,19 @@ cp.show_screen()
 
 实测解释器会对变量注解 `count: int = 0` 引发 `SyntaxError`，可使用 `count = 0`。`from __future__ import annotations` 依赖计算器未提供的模块。发送程序时保留源文件中的导入语句。
 
-[CASIO Python](python.zh_CN.md) » 类型标注　|　[上一页](python-15-pyplot.zh_CN.md)　|　[下一页](python-17-editor.zh_CN.md)
+## 模块存根
+
+设 `scale.py` 中的函数把一项读数乘以系数。机内可执行文件可以只包含实现。
+
+```python
+def convert(reading, factor):
+    return reading * factor
+```
+
+在电脑同一目录建立 `scale.pyi`，只写用于分析的签名。下面是声明文件的内容，不要用它覆盖 `scale.py`。
+
+```text
+def convert(reading: float, factor: float) -> float: ...
+```
+
+当声明和实际返回值不同，补全和悬停可能沿用已经过时的声明。修改参数或返回约定时更新两个文件。在计算器端缺少 `scale.py` 时，只有存根无法满足 `import scale`。

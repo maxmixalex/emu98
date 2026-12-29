@@ -1,6 +1,6 @@
 # 2. Lexical analysis
 
-[CASIO Python](python.en.md) » 2. Lexical analysis　|　[previous](python-01-files.en.md)　|　[next](python-03-collections.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 2. Lexical analysis  |  [Previous](python-01-files.en.md)  |  [Next](python-03-collections.en.md)
 
 The lexical analyzer splits the source into tokens. Logical lines determine the statement boundaries seen by the parser.
 
@@ -69,5 +69,3 @@ Binary, octal and hexadecimal integers start with `0b`, `0o` and `0x` respective
 ## 2.5. Operators and delimiters
 
 Where more than one token is possible, the longest valid token is taken. For example, `**` in `a**b` is a single operator. See [Expressions](python-05-expressions.en.md) for associativity.
-
-[CASIO Python](python.en.md) » 2. Lexical analysis　|　[previous](python-01-files.en.md)　|　[next](python-03-collections.en.md)

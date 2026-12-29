@@ -1,6 +1,6 @@
 # 5. 表达式
 
-[CASIO Python](python.zh_CN.md) » 5. 表达式　|　[上一页](python-04-scope.zh_CN.md)　|　[下一页](python-06-statements.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 5. 表达式  |  [上一页](python-04-scope.zh_CN.md)  |  [下一页](python-06-statements.zh_CN.md)
 
 ## 5.1. 原子与显示式
 
@@ -20,7 +20,7 @@ pairs = [(x, y) for x in range(3) for y in range(x)]
 print(pairs)  # [(1, 0), (2, 0), (2, 1)]
 ```
 
-## 5.2. 原型
+## 5.2. 初级表达式
 
 ```text
 primary      ::= atom | attributeref | subscription | slicing | call
@@ -30,7 +30,7 @@ slicing      ::= primary "[" [lower] ":" [upper] [":" [step]] "]"
 call         ::= primary "(" [arguments] ")"
 ```
 
-原型运算可以连续出现。求值 `a[i].f(x)` 时先得到 `a[i]`，然后获取属性 `f`，最后以 `x` 的值为实参调用它。序列下标从零开始，负下标从末尾计数。切片不含终止位置。省略步长时默认取 1。零步长引发 `ValueError`。
+初级表达式可以连续出现。求值 `a[i].f(x)` 时先得到 `a[i]`，然后获取属性 `f`，最后以 `x` 的值为实参调用它。序列下标从零开始，负下标从末尾计数。切片不含终止位置。省略步长时默认取 1。零步长引发 `ValueError`。
 
 **实现说明**　列表支持负步长和跨项切片。字符串、字节串和元组使用非单位步长时会引发 `NotImplementedError`。例如，`"abcd"[::-1]` 会失败。下例先构造列表，再对列表进行逆序切片。
 
@@ -81,4 +81,19 @@ print(10 if not values else values[0])  # 10
 
 调用表达式先求被调用对象，再求各实参。例如，`f(g(), h())` 先查找 `f`，再调用 `g` 和 `h`，最后调用 `f`。赋值语句在写入目标之前求右侧表达式的值。参见[赋值目标](python-06-statements.zh_CN.md#section-1)。
 
-[CASIO Python](python.zh_CN.md) » 5. 表达式　|　[上一页](python-04-scope.zh_CN.md)　|　[下一页](python-06-statements.zh_CN.md)
+## 5.7. 推导式和生成器表达式
+
+方括号中的推导式将所有结果收集为列表。用圆括号写成的生成器表达式按请求给出结果。多个 `for` 子句按书写顺序由外到内嵌套，每个 `if` 只筛选在它之前已产生的组合。
+
+```python
+pairs = [(x, y) for x in [1, 2] for y in [2, 3] if x < y]
+print(pairs)  # [(1, 2), (1, 3), (2, 3)]
+squares = (x * x for x in range(4))
+print(sum(squares), list(squares))  # 14 []
+```
+
+`sum` 消耗整个迭代器。需要再遍历时，重新构造生成器表达式，或在结果数量允许时保存列表。
+
+## 5.8. 位运算
+
+对整数，`x & mask` 提取掩码中为 1 的位，`x | mask` 把对应位置 1，`x ^ mask` 翻转这些位。按位取反满足 `~x == -x - 1`。若只需要最低八位，取反后还应与 `0xff` 相与。

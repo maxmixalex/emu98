@@ -1,6 +1,6 @@
 # 6. Simple statements
 
-[CASIO Python](python.en.md) » 6. Simple statements　|　[previous](python-05-expressions.en.md)　|　[next](python-07-flow.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 6. Simple statements  |  [Previous](python-05-expressions.en.md)  |  [Next](python-07-flow.en.md)
 
 A simple statement fits on one logical line. Semicolons separate simple statements on the same line. An expression statement evaluates its expression. A script does not automatically display the value.
 
@@ -55,4 +55,17 @@ The two results are 1 and 13. The second target uses the new i, so the write goe
 
 See [Exceptions](python-09-errors.en.md) for `raise`, [The import system](python-10-modules.en.md) for `import` and `from` and [Execution model](python-04-scope.en.md) for the extent of `global` and `nonlocal` declarations.
 
-[CASIO Python](python.en.md) » 6. Simple statements　|　[previous](python-05-expressions.en.md)　|　[next](python-07-flow.en.md)
+## 6.9. Multiple assignment and unpacking
+
+The statement `a = b = []` creates one list. The statement `a, b = [], []` creates two. Unpacking requires one value per target unless a starred target collects the remaining values into a list.
+
+```python
+first, *middle, last = [3, 4, 5, 6]
+print(first, middle, last)  # 3 [4, 5] 6
+i = 0
+a = [10, 20]
+i, a[i] = 1, 30
+print(a)  # [10, 30]
+```
+
+The final assignment sets `i` to 1 before calculating the subscript of the target `a[i]`. Separate lines make the order explicit when the targets interact.

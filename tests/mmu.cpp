@@ -140,6 +140,72 @@ void fetch_breakpoint() {
                 !m.read(0xff000010, 4),
             "Multiple hit enters reset instead of VBR");
 }
+void cache_instructions() {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
+    constexpr u32 va = 0x00234000, pc = 0xa8000100;
+    const auto execute = [&](u16 op, u32 ptel, u32 ccr, u32 fault_code, bool user = false) {
+        Machine m(rom);
+        m.write(0xff00001c, 4, ccr);
+        m.cpu.r[1] = user ? 0x88000001 : va;
+        m.cpu.pc = user ? 0x08000100 : pc;
+        m.cpu.sr = user ? 0 : MD;
+        m.write(pc, 2, op);
+        if (!user) {
+            m.write(0xf7000100, 4, ptel);
+            m.write(0xf6000100, 4, va | (ptel & 0x100));
+            m.write(0xff000010, 4, 1);
+        }
+        m.step();
+        require(m.cpu.last_exception == fault_code && m.cpu.exceptions == unsigned(fault_code != 0),
+                "Cache operation address or permission check");
+        if (fault_code)
+            require(m.read(0xff00000c, 4) == (user ? 0x88000001 : va), "Cache fault address");
+    };
+    for (u32 ccr : {0u, 0x101u}) {
+        execute(0x0193, 0, ccr, 0x60); // OCBI is a write even with no resident line.
+        execute(0x0193, 0x08004150, ccr, 0xc0);
+        execute(0x0193, 0x08004170, ccr, 0x80);
+        execute(0x0193, 0, ccr, 0x100, true);
+        for (u16 op : std::array<u16, 3>{0x01a3, 0x01b3, 0x01e3}) {
+            execute(op, 0, ccr, 0x40);
+            execute(op, 0x08004150, ccr, 0); // Read-only page.
+            execute(op, 0, ccr, 0xe0, true);
+        }
+        execute(0x0183, 0, ccr, 0);
+        execute(0x01d3, 0, ccr, 0);
+        for (u16 op : std::array<u16, 2>{0x0183, 0x01d3}) {
+            Machine guest(rom);
+            guest.write(0xff00001c, 4, ccr);
+            guest.write(pc, 2, op);
+            guest.cpu.pc = pc;
+            guest.cpu.r[1] = va;
+            for (u32 offset : {0u, 0x100u}) {
+                guest.write(0xf7000000 + offset, 4, 0x08004174);
+                guest.write(0xf6000000 + offset, 4, va | 0x300);
+            }
+            guest.write(0xff000010, 4, 1);
+            guest.step();
+            require(guest.cpu.last_exception == (op == 0x0183 ? 0x140u : 0u),
+                    "Only data prefetch reports a multiple TLB hit");
+        }
+    }
+    Machine m(rom);
+    m.write(0xff00001c, 4, 1);
+    const auto address = [](unsigned i) { return 0x88000000 + i * 0x2000; };
+    for (unsigned i : {0, 1, 2, 3, 0, 1, 3})
+        (void)m.read(address(i), 4);
+    m.cpu.pc = pc;
+    m.cpu.r[1] = address(3);
+    m.write(pc, 2, 0x0193);
+    m.step();
+    m.write(0xa8000000, 4, 0x11223344);
+    m.write(0xa8004000, 4, 0x55667788);
+    (void)m.read(address(4), 4);
+    (void)m.read(address(5), 4);
+    require(m.read(address(0), 4) == 0 && m.read(address(2), 4) == 0x55667788,
+            "After invalidation, replacement evicts oldest line, not lowest-numbered way");
+}
 void integration() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, u8{0xff});
     std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
@@ -161,6 +227,7 @@ void integration() {
 } // namespace
 int main() {
     try {
+        cache_instructions();
         standalone();
         protection_matrix();
         overlaps();

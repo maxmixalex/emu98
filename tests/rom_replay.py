@@ -12,7 +12,7 @@ from typing import cast
 
 EXPECTED_ROM = "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac"
 FRAMES = {
-    "00-menu.raw": "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
+    "00-menu.raw": "1b22de68af3abd7b9efad88ed68104c18c0eeff2db06aeb63495e5318e4c1133",
     "05-result.raw": "7e8f86f0e8727b107f12d44c5b40e8313344c2166618db06ced7e6b53d0b9998",
     "15-system.raw": "7e7cac6b848623cb45c3d662058d563afefa33ada5d6401239fc0b2b118f5ad6",
     "16-version.raw": "e96afac04b780a7442a2d2e598dfa9bbd341f6c96281a9cc5b7979a52d4e3c43",
@@ -64,38 +64,26 @@ def main() -> None:
             timeout=120,
             check=False,
         )
-        expected_frames = FRAMES
+        if result.returncode:
+            raise RuntimeError(result.stderr)
         records = [object_record(json.loads(line)) for line in result.stdout.splitlines()]
+        require(bool(records), "Missing emulator status")
+        require(records[-1]["cycles"] == 544_000_000, "Unexpected cycle count")
+        require(records[-1]["illegal"] == 0, "Unexpected illegal instruction")
         if args.nor_timed:
-            # The archived Go strict model rejects Roadstar at the same PC.
-            require(result.returncode == 1, "Strict Roadstar outcome changed; inspect baseline")
-            fault = object_record(json.loads(result.stderr.strip().splitlines()[-1]))
-            state = object_record(fault["state"])
-            nor = object_record(state["nor"])
-            require(state["pc"] == "800554fe", "Unexpected strict Roadstar PC")
-            require(
-                "expected mapped aligned x16 command (offset=0 width=1 value=1)"
-                in str(fault["fault"]),
-                "Unexpected strict Roadstar fault",
-            )
-            require(nor["rejected_commands"] == 1, "Unexpected NOR rejection count")
-            require(state["illegal"] == 0, "Unexpected illegal instruction")
-            expected_frames = {k: v for k, v in FRAMES.items() if k != "33-roadstar.raw"}
-            print(
-                "Roadstar strict mode: KNOWN UNSUPPORTED (same rejection as Go); not counted as pass"
-            )
+            nor = object_record(records[-1]["nor"])
+            require(nor["program_words"] == 2, "Expected both timed NOR program operations")
+            require(nor["rejected_commands"] == 0, "Unexpected timed NOR command rejection")
+            require(not nor["busy"] and nor["mode"] == "array", "Timed NOR left busy")
         else:
-            if result.returncode:
-                raise RuntimeError(result.stderr)
-            require(records[-1]["cycles"] == 529_000_000, "Unexpected cycle count")
-            require(records[-1]["illegal"] == 0, "Unexpected illegal instruction")
-        actual = {name: sha(Path(directory) / name) for name in expected_frames}
-        for name, expected in expected_frames.items():
+            require(records[-1].get("nor") is None, "Unexpected timed NOR state")
+        actual = {name: sha(Path(directory) / name) for name in FRAMES}
+        for name, expected in FRAMES.items():
             print(f"{name}: {'PASS' if actual[name] == expected else 'FAIL'} {actual[name]}")
-        require(actual == expected_frames, "LCD regression")
+        require(actual == FRAMES, "LCD regression")
         require(sha(rom) == EXPECTED_ROM, "Input flash modified")
         print(
-            f"{len(expected_frames)}/{len(expected_frames)} supported pixel-exact frames; "
+            f"{len(FRAMES)}/{len(FRAMES)} supported pixel-exact frames; "
             f"{time.perf_counter() - start:.3f} s wall; input unchanged"
         )
 

@@ -28,6 +28,7 @@
 #include <QStyle>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QXmlStreamReader>
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTextTable>
@@ -94,7 +95,7 @@ QIcon topic_icon(bool book) {
 // Keep the writable Qt Help index out of the read-only installation directory.
 struct Topic {
     QString file, html;
-    bool child;
+    int parent;
 };
 QList<Topic> pages(const QString& language) {
     QTemporaryDir scratch;
@@ -108,29 +109,33 @@ QList<Topic> pages(const QString& language) {
         return {};
     const auto name =
         language == QStringLiteral("zh_CN") ? QStringLiteral("zh_CN") : QStringLiteral("en");
-    const auto suffix = name + ".html";
-    const auto ns = QStringLiteral("org.emu98.manual");
-    const auto files = help.files(ns, QStringList{}, QStringLiteral("html"));
-    QStringList names;
-    for (const auto& url : files)
-        names.append(url.fileName());
-    names.sort();
-    QList<Topic> result;
-    const auto append = [&](const QString& file, bool child) {
-        auto html = QString::fromUtf8(
-            help.fileData(QUrl(QStringLiteral("qthelp://org.emu98.manual/guide/%1").arg(file))));
-        if (!html.isEmpty())
-            result.append(Topic{file, html, child});
+    const auto read = [&](const QString& file) {
+        return help.fileData(QUrl(QStringLiteral("qthelp://org.emu98.manual/guide/%1").arg(file)));
     };
-    append(suffix, false);
-    for (const QString& key :
-         {QStringLiteral("macro"), QStringLiteral("basic"), QStringLiteral("python")}) {
-        append(key + "." + suffix, false);
-        for (const auto& file : names)
-            if (file.startsWith(key + "-") && file.endsWith("." + suffix))
-                append(file, true);
+    QXmlStreamReader toc(read(QStringLiteral("manual.toc")));
+    QList<Topic> result;
+    QList<int> parents;
+    while (!toc.atEnd()) {
+        toc.readNext();
+        if (toc.name() != QLatin1String("section"))
+            continue;
+        if (toc.isStartElement()) {
+            const auto file = toc.attributes().value("ref").toString();
+            if (parents.isEmpty() && file != name + ".html") {
+                toc.skipCurrentElement();
+                continue;
+            }
+            const auto html = QString::fromUtf8(read(file));
+            if (html.isEmpty())
+                return {};
+            // The home page and the three manuals are peers in the sidebar.
+            const int parent = parents.size() < 2 ? -1 : parents.last();
+            parents.append(int(result.size()));
+            result.append(Topic{file, html, parent});
+        } else if (toc.isEndElement() && !parents.isEmpty())
+            parents.removeLast();
     }
-    return result;
+    return toc.hasError() ? QList<Topic>{} : result;
 }
 
 // Render a clean copy at print resolution. A live screenshot could show held keys,
@@ -291,7 +296,21 @@ class Manual final : public QDialog {
             for (int i = 0; i < topics.size(); ++i) {
                 if (topics.at(i).file == url.fileName()) {
                     const int first = items.at(i)->data(0, Qt::UserRole).toInt();
-                    if (url.hasFragment()) {
+                    if (url.fragment().startsWith("api-")) {
+                        const auto symbol = url.fragment().mid(4);
+                        int section = first;
+                        for (auto block = documents.at(i)->begin(); block.isValid();
+                             block = block.next()) {
+                            if (block.blockFormat().headingLevel())
+                                section = int(sections.indexOf(block));
+                            if ((block.text() == symbol || block.text().startsWith(symbol + '(')) &&
+                                !QTextCursor(block).currentTable()) {
+                                visit(section, block.position(),
+                                      block.position() + int(symbol.size()));
+                                return;
+                            }
+                        }
+                    } else if (url.hasFragment()) {
                         for (int j = first + 1;
                              j < sections.size() && sections.at(j).document() == documents.at(i);
                              ++j)
@@ -420,11 +439,12 @@ class Manual final : public QDialog {
                 QStringLiteral(
                     "<table width=\"100%\" cellpadding=\"6\" cellspacing=\"0\" bgcolor=\"%1\"><tr>"
                     "<td style=\"border:none;border-left:3px solid %6\"><pre "
-                    "style=\"margin:0;color:%2;background-color:%1\">%5</pre></td>"
+                    "style=\"margin:0;color:%2;background-color:%1;%7\">%5</pre></td>"
                     "<td width=\"44\" valign=\"top\" align=\"right\" style=\"border:none\">"
                     "<a style=\"color:%2\" href=\"copy-code:%3\">%4</a></td></tr></table>")
                     .arg(color(Ink::background), color(Ink::text), QString::number(list.size()),
-                         ui("Copy").toHtmlEscaped(), syntax, color(Ink::inlay_background));
+                         ui("Copy").toHtmlEscaped(), syntax, color(Ink::inlay_background),
+                         ink_style(Ink::text, language).css());
             list.append(raw);
         }
         return result + html.mid(last_end);
@@ -476,7 +496,7 @@ class Manual final : public QDialog {
                 continue;
             if (reader->document() != documents[i])
                 reader->setDocument(documents[i]);
-            if (auto* parent = items.at(i)->parent())
+            for (auto* parent = items.at(i)->parent(); parent; parent = parent->parent())
                 parent->setExpanded(true);
             contents->setCurrentItem(items.at(i));
             contents->scrollToItem(items.at(i));
@@ -696,10 +716,10 @@ class Manual final : public QDialog {
     void render_page() {
         const int selected = current_section;
         const QSignalBlocker blocker(contents);
-        QSet<QString> expanded;
-        for (auto* item : std::as_const(items))
-            if (item->isExpanded())
-                expanded.insert(item->text(0));
+        QSet<int> expanded;
+        for (int i = 0; i < items.size(); ++i)
+            if (items.at(i)->isExpanded())
+                expanded.insert(i);
         examples.clear();
         contents->clear();
         items.clear();
@@ -772,15 +792,15 @@ class Manual final : public QDialog {
                 // The TOC describes help pages. Headings remain targets for the
                 // index, search and navigation history within the current page.
                 if (level == 1) {
-                    auto* page = topics.at(pageNumber).child
-                                     ? new QTreeWidgetItem(contents->topLevelItem(
-                                           contents->topLevelItemCount() - 1))
-                                     : new QTreeWidgetItem(contents);
+                    const int parent = topics.at(pageNumber).parent;
+                    auto* page = parent < 0 ? new QTreeWidgetItem(contents)
+                                            : new QTreeWidgetItem(items.at(parent));
                     items.append(page);
-                    const bool category = !page->parent() && pageNumber;
+                    const bool category = pageNumber + 1 < topics.size() &&
+                                          topics.at(pageNumber + 1).parent == pageNumber;
                     static const auto chapterIcon = topic_icon(true), pageIcon = topic_icon(false);
                     page->setIcon(0, category ? chapterIcon : pageIcon);
-                    page->setExpanded(expanded.contains(block.text()));
+                    page->setExpanded(expanded.contains(pageNumber));
                     page->setText(0, block.text());
                     page->setToolTip(0, block.text());
                     page->setData(0, Qt::UserRole, int(sections.size()));

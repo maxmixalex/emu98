@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTextDocument>
 #include <QTextBlock>
 #include <QTextTable>
@@ -13,6 +14,7 @@
 #include <array>
 #include <cstdio>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 void save(const QString& path, const QByteArray& data) {
@@ -35,7 +37,7 @@ QString inline_html(const QTextBlock& block) {
             content = QStringLiteral("<em>%1</em>").arg(content);
         if (format.isAnchor()) {
             auto href = format.anchorHref();
-            static const QRegularExpression link(R"(^[\w.-]+\.md(?:#[a-z0-9_-]+)?$)");
+            static const QRegularExpression link(R"(^[\w.-]+\.md(?:#[A-Za-z0-9._-]+)?$)");
             if (!link.match(href).hasMatch())
                 throw std::runtime_error("Manual links must reference another Markdown topic");
             href.replace(href.lastIndexOf(".md"), 3, ".html");
@@ -64,7 +66,9 @@ QString table_html(const QTextTable& table) {
 // Keep native font choices out of the HTML. Qt parses the same Markdown
 // used by the repository viewer. Only code, headings, prose and tables
 // are serialized so the desktop and standalone topics share stable markup.
-QString topic(const QDir& source, const QDir& out, QString file, QString& files) {
+QString topic(const QDir& source, const QDir& out, QString file, QString& files,
+              QSet<QString>* pending = nullptr) {
+    QStringList children;
     QFile md(source.filePath(file));
     if (!md.open(QIODevice::ReadOnly))
         throw std::runtime_error("Missing manual source");
@@ -130,6 +134,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
     int index = 0;
     bool definition = false;
+    QSet<QString> signatures;
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
         const int level = block.blockFormat().headingLevel();
         const auto paragraph = (python && !level) ? inline_html(block) : QString{};
@@ -175,13 +180,26 @@ document.addEventListener('DOMContentLoaded',()=>{
                 html += "</div>\n";
         } else if (python && block.textList()) {
             const auto indent = block.textList()->format().indent();
+            // A Python contents page lists its child pages in reading order.
+            // A fragment link goes to a section and never creates a tree item.
+            if (pending && indent == 1 && !block.begin().atEnd()) {
+                const auto child = block.begin().fragment().charFormat().anchorHref();
+                if (child.startsWith("python-") && child.endsWith(".md"))
+                    children.append(child);
+            }
             html += QStringLiteral("<p class=\"%1\">%2</p>\n")
                         .arg(indent <= 1 ? "toc-entry" : "toc-child", paragraph);
         } else if (related) {
             html += "<p class=\"related\">" + paragraph + "</p>\n";
         } else if (signature) {
-            html += "<dl class=\"py function\"><dt class=\"sig sig-object py\">" + paragraph +
-                    "</dt><dd>\n";
+            const auto symbol = block.text().section('(', 0, 0);
+            const auto anchor =
+                signatures.contains(symbol)
+                    ? QString{}
+                    : QStringLiteral("<a name=\"api-%1\"></a>").arg(symbol.toHtmlEscaped());
+            signatures.insert(symbol);
+            html += "<dl class=\"py function\"><dt class=\"sig sig-object py\">" + anchor +
+                    paragraph + "</dt><dd>\n";
             definition = true;
         } else if (python && paragraph.startsWith("<strong>")) {
             html += "<p class=\"admonition\">" + paragraph + "</p>\n";
@@ -195,7 +213,13 @@ document.addEventListener('DOMContentLoaded',()=>{
     html += QStringLiteral("</body></html>");
     save(out.filePath(file), html.toUtf8());
     files += QStringLiteral("<file>%1</file>").arg(file);
-    return QStringLiteral("<section title=\"%1\" ref=\"%2\">").arg(title, file);
+    auto sections = QStringLiteral("<section title=\"%1\" ref=\"%2\">").arg(title, file);
+    for (const auto& child : std::as_const(children)) {
+        if (!pending->remove(child))
+            throw std::runtime_error("Duplicate or missing manual topic: " + child.toStdString());
+        sections += topic(source, out, child, files, pending) + QStringLiteral("</section>");
+    }
+    return sections;
 }
 
 void manual(const QDir& source, const QDir& out) {
@@ -203,8 +227,7 @@ void manual(const QDir& source, const QDir& out) {
     for (const QString& language : {QStringLiteral("en"), QStringLiteral("zh_CN")}) {
         const auto suffix = language + QStringLiteral(".md");
         sections += topic(source, out, suffix, files);
-        for (const QString& category :
-             {QStringLiteral("macro"), QStringLiteral("basic"), QStringLiteral("python")}) {
+        for (const QString& category : {QStringLiteral("macro"), QStringLiteral("basic")}) {
             sections += topic(source, out, category + "." + suffix, files);
             const auto children =
                 source.entryList({category + "-*." + suffix}, QDir::Files, QDir::Name);
@@ -212,8 +235,17 @@ void manual(const QDir& source, const QDir& out) {
                 sections += topic(source, out, child, files) + QStringLiteral("</section>");
             sections += QStringLiteral("</section>");
         }
-        sections += QStringLiteral("</section>");
+        const auto python = source.entryList({"python-*." + suffix}, QDir::Files);
+        QSet<QString> pending(python.begin(), python.end());
+        sections += topic(source, out, "python." + suffix, files, &pending);
+        if (!pending.isEmpty())
+            throw std::runtime_error("Unlinked manual topic: " + pending.begin()->toStdString());
+        sections += QStringLiteral("</section></section>");
     }
+    // Embed the same tree for the native reader, which uses QHelpEngineCore
+    // without Qt's asynchronous indexing or a user-writable collection.
+    save(out.filePath("manual.toc"), ("<toc>" + sections + "</toc>").toUtf8());
+    files += QStringLiteral("<file>manual.toc</file>");
     const auto project =
         QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                        "<QtHelpProject version=\"1.0\"><namespace>org.emu98.manual</namespace>"

@@ -10,7 +10,7 @@ class QWidget;
 
 namespace emu98::desktop {
 using HostBindings = std::map<std::string, QStringList>;
-HostBindings default_host_bindings(bool surveying = false);
+HostBindings default_host_bindings(bool surveying = false, bool slim = false);
 
 bool valid_host_bindings(const HostBindings& bindings);
 std::string host_key(const HostBindings& bindings, const QKeyEvent& event);

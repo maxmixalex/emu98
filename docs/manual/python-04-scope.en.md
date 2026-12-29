@@ -1,6 +1,6 @@
 # 4. Execution model
 
-[CASIO Python](python.en.md) » 4. Execution model　|　[previous](python-03-collections.en.md)　|　[next](python-05-expressions.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 4. Execution model  |  [Previous](python-03-collections.en.md)  |  [Next](python-05-expressions.en.md)
 
 ## 4.1. Code blocks
 
@@ -55,5 +55,3 @@ A nested function retains bindings for its free variables. A later assignment in
 ## 4.6. Exceptions and stack unwinding
 
 When an exception occurs, the interpreter searches the current frame for a matching handler. An unhandled exception propagates to the caller. Each applicable `finally` clause runs on the way out. See [Exceptions](python-09-errors.en.md).
-
-[CASIO Python](python.en.md) » 4. Execution model　|　[previous](python-03-collections.en.md)　|　[next](python-05-expressions.en.md)

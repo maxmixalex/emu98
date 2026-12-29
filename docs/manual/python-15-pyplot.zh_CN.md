@@ -1,6 +1,6 @@
-# matplotlib.pyplot — 统计图与曲线
+# 统计绘图 matplotlib.pyplot
 
-[CASIO Python](python.zh_CN.md) » matplotlib.pyplot — 统计图与曲线　|　[上一页](python-15-graph.zh_CN.md)　|　[下一页](python-16-types.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » [图形与显示](python-graphics.zh_CN.md) » 统计绘图 matplotlib.pyplot  |  [上一页](python-15-graph.zh_CN.md)  |  [下一页](python-language.zh_CN.md)
 
 **可用性**　Graph 35+E II，OS 3.50 和 3.71。用 `from matplotlib import pyplot as plt` 导入。以下条目列出计算器的接口。
 
@@ -57,5 +57,3 @@ plt.show()
 `matplotlib.pyplot.show()`
 
 显示当前图形。
-
-[CASIO Python](python.zh_CN.md) » matplotlib.pyplot — 统计图与曲线　|　[上一页](python-15-graph.zh_CN.md)　|　[下一页](python-16-types.zh_CN.md)

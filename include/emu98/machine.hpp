@@ -172,6 +172,11 @@ class Machine final {
     bool lcd_display_enabled() const noexcept;
     // Native OFF path, distinct from ordinary interruptible CPU idle.
     bool deep_standby() const noexcept;
+    // Slim's LED driver is connected to PD5, active high when configured as output.
+    bool slim_backlight() const {
+        return profile.id == fx_sh3_slim_boot.id && ((reg(0xa4000106) >> 10) & 3u) == 1 &&
+               (reg(0xa4000126) & 0x20u);
+    }
     const std::array<u8, 1024>& visible_lcd() const noexcept;
     u64 lcd_writes = 0, lcd_generation = 0;
     // Visible envelope of the native exam LED clock pulse (0 = off).
@@ -347,6 +352,7 @@ class Machine final {
         void configure(u32 count, unsigned length);
         CacheLine* find(u32 va, u32 pa, bool allocate);
         void touch(u32 va, CacheLine& line);
+        void invalidate(u32 va, CacheLine& line);
     };
     CacheBank icache_, dcache_;
     u32 ccr_ = 0;
@@ -479,6 +485,11 @@ class Machine final {
     std::array<u16, 12> ipr_{};
     std::array<u8, 13> imr_{};
     u8 lcd_reg_ = 0, lcd_row_ = 0, lcd_col_ = 0, lcd_counter_ = 1;
+    // T6K11 pages 16..19 and the flag row do not drive the 128x64 glass.
+    std::array<u8, 64 * 4 + 20> lcd_extra_{};
+    mutable std::array<u8, 1024> lcd_scanout_{};
+    u8& lcd_cell();
+    void advance_lcd();
     std::optional<Ml9801a> ml_lcd_; // Only the separate GIII research board.
     u32 free_counter_ = 0, rtc1_ = 0, rtc2_ = 9;
     u64 rtc_next_ = 0, timer_next_ = 0;
@@ -580,6 +591,7 @@ class Machine final {
     u32 read_mmio(u32, unsigned);
     void write_mmio(u32, unsigned, u32);
     void update_sh3_wdt();
+    bool simple_msc_memory(std::size_t count) const;
     u32 sh3_port_a() const;
     void update_sh3_key_irq();
     void service_sh3_sd_dma();
@@ -608,7 +620,9 @@ class Machine final {
     u32 key_data(unsigned) const;
     void scan_keys();
     void drive_keys();
-    u64 rtc_period() const;
+    unsigned rtc_events_per_two_seconds() const;
+    u64 rtc_periodic_edge() const;
+    u64 rtc_carry_edge() const;
     void load_tlb();
     bool instruction_refill_pending() const;
     u32 sh3_lookup(u32, bool, u32& replacement, u32* ptel = nullptr) const;

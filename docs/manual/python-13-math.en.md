@@ -1,6 +1,6 @@
-# math — Mathematical functions
+# Mathematical functions (math)
 
-[CASIO Python](python.en.md) » math — Mathematical functions　|　[previous](python-12-types-exceptions.en.md)　|　[next](python-13-random.en.md)
+[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » [Mathematics and random numbers](python-numeric.en.md) » Mathematical functions (math)  |  [Previous](python-numeric.en.md)  |  [Next](python-13-random.en.md)
 
 This module supplies functions and constants for real arithmetic. Import it with `import math`. Arguments outside the real domain can raise `ValueError`, as in `math.sqrt(-1)` and `math.log(0)`.
 
@@ -118,4 +118,31 @@ Floating-point approximation of π.
 
 Floating-point approximation of Euler’s number e.
 
-[CASIO Python](python.en.md) » math — Mathematical functions　|　[previous](python-12-types-exceptions.en.md)　|　[next](python-13-random.en.md)
+## Domains and errors
+
+The following results are for the fx-9860GIII 3.50. The mathematical domain of a function and the range of representable floating-point results impose separate limits. Check the arguments before deciding how to handle the size of a result.
+
+| Call | Exception | Reason |
+| --- | --- | --- |
+| `math.log(0)` | `ValueError` | A logarithm requires a positive argument |
+| `math.log(5, 1)` | `ZeroDivisionError` | Change of base divides by `log(1)` |
+| `math.sqrt(-1)` | `ValueError` | No real square root |
+| `math.asin(2)` | `ValueError` | Argument outside the closed interval [−1, 1] |
+| `math.fmod(1, 0)` | `ValueError` | Zero divisor |
+| `math.pow(-1, 0.5)` | `ValueError` | No real result |
+
+## Resolving a vector into components
+
+For a given length and angle, convert to radians and then project onto two perpendicular axes. Use a tolerance to check the floating-point result.
+
+```python
+import math
+length = 5
+theta = 30 * math.pi / 180
+dx = length * math.cos(theta)
+dy = length * math.sin(theta)
+print(abs(dy - 2.5) < 0.0001)  # True
+print(math.sqrt(dx * dx + dy * dy))
+```
+
+Recover the angle with `math.atan2(dy, dx)`. If both components are zero the vector has no unique direction. Handle this case separately.

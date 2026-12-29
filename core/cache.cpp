@@ -60,6 +60,18 @@ void Machine::CacheBank::touch(u32 va, CacheLine& line) {
             ++group[i].rank;
     line.rank = 0;
 }
+void Machine::CacheBank::invalidate(u32 va, CacheLine& line) {
+    // Close the hole in the LRU order. Otherwise refilling a recently
+    // invalidated way gives two lines the oldest rank on the next miss.
+    if (line.valid) {
+        auto* group = &lines[((va / size) & (sets - 1)) * 4];
+        for (unsigned i = 0; i < 4; ++i)
+            if (group[i].valid && group[i].rank > line.rank)
+                --group[i].rank;
+    }
+    line.valid = line.dirty = false;
+    line.rank = 0;
+}
 Machine::CacheLine* Machine::CacheBank::find(u32 va, u32 pa, bool allocate) {
     auto* group = &lines[((va / size) & (sets - 1)) * 4];
     auto* victim = group;
@@ -203,13 +215,19 @@ bool Machine::cached_write(u32 va, u32 p, unsigned width, u32 value) {
 void Machine::cache_op(u8 op, u32 va) {
     const bool instruction = op == 0xd3 || op == 0xe3;
     const bool hint = op == 0x83 || op == 0xd3;
-    if (!ccr_ || va >= 0xe0000000)
+    if (va >= 0xe0000000 || (hint && va >= 0x80000000 && !(cpu.sr & MD)))
         return;
+    // SH-4A §7: permission and TLB checks apply even on a cache miss
+    // or when the cache is off. OCBI discards data, so it requires write
+    // permission; OCBP and OCBWB check read permission.
     u32 p;
     try {
-        p = MemoryBus::physical(translate(va, op == 0xc3));
-    } catch (const MmuFault&) {
-        if (hint)
+        p = MemoryBus::physical(translate(va, op == 0xc3 || op == 0x93));
+    } catch (const MmuFault& fault) {
+        // PREFI suppresses all translation exceptions. PREF still
+        // reports a multiple hit on SH-4A.
+        if (hint &&
+            (instruction || profile.architecture == CpuArchitecture::sh3 || fault.code != 0x140))
             return;
         throw;
     }
@@ -226,7 +244,7 @@ void Machine::cache_op(u8 op, u32 va) {
         if (op == 0xa3 || op == 0xb3)
             write_back(bank, *line);
         if (op != 0xb3)
-            *line = {};
+            bank.invalidate(va, *line);
     }
 }
 bool Machine::cache_array(u32 a, unsigned n, u32& value, bool write) {
@@ -263,10 +281,12 @@ bool Machine::cache_array(u32 a, unsigned n, u32& value, bool write) {
         value = (line->base & 0x1ffffc00u) | (line->dirty ? 2u : 0u) | (line->valid ? 1u : 0u);
     else {
         line->base = (value & 0x1ffffc00u) | (a & 0x3ffu & ~(bank.size - 1));
-        line->valid = (value & 1u) != 0;
-        line->dirty = line->valid && (value & 2u) && &bank == &dcache_;
-        if (line->valid)
+        if (value & 1u) {
             bank.touch(a, *line);
+            line->valid = true;
+            line->dirty = (value & 2u) && &bank == &dcache_;
+        } else
+            bank.invalidate(a, *line);
     }
     return true;
 }

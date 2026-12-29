@@ -253,7 +253,7 @@ the end of the program. Breakpoints in subprograms remain active.
 
 ### Editor preferences and language services
 
-The gear on either editor toolbar opens **Settings → Editor colors**.
+The gear on either editor toolbar opens **Settings → Editor**.
 Select a separate theme for CASIO BASIC, E98MACRO BASIC and CASIO Python.
 **OK** applies the choices to open editors. **Cancel** leaves the selections
 unchanged.
@@ -261,6 +261,12 @@ unchanged.
 **Manage editor color schemes…** opens a two-pane library. Select a preset
 and choose **New…** to make an editable copy. Choose a color and toggle
 bold, italic, underline or strikethrough for each syntax or symbol role.
+The **Text** row chooses the editor font from those installed on this computer.
+Leave a row at **Use text font** to inherit it. For example, change just
+**Comments** to a proportional font or **Inlay hint text** to another fixed
+font. A missing font falls back to the text font and stays in the scheme file.
+CASIO BASIC uses the calculator's ROM glyphs by default. An explicit text or
+category font overrides them for characters with a Unicode spelling.
 Switch the preview language to check the result. **Save** commits changes to
 the library. Return to Preferences to choose where to use your theme.
 
@@ -268,16 +274,21 @@ An `.e98editor` file uses the TextMate XML property list format. The first
 settings dictionary supplies the foreground, background, selection, line
 highlight and gutter. Named scopes such as `variable.parameter` and
 `entity.name.function` define syntax and symbol colors. The manager also
-imports `.tmTheme` files. For each of `foreground` and `fontStyle` it uses
-the most specific matching dotted scope from comma-separated selectors.
-An empty `fontStyle` clears inherited styles. A saved copy contains 21 color
-roles and styles for the 13 syntax and symbol roles. Nested scope selectors
-are unsupported.
+imports `.tmTheme` files. For each of `foreground`, `fontStyle` and the
+Emu98 extension `fontName`, it uses the most specific matching dotted scope
+from comma-separated selectors. An empty `fontStyle` clears inherited styles.
+An empty `fontName` resets the scope to the document font.
+Nested scope selectors are unsupported.
 
-The 14 built-in themes include 11 adapted from Pygments. Maintainers can
-reproduce those XML files and their license notice with Pygments 2.21.0
-and `python tools/generate_editor_themes.py`. The desktop app reads the
-packaged files directly.
+The 21 built-in themes include 11 adapted from Pygments, all four
+[Catppuccin](https://catppuccin.com/palette/) flavors and the three
+[Rosé Pine](https://rosepinetheme.com/palette/) variants.
+The desktop app reads the packaged XML directly. Maintainers can generate
+the Pygments XML and notice with Pygments 2.21.0 and
+`python tools/generate_editor_themes.py`. Use
+`python tools/generate_palette_themes.py palette.json palette.lua` with
+the upstream files identified in `licenses/Catppuccin.txt` and
+`licenses/RosePine.txt` to reproduce the other seven adaptations.
 
 Both editors share a protocol client and use independent language services.
 CASIO BASIC uses the calculator token table, E98MACRO BASIC uses its script
@@ -650,8 +661,14 @@ the relevant devices are idle. Disable it to refresh manually. On supported
 GII SH4A flash layouts the emulator validates the sector and directory records
 before reading a file directly. Other layouts use native transfer. Writes still
 run through LINK. A fresh boot verifies the complete directory and file bytes.
-GIII opens the calculator's USB disk on a private copy. A refresh or export
-can reuse that connection only while the complete source snapshot is identical.
+On an idle GIII, the directory reader checks the flash translation table,
+FAT and live RAM object directories together. It replaces the transient
+`@MainMem` tree on an in-memory copy, accounting for folder allocation,
+program names, SETUP, ALPHAMEM and supported RUN-MAT history. If a record
+cannot be accounted for or the projection cannot fit, the guest OS produces
+the complete listing over USB. Mounts still open the calculator's USB disk
+on a private copy. USB connections can be reused only while the complete source
+snapshot is identical.
 Edits transfer changed sectors, read them back over USB and check the FAT
 catalog before safe removal. After eject, Emu98 compares the persistent
 files in NOR against the intended tree. Mounting takes one complete disk

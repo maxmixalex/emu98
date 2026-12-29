@@ -1,6 +1,6 @@
 # 9. Exceptions
 
-[CASIO Python](python.en.md) » 9. Exceptions　|　[previous](python-08-functions.en.md)　|　[next](python-10-modules.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 9. Exceptions  |  [Previous](python-08-functions.en.md)  |  [Next](python-10-modules.en.md)
 
 ```text
 raise_stmt ::= "raise" [expression]
@@ -49,4 +49,23 @@ print(read_number("7"), read_number("?"))  # 49 None
 
 **See also** [Built-in exceptions](python-12-types-exceptions.en.md) for the conditions that raise each exception.
 
-[CASIO Python](python.en.md) » 9. Exceptions　|　[previous](python-08-functions.en.md)　|　[next](python-10-modules.en.md)
+## 9.5. Cleanup and control flow
+
+A `return` inside `try` evaluates its expression, runs `finally` and then hands the saved result to the caller. A new exception raised in the cleanup clause prevents that return.
+
+```python
+def result(log):
+    try:
+        log.append("work")
+        return len(log)
+    finally:
+        log.append("end")
+
+events = []
+print(result(events))  # 1
+print(events)          # ['work', 'end']
+```
+
+## 9.6. Reading an exception report
+
+Start at the exception type on the last line. `TypeError` often indicates unsuitable operand types or a wrong argument count. `ValueError` signals an unacceptable value of a suitable type. Find the file and line that performed the operation. If its inputs came from a caller, follow the stack back to the argument’s origin.

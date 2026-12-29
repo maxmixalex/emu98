@@ -129,6 +129,38 @@ void arithmetic() {
     f.op(0x301d); // DMULS.L R1,R0
     require(f.cpu.mach == 0xffffffffu && f.cpu.macl == 0, "Signed long product");
 }
+void mac_saturation() {
+    for (const auto arch : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
+        Fixture f;
+        Sh4Executor exec(f.cpu, f.pipeline, f.bus, arch);
+        const auto accumulate = [&](u16 op, u32 high, u32 low, u32 x, u32 y) {
+            f.reset();
+            f.cpu.sr |= S;
+            f.cpu.mach = high;
+            f.cpu.macl = low;
+            f.cpu.r[0] = 0x100;
+            f.cpu.r[1] = 0x200;
+            f.bus.write(0, 2, op);
+            const unsigned width = (op == 0x401f ? 2u : 4u);
+            f.bus.write(0x100, width, x);
+            f.bus.write(0x200, width, y);
+            exec.execute_next();
+            require(f.cpu.r[0] == 0x100 + width && f.cpu.r[1] == 0x200 + width, "MAC increments");
+        };
+        accumulate(0x401f, 0x12340000, 0x7fffffff, 1, 1);
+        require(f.cpu.mach == 0x12340000 && f.cpu.macl == 0x7fffffff,
+                "MAC.W overflow leaves MACH unchanged on SH3/SH4A");
+        accumulate(0x001f, 0x1234ffff, 0xffffffff, 1, 1);
+        require(f.cpu.mach == 0x12340000 && f.cpu.macl == 0,
+                "MAC.L sign-extends only the 48-bit accumulator");
+        accumulate(0x001f, 0x12348000, 1, 0xffffffff, 2);
+        require(f.cpu.mach == 0x12348000 && f.cpu.macl == 0,
+                "MAC.L negative saturation preserves upper MACH bits");
+        accumulate(0x001f, 0xaaaa0000, 0, 0x80000000, 0x80000000);
+        require(f.cpu.mach == 0xaaaa7fff && f.cpu.macl == 0xffffffff,
+                "MAC.L positive saturation at signed 48-bit maximum");
+    }
+}
 void memory() {
     Fixture f;
     f.cpu.r[1] = 0x200;
@@ -266,6 +298,26 @@ void architecture_slots() {
         require(f.cpu.last_exception == 0x1a0 && !f.cpu.spc, "SH4A system instruction in slot");
     }
 }
+void status_fields() {
+    for (auto arch : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
+        Fixture f;
+        Sh4Executor exec(f.cpu, f.pipeline, f.bus, arch);
+        const auto mask = arch == CpuArchitecture::sh3 ? 0x700003f3u : 0x7fff1fffu;
+        for (bool saved : {false, true}) {
+            for (bool indirect : {false, true}) {
+                f.reset();
+                f.cpu.r[8] = indirect ? 0x100 : 0xffffffffu;
+                f.bus.write(0x100, 4, 0xffffffffu);
+                f.bus.write(0, 2, (indirect ? 0x4807 : 0x480e) | (saved ? 0x30 : 0));
+                f.bus.write(2, 2, saved ? 0x0932 : 0x0902);
+                exec.execute_next();
+                exec.execute_next();
+                require(f.cpu.r[9] == mask && (!indirect || f.cpu.r[8] == 0x104),
+                        "LDC/LDC.L discard unsupported SR and SSR fields");
+            }
+        }
+    }
+}
 void dsp_control() {
     Fixture f;
     for (u16 op : std::array<u16, 9>{0x015a, 0x4152, 0x4156, 0x415a, 0x016a, 0x4162, 0x4166, 0x416a,
@@ -330,10 +382,18 @@ void dsp_packets() {
     c.dsp.reg[8] = c.dsp.reg[10] = 0x80000000;
     packet(0xb107);
     require(c.dsp.reg[7] == 0x80000000 && c.dsp.reg[15] == 255, "Negative saturation");
-    c.dsp.mod = 0x02000202;
+    c.r[1] = 0x02020200;
+    f.op(0x415e); // LDC R1,MOD. End address in high half, start in low half.
     f.op(0x0098);
     f.op(0xf008);
     require(c.r[4] == 0x200 && (c.sr & 0xc00) == 0x400, "X modulo addressing");
+    f.op(0xf008);
+    require(c.r[4] == 0x202, "Modulo start advances normally");
+    c.r[6] = 0x202;
+    c.sr |= 0x800;
+    f.op(0xf00a);
+    require(c.r[4] == 0x204 && c.r[6] == 0x200,
+            "DMY wins over DMX on simultaneous X and Y accesses");
     c.r[4] = 0x210;
     f.op(0xf47b);
     require(f.bus.read(0x210, 4) == 0x80000000 && c.r[4] == 0x214, "MOVS.L postincrement store");
@@ -445,9 +505,11 @@ void translation_faults() {
 int main() {
     try {
         arithmetic();
+        mac_saturation();
         memory();
         control_flow();
         architecture_slots();
+        status_fields();
         dsp_control();
         dsp_packets();
         precise_faults();

@@ -1,6 +1,6 @@
 # 7. Compound statements
 
-[CASIO Python](python.en.md) » 7. Compound statements　|　[previous](python-06-statements.en.md)　|　[next](python-08-functions.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 7. Compound statements  |  [Previous](python-06-statements.en.md)  |  [Next](python-08-functions.en.md)
 
 A compound statement consists of clauses with equally indented headers. A suite after a colon is either a sequence of simple statements on that line or an indented block beginning on the next line. Only the block form permits nested compound statements.
 
@@ -64,7 +64,7 @@ classdef ::= "class" identifier ["(" [bases] ")"] ":" suite
 
 A class body executes in a new local namespace. When it finishes, the bindings populate a class object and the class name is bound to that object. Instances find shared methods through their class.
 
-## 4.6. Classes and instances
+## 7.6. Classes and instances
 
 `class Name(Base):` optionally names a base class. An instance method receives the instance as its first argument, conventionally self. The initializer `__init__` sets attributes on a new instance.
 
@@ -77,5 +77,3 @@ print(Point(3).x)  # 3
 ```
 
 **See also** [Function definitions](python-08-functions.en.md) and [The try statement](python-09-errors.en.md).
-
-[CASIO Python](python.en.md) » 7. Compound statements　|　[previous](python-06-statements.en.md)　|　[next](python-08-functions.en.md)

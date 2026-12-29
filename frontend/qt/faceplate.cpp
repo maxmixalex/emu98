@@ -1031,7 +1031,7 @@ void draw_slim_housing(QPainter& p, const SkinDefinition& s) {
         p.drawRoundedRect(part, 5, 5);
     }
     draw_slim_rocker(p, s);
-    // Slim-only Help/Light remain visual details, not fabricated guest keys.
+    // Fallback artwork for the two dedicated Slim contacts.
     for (const auto& cap : {QRectF(130, 407, 33, 23), QRectF(130, 453, 33, 23)}) {
         QPainterPath shape;
         shape.addRoundedRect(cap, 9, 9);

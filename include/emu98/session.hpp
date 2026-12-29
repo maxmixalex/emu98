@@ -167,6 +167,8 @@ class Session {
     mutable std::shared_ptr<MscProjection> projection_;
     const FatReader& projected_storage() const;
     StorageCatalog read_msc_catalog() const;
+    std::optional<std::vector<StorageFile>> direct_msc_records() const;
+    std::vector<StorageFile> main_records(bool include_usb_setup) const;
     std::vector<StorageFile> export_msc_files(std::span<const std::string> paths,
                                               const std::function<bool()>& cancelled) const;
     void restore_msc_records(std::span<const StorageFile> files,

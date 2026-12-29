@@ -1,10 +1,10 @@
 # Built-in functions
 
-[CASIO Python](python.en.md) » Built-in functions　|　[previous](python-10-modules.en.md)　|　[next](python-12-methods.en.md)
+[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » Built-in functions  |  [Previous](python-library.en.md)  |  [Next](python-12-methods.en.md)
 
 The following functions and types are available in the built-in namespace. Entries are in alphabetical order. Square brackets indicate optional arguments. An asterisk introduces a variable number of arguments. See [Built-in types](python-12-methods.en.md) for methods.
 
-## A – F
+## A to F
 
 `abs(x)`
 
@@ -26,9 +26,15 @@ Return a binary string with a `0b` prefix. A minus sign precedes the prefix.
 
 Apply a truth test to x. Omitting x gives `False`.
 
+`bytes()`
+
 `bytes(source)`
 
 Build immutable bytes from a sequence of byte values. An integer specifies a count of zero bytes.
+
+`bytes(text, encoding)`
+
+Convert text to bytes. For example, `bytes("AB", "utf-8")` gives `b"AB"`. The calculator’s string type has no `encode` method. See [bytes and integers](python-12-methods.en.md#section-7).
 
 `callable(obj)`
 
@@ -41,6 +47,8 @@ Return a one-character string with code i. `chr(65)` gives `"A"`.
 `classmethod(function)`
 
 Wrap a function as a class method. The implicit first argument is the class.
+
+`complex()`
 
 `complex(real[, imag])`
 
@@ -66,11 +74,13 @@ Parse an expression string and return its value. Use `exec` for statements.
 
 Execute statements in the string on the calculator and return `None`.
 
+`float()`
+
 `float(x)`
 
 Convert a number or decimal string to floating point. `float("1e-3")` approximates 0.001.
 
-## G – M
+## G to M
 
 `getattr(obj, name[, default])`
 
@@ -100,9 +110,21 @@ Return an integer identity unique during the lifetime of obj.
 
 Write the optional prompt, read a line and return a string without the final newline. Use `int(input())` to read an integer.
 
+The prompt box on the fx-9860GIII 3.50 shows up to 16 characters. A longer prompt is shortened to the first 15 followed by `~`. Use a short prompt containing the unit and print longer directions first.
+
+`int()`
+
 `int(x[, base])`
 
 Truncate floats towards zero. Parse strings in the given base, decimal by default. `int("1f", 16)` returns 31. Invalid digits raise `ValueError`.
+
+With no argument the result is zero. A base of zero selects the radix from the string prefix. The examples pass the base by position.
+
+```python
+print(int("0b1011", 0))   # 11
+print(int("ff", 16))      # 255
+print(int(-2.9))          # -2
+```
 
 `isinstance(obj, classinfo)`
 
@@ -138,13 +160,24 @@ Return an iterator applying function to successive items from each input.
 
 Return the greatest item. An empty iterable passed alone raises `ValueError`.
 
+`max(iterable, *, key, default)`
+
+The keywords `key` and `default` are optional. The key function supplies comparison values, while the result is an original item. The default is the result for an empty iterable. With several positional candidates, `key` can still supply the comparison rule.
+
+```python
+print(max([-8, 2, 5], key=abs))  # -8
+print(max([], default=0))        # 0
+```
+
 `min(iterable)`
+
+`min(iterable, *, key, default)`
 
 `min(a, b, *others)`
 
 Return the least item under the same comparison rules as `max`.
 
-## N – R
+## N to R
 
 `next(iterator)`
 
@@ -193,7 +226,7 @@ Return a printable representation. Strings retain delimiting quotes and escapes.
 
 Round to the requested decimal place. Omitting ndigits gives a nearest integer. Floating-point approximations may affect rounding.
 
-## S – Z
+## S to Z
 
 `set([iterable])`
 
@@ -215,9 +248,15 @@ Return a new sorted list. A key function supplies comparison values. A true reve
 
 Wrap a function so that access binds neither an instance nor a class.
 
+`str()`
+
 `str(obj)`
 
 Return the text representation of obj. `str(42)` gives `"42"`.
+
+`str(data, encoding)`
+
+Interpret bytes as text using the specified encoding. The result of `str(b"AB", "utf-8")` is `"AB"`. Without an encoding, `str(b"AB")` includes the literal prefix and quotes in the representation.
 
 `sum(iterable[, start])`
 
@@ -230,6 +269,8 @@ Within a method, obtain a proxy that continues attribute lookup along the inheri
 `tuple([iterable])`
 
 Return an immutable tuple in iteration order.
+
+For a tuple input, do not depend on the constructor providing a new identity. Concatenation and slicing operate on the outer sequence and may retain the same mutable elements.
 
 `type(obj)`
 
@@ -250,5 +291,3 @@ a = [12, 18, 30]
 for i in range(len(a) - 1, -1, -1):
     print(i, a[i])
 ```
-
-[CASIO Python](python.en.md) » Built-in functions　|　[previous](python-10-modules.en.md)　|　[next](python-12-methods.en.md)

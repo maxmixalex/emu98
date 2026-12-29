@@ -1,6 +1,6 @@
 # Debugger
 
-[CASIO Python](python.en.md) » Debugger　|　[previous](python-17-editor.en.md)
+[CASIO Python](python.en.md) » [Using the calculator and Emu98](python-using.en.md) » Debugger  |  [Previous](python-17-editor.en.md)  |  [Next](python-library.en.md)
 
 ## Start and control execution
 
@@ -23,4 +23,8 @@ Select a frame to inspect its file, line, parameters, locals and captured bindin
 
 Dependencies appear as read-only source snapshots during debugging. To change a module, end the session, save the original file, then restart from the entry script. Restart the calculator shell if it still retains earlier definitions.
 
-[CASIO Python](python.en.md) » Debugger　|　[previous](python-17-editor.en.md)
+## Tracing a failure across files
+
+In the two-file example, change the return expression in `arith.py` to `return x / 0`. Set breakpoints on the call and return lines. At the call, F11 enters `arith.py`. The active frame shows `x` while the preceding frame shows the caller’s local names.
+
+Restore the return expression and send the project again. Keep only the breakpoint on the call. F10 should execute the call and continue in its caller. If execution stops inside the module, check for another breakpoint there.

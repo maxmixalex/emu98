@@ -139,6 +139,13 @@ def check_profiles(data: Path) -> dict[str, set[str]]:
         "Solarized Dark",
         "Solarized Light",
         "Xcode",
+        "Catppuccin Latte",
+        "Catppuccin Frappé",
+        "Catppuccin Macchiato",
+        "Catppuccin Mocha",
+        "Rosé Pine",
+        "Rosé Pine Moon",
+        "Rosé Pine Dawn",
     } <= names
 
     layouts: dict[str, set[str]] = {}
@@ -176,7 +183,9 @@ def test_vector(executable: str, folder: Path) -> None:
                 xml.attrib["keyboard-layout"]
             ]
             assert xml.attrib["version"] == "5" and xml.attrib["renderer"] == "svg"
-            assert len(list(xml.iter("key"))) == (41 if package.stem == "fd10-pro" else 50)
+            assert len(list(xml.iter("key"))) == {"fd10-pro": 41, "9860-slim": 52}.get(
+                package.stem, 50
+            )
             lcd = xml.find("lcd")
             assert lcd is not None
             x, y, w, h = (int(lcd.attrib[k]) for k in ("x", "y", "w", "h"))
@@ -250,6 +259,11 @@ def test_vector(executable: str, folder: Path) -> None:
         validate(xml, False)
         xml = ET.fromstring(original)
         xml.set("renderer", "vector")
+        # HELP and LIGHT use the SVG's lettering. Without an SVG the
+        # renderer must paint all keycaps from their own labels.
+        validate(xml, False, None)
+        for key in xml.iter("key"):
+            key.attrib.pop("paint", None)
         validate(xml, True, None)
         xml.set("renderer", "svg")
         validate(xml, False, None)

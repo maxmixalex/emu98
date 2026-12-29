@@ -174,7 +174,7 @@ inline QString markup(const CodeHint& hint, const QString& language, bool sample
         auto css = ink_style(role, language).css();
         if (!sample && pos >= hint.active_start && pos < hint.active_end)
             css += "font-weight:bold;";
-        html += QStringLiteral("<span style='color:%1;%2'>%3</span>")
+        html += QStringLiteral("<span style=\"color:%1;%2\">%3</span>")
                     .arg(ink(role, language).name(), css, word.toHtmlEscaped());
         if (word == "(" || word == "[" || word == "{")
             ++depth;

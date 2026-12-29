@@ -1,6 +1,6 @@
 # 6. 简单语句
 
-[CASIO Python](python.zh_CN.md) » 6. 简单语句　|　[上一页](python-05-expressions.zh_CN.md)　|　[下一页](python-07-flow.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 6. 简单语句  |  [上一页](python-05-expressions.zh_CN.md)  |  [下一页](python-07-flow.zh_CN.md)
 
 简单语句占一个逻辑行。分号可以分隔同一逻辑行中的多条简单语句。表达式语句执行求值，脚本不会自动显示求值结果。
 
@@ -55,4 +55,17 @@ print(items)  # [10, 13]
 
 `raise` 的形式及传播规则见[异常](python-09-errors.zh_CN.md)。`import` 和 `from` 的名称绑定见[导入系统](python-10-modules.zh_CN.md)。`global` 和 `nonlocal` 声明的作用范围见[执行模型](python-04-scope.zh_CN.md)。
 
-[CASIO Python](python.zh_CN.md) » 6. 简单语句　|　[上一页](python-05-expressions.zh_CN.md)　|　[下一页](python-07-flow.zh_CN.md)
+## 6.9. 多重赋值和解包
+
+`a = b = []` 只创建一个列表。`a, b = [], []` 创建两个。解包时，目标数量应与右侧提供的值相同。有星号的目标则收集其余值，结果为一个列表。
+
+```python
+first, *middle, last = [3, 4, 5, 6]
+print(first, middle, last)  # 3 [4, 5] 6
+i = 0
+a = [10, 20]
+i, a[i] = 1, 30
+print(a)  # [10, 30]
+```
+
+最后一次赋值先把 `i` 改为 1，再计算目标 `a[i]` 的下标。若两个目标互相影响，分成多行可以明确这一顺序。

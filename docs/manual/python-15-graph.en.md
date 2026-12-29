@@ -1,6 +1,6 @@
-# turtle — Turtle graphics
+# Turtle graphics (turtle)
 
-[CASIO Python](python.en.md) » turtle — Turtle graphics　|　[previous](python-14-plot.en.md)　|　[next](python-15-pyplot.en.md)
+[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » [Graphics and display](python-graphics.en.md) » Turtle graphics (turtle)  |  [Previous](python-14-plot.en.md)  |  [Next](python-15-pyplot.en.md)
 
 **Availability.** Graph 35+E II, OS 3.50 and 3.71. See [casioplot](python-14-plot.en.md) on the corresponding fx-9750GIII and fx-9860GIII releases.
 
@@ -104,5 +104,3 @@ Write text at the current position.
 `turtle.reset()`
 
 Clear the drawing. `reset` also restores turtle state.
-
-[CASIO Python](python.en.md) » turtle — Turtle graphics　|　[previous](python-14-plot.en.md)　|　[next](python-15-pyplot.en.md)

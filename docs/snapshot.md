@@ -75,8 +75,20 @@ deadline are in the existing pending-operation record. Restore validates the
 sector, page, capacity, phase, protection and pending data. A machine with
 reset SCIF, no USB/SD, no active LED history, unconfigured RTC/timers and no
 pending NOR buffer still writes v2.
-The 80-byte
-header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
+
+V18 wraps an SD-enabled snapshot when the card uses a four-bit bus, has a
+nonzero ACMD22 block count or is sending SD Status or the write count.
+The prefix holds the inner version, bus width flag and completed block count.
+Earlier snapshots default to one-bit mode and derive the count of an active
+write from its FIFO cursor. Idle cards in earlier formats have no write count.
+
+V19 wraps a snapshot only if the T6K11 contains nonzero data outside the
+128×64 visible area. It stores the inner version, four additional bytes per
+row for pages 16–19, and the 20 flag bytes. Earlier states start with zero
+in these cells. The scanout derived from the Z start line and display mode
+is never serialized.
+
+The 80-byte header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
 and 64 ASCII hexadecimal SHA-256 characters of the payload. The payload has a
 bounded machine profile id and baseline digest, optional timed NOR profile,
 sorted distinct changed flash pages, and explicit machine fields. Arrays have

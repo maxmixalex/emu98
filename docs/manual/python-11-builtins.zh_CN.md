@@ -1,10 +1,10 @@
 # 内置函数
 
-[CASIO Python](python.zh_CN.md) » 内置函数　|　[上一页](python-10-modules.zh_CN.md)　|　[下一页](python-12-methods.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » 内置函数  |  [上一页](python-library.zh_CN.md)  |  [下一页](python-12-methods.zh_CN.md)
 
 解释器在内置命名空间中提供以下函数和类型。按字母顺序排列。方括号括起可以省略的实参。可变长度的实参列表用星号表示。容器的方法另见[内置类型](python-12-methods.zh_CN.md)。
 
-## A – F
+## A 至 F
 
 `abs(x)`
 
@@ -26,9 +26,15 @@
 
 按条件测试规则转换为布尔值。省略参数得到 `False`。
 
+`bytes()`
+
 `bytes(source)`
 
 从字节值序列构造不可变字节串。整数参数指定零字节的数量。
+
+`bytes(text, encoding)`
+
+把文本转换成字节串。例如 `bytes("AB", "utf-8")` 得到 `b"AB"`。在本机的字符串类型上没有 `encode` 方法。详见[字节与整数](python-12-methods.zh_CN.md#section-7)。
 
 `callable(obj)`
 
@@ -41,6 +47,8 @@
 `classmethod(function)`
 
 将函数包装为类方法。第一个隐式实参是类。
+
+`complex()`
 
 `complex(real[, imag])`
 
@@ -66,11 +74,13 @@
 
 执行字符串中的语句，返回 `None`。代码在计算器上执行。
 
+`float()`
+
 `float(x)`
 
 将数或十进制字符串转换成浮点数。`float("1e-3")` 近似等于 0.001。
 
-## G – M
+## G 至 M
 
 `getattr(obj, name[, default])`
 
@@ -100,9 +110,21 @@
 
 先输出可选提示符，再读一行，返回去掉行尾换行符的字符串。要读整数可用 `int(input())`。
 
+在 fx-9860GIII 3.50 的提示框中，长度不超过 16 个字符的提示能完整显示。更长的提示只保留前 15 个字符并加上 `~`。用简短提示注明单位，把更长的说明放到前一条 `print` 中。
+
+`int()`
+
 `int(x[, base])`
 
 浮点数向零截断。字符串按指定进制解析，默认为十进制。`int("1f", 16)` 返回 31。无效数字引发 `ValueError`。
+
+省略参数时返回 0。`base=0` 表示根据字符串前缀选择进制。下例中的进制按位置传入。
+
+```python
+print(int("0b1011", 0))   # 11
+print(int("ff", 16))      # 255
+print(int(-2.9))          # -2
+```
 
 `isinstance(obj, classinfo)`
 
@@ -138,13 +160,24 @@
 
 返回最大项。单独传入空序列时引发 `ValueError`。
 
+`max(iterable, *, key, default)`
+
+`key` 和 `default` 均为可选关键字实参。`key` 对每个元素产生用于比较的值，返回的仍是原元素。`default` 指定空输入的返回值。多个位置实参表示多个候选项时，可用 `key` 选择比较规则。
+
+```python
+print(max([-8, 2, 5], key=abs))  # -8
+print(max([], default=0))        # 0
+```
+
 `min(iterable)`
+
+`min(iterable, *, key, default)`
 
 `min(a, b, *others)`
 
 返回最小项。比较规则与 `max` 相同。
 
-## N – R
+## N 至 R
 
 `next(iterator)`
 
@@ -193,7 +226,7 @@ print(list(range(5, 0)))      # []
 
 舍入到指定的小数位。省略 ndigits 时返回最接近的整数。浮点近似会影响舍入结果。
 
-## S – Z
+## S 至 Z
 
 `set([iterable])`
 
@@ -215,9 +248,15 @@ print(list(range(5, 0)))      # []
 
 将函数包装为静态方法，访问时不绑定实例或类。
 
+`str()`
+
 `str(obj)`
 
 返回对象的字符串表示。`str(42)` 为 `"42"`。
+
+`str(data, encoding)`
+
+根据编码把字节串解释为文本。`str(b"AB", "utf-8")` 得到 `"AB"`。省略编码时，`str(b"AB")` 得到包含字面量前缀和引号的表示。
 
 `sum(iterable[, start])`
 
@@ -230,6 +269,8 @@ print(list(range(5, 0)))      # []
 `tuple([iterable])`
 
 依迭代次序返回不可变元组。
+
+若输入已经是元组，无需依靠构造函数来建立新标识。拼接和切片对外层序列起作用，其中所引用的可变对象仍可共享。
 
 `type(obj)`
 
@@ -250,5 +291,3 @@ a = [12, 18, 30]
 for i in range(len(a) - 1, -1, -1):
     print(i, a[i])
 ```
-
-[CASIO Python](python.zh_CN.md) » 内置函数　|　[上一页](python-10-modules.zh_CN.md)　|　[下一页](python-12-methods.zh_CN.md)

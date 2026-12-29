@@ -1,6 +1,6 @@
 # 7. 复合语句
 
-[CASIO Python](python.zh_CN.md) » 7. 复合语句　|　[上一页](python-06-statements.zh_CN.md)　|　[下一页](python-08-functions.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 7. 复合语句  |  [上一页](python-06-statements.zh_CN.md)  |  [下一页](python-08-functions.zh_CN.md)
 
 复合语句由一个或多个子句组成。同一复合语句的子句头具有相同的缩进量。冒号后的语句组可以是同一行内的简单语句序列，也可以是下一行开始的缩进块。只有缩进块可以再嵌套复合语句。
 
@@ -64,7 +64,7 @@ classdef ::= "class" identifier ["(" [bases] ")"] ":" suite
 
 执行类体时会创建一个新的局部命名空间。类体执行完毕后，以其中的绑定构造类对象，并将类名绑定到这个对象。实例通过类查找共享的方法。
 
-## 4.6. 类与实例
+## 7.6. 类与实例
 
 `class Name(Base):` 可指定基类。实例方法通过第一个参数接收实例，通常命名为 self。初始化方法 `__init__` 在新实例上设置属性。
 
@@ -77,5 +77,3 @@ print(Point(3).x)  # 3
 ```
 
 **参见**　[函数定义](python-08-functions.zh_CN.md)、[try 语句](python-09-errors.zh_CN.md)。
-
-[CASIO Python](python.zh_CN.md) » 7. 复合语句　|　[上一页](python-06-statements.zh_CN.md)　|　[下一页](python-08-functions.zh_CN.md)

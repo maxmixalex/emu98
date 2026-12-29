@@ -1,8 +1,8 @@
 # 1. 引言
 
-[CASIO Python](python.zh_CN.md) » 1. 引言　|　[上一页](python.zh_CN.md)　|　[下一页](python-02-lexical.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 1. 引言  |  [上一页](python-language.zh_CN.md)  |  [下一页](python-02-lexical.zh_CN.md)
 
-本参考手册说明 CASIO Python 程序的语法和执行语义。第 2 至 10 章按词法单元、对象、执行模型、表达式、语句和模块介绍语言。内置函数和各模块的接口见[标准库](python-11-builtins.zh_CN.md)。
+本参考手册说明 CASIO Python 程序的语法和执行语义。第 2 至 10 章按词法单元、对象、执行模型、表达式、语句和模块介绍语言。内置函数和各模块的接口见[标准库](python-library.zh_CN.md)。
 
 ## 1.1. 记法
 
@@ -23,7 +23,7 @@ identifier_list ::= identifier ("," identifier)*
 | 文件名 | 以字母开头，主名不超过 8 个英文字母或数字，后缀 `.py` |
 | 位置 | 存储闪存根目录。项目中的模块并排存放。 |
 | 文本 | 在 UTF-8 文件中只用 ASCII 字符，缩进使用空格。 |
-| 计算器编辑器 | fx-9750GIII 3.40 的编辑范围为 150 行，每行 127 个字符。 |
+| 计算器编辑器 | fx-9750GIII 3.50 的编辑范围为 150 行，每行 127 个字符。 |
 
 这些是机内编辑约束。Emu98 能打开更长的源码，实际运行还受解释器可用内存限制。
 
@@ -40,5 +40,3 @@ identifier_list ::= identifier ("," identifier)*
 **实现说明**　机内编辑、语法解析和执行分别受不同的限制。超过机内编辑行数限制的文件仍有可能运行。解析成功时模块名称尚未解析。执行到缺失的导入时，引发 `ImportError`。
 
 **实现说明**　下文描述黑白机型中的 MicroPython 实现。版本差异按计算器 OS 版本标注。桌面 Python 的版本号不能用来判断某条语法或某个模块是否可用。
-
-[CASIO Python](python.zh_CN.md) » 1. 引言　|　[上一页](python.zh_CN.md)　|　[下一页](python-02-lexical.zh_CN.md)

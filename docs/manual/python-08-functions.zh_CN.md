@@ -1,6 +1,6 @@
 # 8. 函数定义与调用
 
-[CASIO Python](python.zh_CN.md) » 8. 函数定义与调用　|　[上一页](python-07-flow.zh_CN.md)　|　[下一页](python-09-errors.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 8. 函数定义与调用  |  [上一页](python-07-flow.zh_CN.md)  |  [下一页](python-09-errors.zh_CN.md)
 
 ```text
 funcdef     ::= "def" name "(" [parameters] ")" ["->" expression] ":" suite
@@ -43,7 +43,7 @@ print(scale(4), scale(factor=3, x=4), scale(*pair))
 
 `return [expression]`
 
-结束当前调用并把值交给调用者。裸 return 和到达函数末尾都返回 None。逗号分隔的多个结果构成元组。含 yield 的函数遵循[生成器](python-04-scope.zh_CN.md)规则。
+结束当前调用并把值交给调用者。裸 return 和到达函数末尾都返回 None。逗号分隔的多个结果构成元组。含 yield 的函数遵循[生成器函数](python-08-functions.zh_CN.md#section-6)规则。
 
 ```python
 def split(n):
@@ -94,5 +94,3 @@ print(next(g), list(g))  # 3 [2, 1]
 ## 8.7. 装饰器
 
 装饰器表达式在定义函数时求值。用 `@f` 修饰 `g` 时，函数对象传给 `f`，其结果绑定到 `g`。多个装饰器从最靠近函数定义的一个开始应用。参数和返回值注解见[类型标注](python-16-types.zh_CN.md)。
-
-[CASIO Python](python.zh_CN.md) » 8. 函数定义与调用　|　[上一页](python-07-flow.zh_CN.md)　|　[下一页](python-09-errors.zh_CN.md)

@@ -50,7 +50,7 @@ python3 tests/rom_replay.py --exe build/emu98-cli --rom /path/to/owned-flash.bin
 
 Use the optional fixture settings in CMakeLists.txt and the SH3/SD checkpoint
 documents to select the other native tests; a skipped opt-in test is not a pass.
-The timed-mode replay expects six matching LCD frames and the explicitly
-unsupported Roadstar workload. For Qt acceptance add `-DEMU98_QT=ON
+Both replays require seven matching LCD frames, including Roadstar. The
+timed replay also checks that NOR programming completed without rejection. For Qt acceptance add `-DEMU98_QT=ON
 -DEMU98_REQUIRE_QT=ON` when Qt is installed. For a local CLI distribution use
 `cmake --install build --config Release --prefix /path/to/empty-stage`.

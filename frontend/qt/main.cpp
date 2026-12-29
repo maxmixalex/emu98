@@ -330,6 +330,9 @@ void skin_test(CalculatorWindow& window) {
     // The Slim's four caps have separate hit paths, not a single oval split
     // into rectangular buttons. Test actual mouse events on an isolated face.
     {
+        require(key_for(slim, "HELP").bounds == QRect(130, 407, 33, 23) &&
+                    key_for(slim, "LIGHT").bounds == QRect(130, 453, 33, 23),
+                "Slim dedicated key geometry");
         Faceplate face(slim);
         face.resize(816, 1024);
         face.show();
@@ -1361,6 +1364,15 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     require(code->toPlainText().startsWith(QStringLiteral("A\n")), "Backspace deletes one token");
     code->clear();
     bool editor_page = false;
+    // A portable scheme can contain a font absent on the current machine.
+    const auto theme = new_resource_path("editor", "Font test");
+    write_resource(theme, R"(<plist version="1.0"><dict><key>name</key><string>Font test</string>
+<key>settings</key><array><dict><key>settings</key><dict>
+<key>foreground</key><string>#333333</string><key>background</key><string>#FFFFFF</string>
+</dict></dict><dict><key>scope</key><string>comment</string><key>settings</key><dict>
+<key>fontName</key><string>Emu98MissingFont</string>
+</dict></dict></array></dict></plist>)");
+    QString family;
     auto* editor_prefs = form->findChild<QAction*>(QStringLiteral("program-preferences"));
     require(editor_prefs, "Editor settings in the toolbar");
     QTimer::singleShot(0, form, [&] {
@@ -1376,21 +1388,39 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
         if (basic && python && macro && manage && color_section && python_section &&
             color_section->isAncestorOf(python) &&
             python_section->findChild<QCheckBox*>("editor-inlay-types") && basic->isVisible() &&
-            basic->count() >= 14) {
+            basic->count() >= 21 && python->findText("Catppuccin Mocha") >= 0 &&
+            macro->findText(QStringLiteral("Rosé Pine Dawn")) >= 0 &&
+            python->findData(theme) >= 0) {
             if (!capture_dir.isEmpty())
                 require(prefs->grab().save(QDir(capture_dir).filePath("editor-page.png")),
                         "Editor preferences capture");
             const auto before = editor_selections();
-            python->setCurrentIndex((python->currentIndex() + 1) % python->count());
+            python->setCurrentIndex(python->findData(theme));
             const bool staged =
                 editor_selections() == before && basic->currentData() == before[0] &&
                 macro->currentData() == before[1] && python->currentData() != before[2];
             QTimer::singleShot(0, prefs, [&] {
                 if (auto* manager = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
                     auto* table = manager->findChild<QTableWidget*>("editor-colors");
+                    auto* buttons = manager->findChild<QDialogButtonBox*>();
                     editor_page = staged && manager->objectName() == "editor-manager" && table &&
-                                  table->rowCount() == int(Ink::count) && table->columnCount() == 3;
-                    manager->reject();
+                                  table->rowCount() == int(Ink::count) &&
+                                  table->columnCount() == 4 && buttons;
+                    for (const auto role : {Ink::text, Ink::keyword, Ink::inlay_type}) {
+                        auto* box = editor_page
+                                        ? qobject_cast<QComboBox*>(table->cellWidget(int(role), 2))
+                                        : nullptr;
+                        if (!box || box->count() < 2) {
+                            editor_page = false;
+                            break;
+                        }
+                        box->setCurrentIndex(1);
+                        family = box->currentText();
+                    }
+                    if (editor_page)
+                        buttons->button(QDialogButtonBox::Ok)->click();
+                    else
+                        manager->reject();
                 }
             });
             manage->click();
@@ -1399,7 +1429,22 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             prefs->reject();
     });
     editor_prefs->trigger();
-    require(editor_page, "Open the editor page directly");
+    require(editor_page && !family.isEmpty(), "Edit families in a user theme");
+    const auto originals = editor_selections();
+    save_colors({theme, theme, theme});
+    QTextDocument signature;
+    CodeHint tip;
+    tip.signature = "def add(x, y)";
+    signature.setHtml(hints::markup(tip, "casio-python"));
+    const auto token = signature.find("def").charFormat();
+    require(ink_style(Ink::keyword, "e98macro").family == family &&
+                basic_editor->hint_font().family() == family &&
+                token.property(QTextFormat::FontFamilies).toStringList().contains(family) &&
+                ink_style(Ink::comment, "casio-python").family.isEmpty() &&
+                read_resource(theme, 512 * 1024).contains("Emu98MissingFont"),
+            "Theme fonts survive save, rendering and missing font fallback");
+    save_colors(originals);
+    require(QFile::remove(resource_path(theme)), "Remove temporary editor theme");
     const auto archive = make_basic_program("SUM", "0→S\nFor 1→I To 10\nS+I→S\nNext\nS");
     const auto path = folder.filePath("SUM.g1m");
     write_resource(path, QByteArray(reinterpret_cast<const char*>(archive.data.data()),
@@ -2810,7 +2855,7 @@ void rom_wizard_test() {
                 contents->topLevelItem(0)->childCount() == 0 &&
                 contents->topLevelItem(1)->childCount() >= 7 &&
                 contents->topLevelItem(2)->childCount() >= 12 &&
-                contents->topLevelItem(3)->childCount() >= 13,
+                contents->topLevelItem(3)->childCount() >= 10,
             "Native Qt Help contents, index and search");
     toggle_sidebar->trigger();
     require(sidebar->isHidden(), "Hide manual navigation");
@@ -2903,7 +2948,12 @@ void rom_wizard_test() {
     require(reader->textCursor().block().text().contains(QStringLiteral("标识符")),
             "Reference subsection anchor");
     reader->anchorClicked(QUrl(QStringLiteral("python-14-plot.zh_CN.html")));
-    require(contents->currentItem()->parent() == contents->topLevelItem(3) &&
+    auto* graphics = contents->currentItem()->parent();
+    auto* library = graphics ? graphics->parent() : nullptr;
+    require(graphics && graphics->text(0) == QStringLiteral("图形与显示") && library &&
+                library->text(0) == QStringLiteral("库参考") &&
+                library->parent() == contents->topLevelItem(3) && library->isExpanded() &&
+                graphics->isExpanded() &&
                 reader->toPlainText().contains(QStringLiteral("绘图函数")) &&
                 reader->toPlainText().contains(QStringLiteral("cp.get_pixel")),
             "Chinese Python overview links to the graphics API");
@@ -2918,6 +2968,15 @@ void rom_wizard_test() {
     require(QApplication::clipboard()->text().contains("import casioplot as cp\n") &&
                 QApplication::clipboard()->text().contains("cp.get_pixel("),
             "Copy unformatted Python example");
+    reader->anchorClicked(QUrl(QStringLiteral("python-index.zh_CN.html")));
+    require(reader->toPlainText().contains("math.sqrt"), "Alphabetical Python API index");
+    reader->anchorClicked(QUrl(QStringLiteral("python-13-math.zh_CN.html#api-math.sqrt")));
+    require(reader->textCursor().selectedText() == "math.sqrt" &&
+                contents->currentItem()->parent()->parent() == library,
+            "A symbol in the index opens the exact library definition");
+    go_back->trigger();
+    require(contents->currentItem()->text(0) == QStringLiteral("总索引"),
+            "Return to the Python index");
     contents->itemActivated(contents->topLevelItem(0), 0);
     require(set_ui_language(QStringLiteral("en"), false), "Restore manual language");
     QApplication::processEvents();
@@ -4282,7 +4341,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     if (private_rom.isEmpty()) {
         window.test_machine([](Machine& m) {
             m.write(0xb4000000, 1, 4);
-            m.write(0xb4010000, 1, 0x80);
+            m.write(0xb4010000, 1, 0xc0);
             m.write(0xb4010000, 1, 0);
             m.write(0xb4000000, 1, 7);
             m.write(0xb4010000, 1, 0x80);
@@ -4994,10 +5053,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 if (auto* manager = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
                     auto* table = manager->findChild<QTableWidget*>("bindings-table");
                     auto* groups = manager->findChild<QTreeWidget*>("hotkey-manager-list");
-                    good = groups && groups->topLevelItemCount() == 3 && groups->currentItem() &&
-                           groups->currentItem()->parent() &&
-                           manager->objectName() == "hotkey-manager" && table &&
-                           table->rowCount() == int(default_host_bindings(fd).size());
+                    good =
+                        groups && groups->topLevelItemCount() == 3 && groups->currentItem() &&
+                        groups->currentItem()->parent() &&
+                        manager->objectName() == "hotkey-manager" && table &&
+                        table->rowCount() ==
+                            int(default_host_bindings(fd, QString::fromLatin1(id) == "fx-9860-slim")
+                                    .size());
                     manager->reject();
                 }
             });
@@ -5106,7 +5168,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     } else {
         window.advance(40'000'000);
         require(sha256(window.observation().lcd) ==
-                    "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
+                    "1b22de68af3abd7b9efad88ed68104c18c0eeff2db06aeb63495e5318e4c1133",
                 "GUI native menu mismatch");
         require(window.current_skin_path() == QString::fromLatin1(default_skin_path),
                 "Reference ROM matches the expected GII family");
@@ -5521,7 +5583,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         window.test_machine([](Machine& m) {
             for (unsigned y = 0; y < 64; ++y) {
                 m.write(0xb4000000, 1, 4);
-                m.write(0xb4010000, 1, 0x80u | y);
+                m.write(0xb4010000, 1, 0xc0u | y);
                 m.write(0xb4010000, 1, 0);
                 m.write(0xb4000000, 1, 7);
                 for (unsigned byte = 0; byte < 16; ++byte)
@@ -5623,7 +5685,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         window.test_machine([](Machine& m) {
             for (unsigned y = 0; y < 64; ++y) {
                 m.write(0xb4000000, 1, 4);
-                m.write(0xb4010000, 1, 0x80u | y);
+                m.write(0xb4010000, 1, 0xc0u | y);
                 m.write(0xb4010000, 1, 0);
                 m.write(0xb4000000, 1, 7);
                 for (unsigned byte = 0; byte < 16; ++byte) {

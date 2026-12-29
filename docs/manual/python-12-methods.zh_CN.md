@@ -1,6 +1,6 @@
 # 内置类型
 
-[CASIO Python](python.zh_CN.md) » 内置类型　|　[上一页](python-11-builtins.zh_CN.md)　|　[下一页](python-12-types-exceptions.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » 内置类型  |  [上一页](python-11-builtins.zh_CN.md)  |  [下一页](python-12-types-exceptions.zh_CN.md)
 
 ## 逻辑值检测
 
@@ -249,4 +249,34 @@ print("-".join(fields))          # 2-5-9
 print("n={}".format(len(fields)))  # n=3
 ```
 
-[CASIO Python](python.zh_CN.md) » 内置类型　|　[上一页](python-11-builtins.zh_CN.md)　|　[下一页](python-12-types-exceptions.zh_CN.md)
+## 字节与整数
+
+`bytes` 是不可变的字节序列。`b"AB"[0]` 得到整数 `65`，`b"AB"[:1]` 得到 `b"A"`。文本到字节的转换使用 `bytes("AB", "utf-8")`，反向转换使用 `str(b"AB", "utf-8")`。本机的 `str` 没有 `encode` 方法，`bytes` 也没有 `decode` 方法。
+
+`int.from_bytes(data, byteorder)`
+
+将字节串解释为非负整数。`"big"` 表示高位字节在前，`"little"` 表示低位字节在前。`int.from_bytes(b"AB", "big")` 的结果是 `65 * 256 + 66`，即 `16706`。
+
+`int.to_bytes(length, byteorder)`
+
+按给定字节顺序输出 `length` 个字节。两个参数都应显式给出。写入固定宽度的字段前，检查数值是否能用相应的字节数表示。OS 3.50 在长度不足时会截去高位，例如 `(258).to_bytes(1, "big")` 得到 `b"\x02"`。
+
+```python
+n = 258
+if 0 <= n < 65536:
+    data = n.to_bytes(2, "big")
+    print(data[0], data[1])            # 1 2
+    print(int.from_bytes(data, "big")) # 258
+```
+
+## 格式字段与分隔符
+
+`str.format` 中的 `{}` 按顺序取参数。数字指定位置，从 `0` 起计。冒号后的格式说明控制显示宽度和精度。`"{:03d}".format(7)` 用前导零填充到三位。`"{:.2f}".format(1.234)` 保留两位小数。
+
+```python
+print("{1}, {0}".format(2, 5))    # 5, 2
+print("x={:03d}".format(7))       # x=007
+print("a b c".rsplit(" ", 1))     # ['a b', 'c']
+```
+
+按空白从右拆分时，`rsplit()` 可省略分隔符。OS 3.50 对 `rsplit(None, 1)` 引发 `NotImplementedError`。需要限制拆分次数时，给出明确的分隔符。

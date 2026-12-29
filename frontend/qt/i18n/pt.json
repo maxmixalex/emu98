@@ -983,7 +983,6 @@
   "The loop must perform a keyboard operation or wait.": "O ciclo deve incluir uma operação de teclado ou uma espera.",
   "Repeat the block. Omit the count to repeat until stopped.": "Repete o bloco. Omita a contagem para repetir até parar.",
   "Test a Boolean expression using ROM and device functions.": "Avalia uma expressão booleana com funções da ROM e do dispositivo.",
-  "Check progress or stop playback at the top right.": "Veja o progresso ou pare a reprodução no canto superior direito.",
   "Preview limited to the first %1 operations.": "Apenas as primeiras %1 operações são apresentadas.",
   "Returns TRUE when the calculator is on.": "Devolve TRUE se a calculadora estiver ligada.",
   "Processor architecture.": "Arquitetura do processador.",
@@ -1219,5 +1218,12 @@
   "Bilinear": "Bilinear",
   "Integer scale": "Fator inteiro",
   "Scale the LCD and native BASIC glyphs. Screenshots and recordings keep the original pixels.": "Dimensiona o ecrã e os glifos BASIC. As capturas mantêm os píxeis originais.",
-  "Copied": "Copiado"
+  "Copied": "Copiado",
+  "Font": "Fonte",
+  "Use text font": "Usar fonte do texto",
+  "Font unavailable on this computer.": "Fonte indisponível neste computador.",
+  "CASIO BASIC uses ROM glyphs by default. Choosing a font overrides them for this category.": "O CASIO BASIC usa por padrão os glifos da ROM. A fonte escolhida os substitui nesta categoria.",
+  "The text font applies to all categories without a font of their own. CASIO BASIC uses ROM glyphs by default.": "As categorias sem fonte própria usam a do texto. O CASIO BASIC usa por padrão os glifos da ROM.",
+  "Check progress or stop keyboard macro playback at the top right.": "Veja o progresso ou pare a macro de teclado no canto superior direito",
+  "Toggle backlight (LIGHT)": "Alternar a luz de fundo (LIGHT)"
 }

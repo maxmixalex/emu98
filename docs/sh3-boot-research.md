@@ -218,3 +218,20 @@ replaced: native OFF legitimately writes its main-memory backup sector.
 The earlier disconnected-only SCIF and storage optimization restrictions are
 also superseded by the native eight-firmware LINK and optimization regressions
 in that checkpoint. Connected USB, SD and full parity remain open.
+
+### Slim input and scanout
+
+A matrix sweep in RUN-MAT on stock Slim 2.00 selects the help category
+screen at B6/A2 and toggles the port D bit 5 output at B6/A1. The former
+is HELP and the latter LIGHT. The desktop follows the output only while
+PD5 is configured as an output. No host timer determines the lamp state.
+The native test checks both transitions and the HELP screen.
+
+The classic and GII firmware write R0 = 0x0F, while Slim uses R0 = 0x03
+for the same initialization bitmap. The two scan directions are relative
+to that panel wiring. The [Toshiba T6K11 data sheet](https://dtsheet.com/doc/255057/toshiba-t6k11)
+(pp. 22–28) describes R0, R1, R4, R5 and R7. RAM includes 20 pages and
+a separate icon row. Only pages 0 through 15 of normal RAM drive pixels
+in the 128×64 view. The tests cover data reads and writes, address wrap,
+Z scrolling, scan direction, icon selection and snapshot continuation.
+This does not model analog drive waveforms or external icon glass.

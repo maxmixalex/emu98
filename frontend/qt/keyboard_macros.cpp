@@ -291,7 +291,7 @@ class KeypadShade final : public QWidget {
         p.setPen(QPen(QColor(0, 0, 0, 110), 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(overlay_shade);
         p.drawPath(keys_);
-        const auto message = ui("Check progress or stop playback at the top right.");
+        const auto message = ui("Check progress or stop keyboard macro playback at the top right.");
         auto font = p.font();
         font.setWeight(QFont::Normal);
         const int size = std::clamp(QFontMetrics(font, this).height() * 4 / 5, 10,
@@ -546,7 +546,8 @@ void CalculatorWindow::play_next() {
                         else {
                             const auto light =
                                 rom_identity_.board == BoardVariant::fd10_pro ? "ALPHA" : "OPTN";
-                            if (event.key == light && (shift_pending_ || held_.contains("SHIFT")))
+                            if (observation().profile.id != fx_sh3_slim_boot.id &&
+                                event.key == light && (shift_pending_ || held_.contains("SHIFT")))
                                 toggle_backlight();
                             shift_pending_ = false;
                         }

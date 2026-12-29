@@ -35,6 +35,27 @@ bool math_member(const QString& name) {
 bool math_definition(const QString& path) {
     return path.endsWith("/math/__init__.pyi") || path.endsWith("/math.pyi");
 }
+// The public members of these types differ from ty's desktop typeshed.
+// The GIII 3.50 and 3.71 interpreters expose real/imag and range attributes even
+// though dir() omits them. Leave all unverified types and special methods alone.
+bool unavailable_member(const QString& owner, const QString& name) {
+    if (owner.isEmpty() || name.startsWith('_'))
+        return false;
+    if (owner == "str" || owner == "bytes") {
+        static const QSet<QString> methods{
+            "count",   "endswith", "find",  "format",     "index",  "isalpha", "isdigit", "islower",
+            "isspace", "isupper",  "join",  "lower",      "lstrip", "replace", "rfind",   "rindex",
+            "rsplit",  "rstrip",   "split", "startswith", "strip",  "upper"};
+        return !methods.contains(name);
+    }
+    if (owner == "int")
+        return name != "from_bytes" && name != "to_bytes";
+    if (owner == "complex")
+        return name != "real" && name != "imag";
+    if (owner == "range")
+        return name != "start" && name != "stop" && name != "step";
+    return owner == "float";
+}
 QString file_uri(const QString& path) {
     return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
 }
@@ -83,6 +104,27 @@ QString word_at(const QString& text, int col, bool prefix = false) {
     return text.mid(start, end - start);
 }
 } // namespace
+QString PythonLanguage::builtin_owner(const QJsonValue& location) {
+    const auto uri = location["uri"].toString();
+    if (!uri.endsWith("/stdlib/builtins.pyi"))
+        return {};
+    // Cache class ranges from the active typeshed. Using the declaration
+    // location keeps homonymous methods on user classes out of the filter.
+    if (builtin_owners_.isEmpty()) {
+        const auto symbols =
+            rpc("textDocument/documentSymbol", {{"textDocument", Obj{{"uri", uri}}}}).toArray();
+        for (const QJsonValue symbol : symbols) {
+            if (symbol["kind"].toInt() != 5) // SymbolKind.Class
+                continue;
+            const auto range = symbol["location"]["range"];
+            const auto owner = symbol["name"].toString();
+            const int end = range["end"]["line"].toInt();
+            for (int row = range["start"]["line"].toInt(); row <= end; ++row)
+                builtin_owners_.insert(row, owner);
+        }
+    }
+    return builtin_owners_.value(location["range"]["start"]["line"].toInt(-1));
+}
 PythonLanguage::PythonLanguage(const QString& uri, bool graph_modules)
     : graph_modules_(graph_modules) {
     if (!scratch_.isValid())
@@ -537,11 +579,21 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         if (const auto imports = import_list(uri, pos, member_of))
             return *imports;
     auto result = rpc("textDocument/" + method, params);
-    const auto resolved = [&](int row, int offset) {
-        const auto reply = rpc("textDocument/definition",
-                               {{"textDocument", params.value("textDocument")},
-                                {"position", Obj{{"line", row}, {"character", offset}}}});
-        return (reply.isArray() ? reply[0] : reply)["uri"].toString();
+    const auto resolved = [&](int row, int offset, bool type = false) {
+        auto reply = rpc(type ? "textDocument/typeDefinition" : "textDocument/definition",
+                         {{"textDocument", params.value("textDocument")},
+                          {"position", Obj{{"line", row}, {"character", offset}}}});
+        if (type)
+            return reply;
+        // Overloads may resolve to several declarations. Diagnose only
+        // when all candidates agree, e.g. never treat complex.real as int.real.
+        if (reply.isArray() && reply.toArray().size() > 1) {
+            const auto owner = builtin_owner(reply[0]);
+            for (const QJsonValue candidate : reply.toArray())
+                if (candidate["uri"] != reply[0]["uri"] || builtin_owner(candidate) != owner)
+                    return QJsonValue{};
+        }
+        return reply.isArray() ? reply[0] : reply;
     };
     if (method == "diagnostic" && result.isObject()) {
         auto report = result.toObject();
@@ -568,7 +620,8 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
                 ++row;
             }
             const int offset = int(token.capturedStart()) - start;
-            const auto path = resolved(row, offset);
+            const auto location = resolved(row, offset);
+            const auto path = location["uri"].toString();
             if (path.isEmpty() || path == paths_.value(uri))
                 continue;
             const bool math = math_definition(path);
@@ -580,7 +633,12 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
                                     path.endsWith("/" + label + ".py") ||
                                     path.endsWith("/" + label + "/__init__.pyi"))))
                 continue;
-            if (!math && token.capturedStart() && source[token.capturedStart() - 1] == '.')
+            auto previous = token.capturedStart();
+            while (previous > start && source[previous - 1].isSpace())
+                --previous;
+            const bool member = previous > start && source[previous - 1] == '.';
+            const auto owner = member && builtin ? builtin_owner(location) : QString{};
+            if (!math && member && !unavailable_member(owner, label))
                 continue;
             const Obj at{{"line", row}, {"character", offset}};
             const Obj end{{"line", row}, {"character", offset + int(label.size())}};
@@ -591,7 +649,9 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
                     {"code", "unavailable-api"},
                     {"message",
                      ui("%1 is available to the editor but absent from the calculator library.")
-                         .arg(math ? "math." + label : label)}});
+                         .arg(math     ? "math." + label
+                              : member ? owner + "." + label
+                                       : label)}});
         }
         report["items"] = issues;
         return report;
@@ -673,10 +733,44 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
             exact = literal_options(rpc("textDocument/signatureHelp", params));
         QSet<QString> local;
         const auto leading = text.left(col - name.size()).trimmed();
-        const bool math =
-            (leading.endsWith('.') && leading.size() >= 2 &&
-             math_definition(resolved(line, std::max(0, col - int(name.size()) - 2)))) ||
-            member_of == "math";
+        const int dot = col - int(name.size()) - 1;
+        const bool member = dot > 0 && leading.endsWith('.');
+        const bool math = member_of == "math" ||
+                          (member && math_definition(resolved(line, dot - 1)["uri"].toString()));
+        QSet<QString> owners;
+        if (member && !math) {
+            const auto types = resolved(line, dot, true);
+            const auto locations = types.isArray() ? types.toArray() : Array{types};
+            for (const QJsonValue location : locations)
+                if (!location["uri"].toString().endsWith("/stdlib/ty_extensions/_internal.pyi"))
+                    owners.insert(builtin_owner(location));
+            // A partial member on a call result can resolve to ty's Unknown.
+            // Check the actual constructor binding before using its name.
+            if (owners.isEmpty() && text[dot - 1] == ')') {
+                const auto [callee, at] = hints::call_site(text.left(dot - 1));
+                if (!callee.isEmpty() && callee == builtin_owner(resolved(line, at)))
+                    owners.insert(callee);
+            }
+            // Literal receivers can lack a type location. In that case use
+            // ty's bound receiver, never a variable name in the source.
+            if (owners.isEmpty()) {
+                static const QRegularExpression integer(R"(^bound method Literal\[-?\d+\]\.)");
+                for (const QJsonValue entry : entries) {
+                    const auto detail = entry["detail"].toString();
+                    if (locations.isEmpty() && detail.startsWith("bound method range."))
+                        owners.insert("range");
+                    else if (detail.startsWith("bound method LiteralString.") ||
+                             detail.startsWith("bound method Literal[\""))
+                        owners.insert("str");
+                    else if (detail.startsWith("bound method Literal[b\""))
+                        owners.insert("bytes");
+                    else if (integer.match(detail).hasMatch())
+                        owners.insert("int");
+                    if (!owners.isEmpty())
+                        break;
+                }
+            }
+        }
         const auto source = sources_.value(uri);
         static const QSet<QString> unsupported{
             "enumerate",  "filter",  "reversed", "frozenset", "bytearray", "memoryview",
@@ -685,7 +779,10 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         for (const QJsonValue value : entries) {
             auto item = value.toObject();
             const auto label = item["label"].toString();
-            if (math && !math_member(label))
+            if ((math && !math_member(label)) ||
+                (!owners.isEmpty() &&
+                 std::all_of(owners.cbegin(), owners.cend(),
+                             [&](const auto& owner) { return unavailable_member(owner, label); })))
                 continue;
             if (!name.startsWith('_') && label.startsWith('_') && leading.endsWith('.'))
                 continue;

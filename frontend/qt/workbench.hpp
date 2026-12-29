@@ -196,7 +196,7 @@ class CalculatorWindow final : public QMainWindow {
     void install_skin(const QString& path);
     void apply_rom_skin();
     DisplayPreferences display_;
-    bool shift_pending_ = false, last_lcd_powered_ = false;
+    bool shift_pending_ = false, last_lcd_powered_ = false, last_slim_backlight_ = false;
     QAction* backlight_action_ = nullptr;
     QMenu* display_menu_ = nullptr;
     void apply_lcd_palette();

@@ -7,6 +7,11 @@
 #include <limits>
 namespace emu98 {
 namespace detail {
+// SH-3 LDC and SH4AL-DSP §2. The latter has RC, DSP, DMX, DMY and
+// RF fields, but no FPU disable bit. Reserved fields read as zero.
+constexpr u32 status_mask(bool sh3) {
+    return sh3 ? 0x700003f3u : 0x7fff1fffu;
+}
 constexpr u32 sx8(u32 v) {
     return u32(std::int32_t(std::int8_t(v)));
 }
@@ -106,7 +111,7 @@ template <class Port> void Sh4Executor<Port>::branch(u32 target, bool restore_sr
     // register bank see the restored status.
     const u16 op = fetch(cpu.pc);
     if (restore_sr)
-        sh4_set_sr(cpu, cpu.ssr);
+        sh4_set_sr(cpu, cpu.ssr & detail::status_mask(sh3_));
     if (detail::slot_forbidden(op, sh3_) ||
         (!sh3_ && (cpu.sr & DSP) && ((op & 0xf800) == 0xf800 || (op & 0xfd00) == 0x8c00))) {
         ++cpu.illegal;
@@ -217,21 +222,19 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
             return;
         }
         if (w == 2) {
-            auto v = std::int64_t(detail::signed32(cpu.macl)) + p;
-            if (v > INT32_MAX || v < INT32_MIN)
-                cpu.mach |= 1;
+            // Only SH-1 mirrors saturation in MACH bit zero.
+            const auto v = std::int64_t(detail::signed32(cpu.macl)) + p;
             cpu.macl = u32(std::clamp(v, std::int64_t(INT32_MIN), std::int64_t(INT32_MAX)));
         } else {
-            const auto prev = std::bit_cast<std::int64_t>(u64(cpu.mach) << 32 | cpu.macl);
+            // MAC.L with S set uses a signed 48-bit accumulator. The upper
+            // half of MACH is neither an input nor a destination. A 32-bit
+            // product plus these 48 bits always fits a signed 64-bit sum.
+            const auto upper = std::int64_t(detail::signed32(detail::sx16(cpu.mach)));
+            const auto prev = upper * (std::int64_t{1} << 32) + cpu.macl;
             constexpr std::int64_t lo = -(1LL << 47), high = (1LL << 47) - 1;
-            std::int64_t v;
-            if (p > 0 && prev > high - p)
-                v = high;
-            else if (p < 0 && prev < lo - p)
-                v = lo;
-            else
-                v = std::clamp(prev + p, lo, high);
-            product(u64(v));
+            const auto result = u64(std::clamp(prev + p, lo, high));
+            cpu.mach = (cpu.mach & 0xffff0000u) | u16(result >> 32);
+            cpu.macl = u32(result);
         }
     };
     switch (op) {
@@ -338,6 +341,8 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
         case 0xe3:
             if (sh3_)
                 return illegal(op);
+            if (imm != 0xd3)
+                check_address(r[n], 1, imm == 0x93, imm == 0xe3);
             if constexpr (requires { bus_.cache_op(u8(op), r[n]); })
                 bus_.cache_op(u8(op), r[n]);
             return;
@@ -645,8 +650,10 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
                     constexpr u32 user_dsp_fields = 0x0fff0c0cu;
                     if (!(cpu.sr & MD))
                         value = (cpu.sr & ~user_dsp_fields) | (value & user_dsp_fields);
-                    sh4_set_sr(cpu, value);
-                } else
+                    sh4_set_sr(cpu, value & detail::status_mask(sh3_));
+                } else if (cr == &cpu.ssr)
+                    cpu.ssr = value & detail::status_mask(sh3_);
+                else
                     *cr = cr == &cpu.dsr ? value & 0xffffu : value;
             };
             if (mode == 0xe || mode == 0xa) {

@@ -4,6 +4,12 @@
   "name": "Default",
   "keyboard-layout": "fx-9860-slim",
   "bindings": {
+    "HELP": [
+      "H"
+    ],
+    "LIGHT": [
+      "L"
+    ],
     "F1": [
       "F1"
     ],

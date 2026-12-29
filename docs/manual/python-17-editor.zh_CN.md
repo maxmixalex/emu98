@@ -1,6 +1,6 @@
 # 编辑器
 
-[CASIO Python](python.zh_CN.md) » 编辑器　|　[上一页](python-16-types.zh_CN.md)　|　[下一页](python-18-debug.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [计算器与 Emu98 的使用](python-using.zh_CN.md) » 编辑器  |  [上一页](python-transfer.zh_CN.md)  |  [下一页](python-18-debug.zh_CN.md)
 
 ## 在源码中导航
 
@@ -34,4 +34,8 @@
 
 `from` 与 `import` 后的候选来自[计算器模块](python-01-files.zh_CN.md)和当前脚本所在目录中的普通 `.py` 文件。分析器可以读取 `.pyi` 声明以推断类型。仅有声明的模块不会成为可发送的依赖。
 
-[CASIO Python](python.zh_CN.md) » 编辑器　|　[上一页](python-16-types.zh_CN.md)　|　[下一页](python-18-debug.zh_CN.md)
+## 字体与主题
+
+配色方案管理器可为正文、注释、函数、参数和行内类型提示等分别指定电脑上安装的字体。未指定时继承正文字体。将方案移到缺少某种字体的电脑时，编辑器会选用可用的替代字体。字体选择只影响显示。
+
+`.e98editor` 以 `fontName` 指定字体族，以 `fontStyle` 指定字形。选择内置 Catppuccin 或 Rosé Pine 方案后，可复制为用户方案，再修改其中一类标记来比较效果。

@@ -1,6 +1,6 @@
-# math — 数学函数
+# 数学函数 math
 
-[CASIO Python](python.zh_CN.md) » math — 数学函数　|　[上一页](python-12-types-exceptions.zh_CN.md)　|　[下一页](python-13-random.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » [数值与随机数](python-numeric.zh_CN.md) » 数学函数 math  |  [上一页](python-numeric.zh_CN.md)  |  [下一页](python-13-random.zh_CN.md)
 
 本模块提供实数数学函数和常量。先执行 `import math`。实数定义域以外的参数可能引发 `ValueError`，例如 `math.sqrt(-1)` 和 `math.log(0)`。
 
@@ -118,4 +118,31 @@ print(round(angle * 180 / math.pi))  # 135
 
 自然对数底 e 的浮点近似值。
 
-[CASIO Python](python.zh_CN.md) » math — 数学函数　|　[上一页](python-12-types-exceptions.zh_CN.md)　|　[下一页](python-13-random.zh_CN.md)
+## 定义域和错误
+
+下表给出 fx-9860GIII 3.50 上的实际结果。运算的数学定义域与返回值的浮点表示范围是两个不同的限制。先检查自变量是否落在定义域内，再决定如何处理结果的大小。
+
+| 调用 | 异常 | 原因 |
+| --- | --- | --- |
+| `math.log(0)` | `ValueError` | 对数真数必须大于 0 |
+| `math.log(5, 1)` | `ZeroDivisionError` | 换底时除以 `log(1)` |
+| `math.sqrt(-1)` | `ValueError` | 实数平方根无定义 |
+| `math.asin(2)` | `ValueError` | 自变量超出闭区间 [−1, 1] |
+| `math.fmod(1, 0)` | `ValueError` | 除数为零 |
+| `math.pow(-1, 0.5)` | `ValueError` | 计算结果不属于实数 |
+
+## 由角度计算分量
+
+已知长度和角度，先转换为弧度，再求两个正交方向上的投影。检验时使用容差，避免直接比较两个浮点结果是否相等。
+
+```python
+import math
+length = 5
+theta = 30 * math.pi / 180
+dx = length * math.cos(theta)
+dy = length * math.sin(theta)
+print(abs(dy - 2.5) < 0.0001)  # True
+print(math.sqrt(dx * dx + dy * dy))
+```
+
+反向换算用 `math.atan2(dy, dx)`。若两个分量均为零，向量没有确定的方向，应由调用方单独处理。

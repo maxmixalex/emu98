@@ -88,11 +88,24 @@ u32 Machine::rtc_read(u32 offset) const {
         return rtc2_;
     return reg(rtc_base + offset);
 }
+unsigned Machine::rtc_events_per_two_seconds() const {
+    // Events in the two-second oscillator phase, including PES=7 (0.5 Hz).
+    constexpr unsigned rates[] = {0, 512, 128, 32, 8, 4, 2, 1};
+    return (rtc2_ & 8u) ? rates[(rtc2_ >> 4) & 7] : 0;
+}
+u64 Machine::rtc_periodic_edge() const {
+    const TimerClock divider{2 * profile.model_ips, rtc_events_per_two_seconds()};
+    const auto phase =
+        (rtc_clock_.phase + (cpu.cycles - rtc_clock_.origin) % divider.cycles) % divider.cycles;
+    return cpu.cycles + divider.cycle_at(divider.tick_at(phase) + 1) - phase;
+}
+u64 Machine::rtc_carry_edge() const {
+    return rtc_clock_.origin + profile.model_ips - rtc_clock_.phase % profile.model_ips;
+}
 void Machine::rtc_latch_periodic() {
-    const auto period = rtc_period();
-    if (!period || cpu.cycles < rtc_next_)
+    if (!rtc_events_per_two_seconds() || cpu.cycles < rtc_next_)
         return;
-    rtc_next_ += ((cpu.cycles - rtc_next_) / period + 1) * period;
+    rtc_next_ = rtc_periodic_edge();
     rtc2_ |= 0x80;
     dirty_ = true;
 }
@@ -109,6 +122,8 @@ void Machine::schedule_alarm() {
     }
 }
 void Machine::advance_alarm() {
+    if (!(rtc1_ & 0x80u) && (rtc2_ & 9u) == 9u && cpu.cycles >= rtc_carry_edge())
+        rtc1_ |= 0x80u;
     if (!alarm_next_ || cpu.cycles < alarm_next_)
         return;
     const auto fields = rtc_at().calendar;
@@ -131,14 +146,20 @@ void Machine::rtc_write(u32 offset, u32 value) {
         return;
     }
     if (offset == 0x1c) {
-        rtc1_ = (value & 0x18u) | (rtc1_ & value & 0x81u);
+        // Rebase when clearing CF so an already observed second boundary
+        // cannot set the flag a second time on the following scheduler tick.
+        if (!(value & 0x80u)) {
+            rtc_clock_ = rtc_at();
+            rtc_configured_ = true;
+        }
+        rtc1_ = (value & 0x98u) | (rtc1_ & value & 1u);
         return;
     }
     if (offset == 0x1e) {
         rtc_latch_periodic();
         rtc_clock_ = rtc_at();
         rtc_configured_ = true;
-        const auto previous_period = rtc_period();
+        const auto previous_rate = rtc_events_per_two_seconds();
         // SH3 keeps its established write-zero-to-clear PEF semantics. The
         // SH7305 model retains the observed writable PEF bit. RESET/ADJ are
         // commands rather than persistent readback bits.
@@ -155,11 +176,11 @@ void Machine::rtc_write(u32 offset, u32 value) {
         if (value & 6u)
             rtc_clock_.phase = 0;
         schedule_alarm();
-        const auto period = rtc_period();
-        if (!period)
+        const auto rate = rtc_events_per_two_seconds();
+        if (!rate)
             rtc_next_ = 0;
-        else if (period != previous_period || !rtc_next_ || (value & 6u))
-            rtc_next_ = cpu.cycles + period - rtc_clock_.phase % period;
+        else if (rate != previous_rate || !rtc_next_ || (value & 6u))
+            rtc_next_ = rtc_periodic_edge();
         return;
     }
     if (offset == 0)

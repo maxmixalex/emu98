@@ -1,6 +1,6 @@
-# turtle — 海龟绘图
+# 海龟绘图 turtle
 
-[CASIO Python](python.zh_CN.md) » turtle — 海龟绘图　|　[上一页](python-14-plot.zh_CN.md)　|　[下一页](python-15-pyplot.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » [图形与显示](python-graphics.zh_CN.md) » 海龟绘图 turtle  |  [上一页](python-14-plot.zh_CN.md)  |  [下一页](python-15-pyplot.zh_CN.md)
 
 **可用性**　Graph 35+E II，OS 3.50 和 3.71。fx-9750GIII 与 fx-9860GIII 的相应版本提供 [casioplot](python-14-plot.zh_CN.md)。
 
@@ -104,5 +104,3 @@ for side in range(4):
 `turtle.reset()`
 
 清除图形。`reset` 还原海龟状态。
-
-[CASIO Python](python.zh_CN.md) » turtle — 海龟绘图　|　[上一页](python-14-plot.zh_CN.md)　|　[下一页](python-15-pyplot.zh_CN.md)

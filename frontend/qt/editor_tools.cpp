@@ -4,13 +4,29 @@
 #include <QTextCharFormat>
 namespace emu98::desktop {
 void InkStyle::apply(QTextCharFormat& format) const {
+    if (!family.isEmpty())
+        format.setFontFamilies({family});
     format.setFontWeight(bold ? QFont::Bold : QFont::Normal);
     format.setFontItalic(italic);
     format.setFontUnderline(underline);
     format.setFontStrikeOut(strike);
 }
+void InkStyle::apply(QFont& font) const {
+    if (!family.isEmpty())
+        font.setFamily(family);
+    font.setBold(bold);
+    font.setItalic(italic);
+    font.setUnderline(underline);
+    font.setStrikeOut(strike);
+}
 QString InkStyle::css() const {
     QString value;
+    if (!family.isEmpty()) {
+        auto name = family;
+        name.replace("\\", "\\\\").replace("\"", "\\\"");
+        value += QStringLiteral("font-family:&quot;%1&quot;;")
+                     .arg(name.toHtmlEscaped().replace('\'', "&#39;"));
+    }
     if (bold)
         value += QStringLiteral("font-weight:bold;");
     if (italic)

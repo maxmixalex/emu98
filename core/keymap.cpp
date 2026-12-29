@@ -1,6 +1,7 @@
 #include "emu98/keymap.hpp"
 #include "emu98/profile.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace emu98 {
@@ -63,9 +64,14 @@ constexpr u8 slim_code(u8 code) {
     return (code >> 4) < 10 && (code & 15u) < 8 ? wiring[code >> 4][code & 15u] : 0;
 }
 constexpr auto slim_bindings = [] {
-    auto result = std::to_array(bindings);
+    std::array<KeyBinding, std::size(bindings) + 2> result{};
+    std::copy_n(bindings, std::size(bindings), result.begin());
     for (auto& binding : result)
         binding.code = slim_code(binding.code);
+    // B6 selects both dedicated buttons. A2 opens the OS Help category
+    // list in RUN-MAT, A1 toggles the backlight pin (PD5).
+    result[std::size(bindings)] = {"HELP", 0x65};
+    result[std::size(bindings) + 1] = {"LIGHT", 0x66};
     return result;
 }();
 } // namespace

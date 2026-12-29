@@ -6,15 +6,16 @@
 
 namespace emu98 {
 namespace {
-constexpr u32 flash_base = 0x80000000, os_start = 0x80010000, os_end = 0x80250000;
+constexpr u32 flash_base = 0x80000000, os_start = 0x80010000, legacy_os_end = 0x80250000;
 // Public OS syscall entry, not the revision-dependent table address.
 constexpr u32 dispatcher = 0x80010070, return_pc = 0xdead0000;
 constexpr std::array<u32, 8> required_calls{0xacd, 0xacc, 0x42c, 0x42d, 0x434, 0x435, 0x42f, 0x432};
-bool code_address(u32 address, u32 width) {
-    return address >= os_start && address <= os_end - width && !(address & 1);
+bool code_address(std::span<const u8> image, u32 address, u32 width) {
+    return address >= os_start && u64(address - flash_base) + width <= image.size() &&
+           !(address & 1);
 }
 u32 word(std::span<const u8> image, u32 address, unsigned width) {
-    if (!code_address(address, width))
+    if (!code_address(image, address, width))
         throw Fault("Bfile dispatcher address outside OS");
     u32 value = 0;
     for (unsigned i = 0; i < width; ++i)
@@ -43,6 +44,11 @@ Catalog catalog(const std::vector<UsbEntry>& entries) {
 
 BfileAbi inspect_bfile_abi(std::span<const u8> image) {
     const auto identity = identify_rom(image);
+    // GIII moved the syscall table past the monochrome GII OS boundary.
+    // Neither table entries nor instructions may refer into user storage.
+    const auto length = identity.profile_id == giii_sh4a_research.id ? giii_firmware_bytes
+                                                                     : legacy_os_end - flash_base;
+    image = image.first(std::min<std::size_t>(image.size(), length));
     // Decode the actual SH dispatcher: MOV.L @(disp,PC),R2; SHLL2 R0;
     // MOV.L @(R0,R2),R0; JMP @R0; NOP. Refuse any other implementation.
     const auto first = word(image, dispatcher, 2);
@@ -56,10 +62,10 @@ BfileAbi inspect_bfile_abi(std::span<const u8> image) {
         throw Fault("Unaligned native syscall table");
     BfileAbi abi{dispatcher, table, identity.known_firmware(), {}};
     for (const auto id : required_calls) {
-        if (!code_address(table, 4) || table > os_end - 4 - id * 4)
+        if (!code_address(image, table, 4 + id * 4))
             throw Fault("Native syscall table exceeds OS range");
         const auto target = word(image, table + id * 4, 4);
-        if (!code_address(target, 2) || word(image, target, 2) == 0xffff ||
+        if (!code_address(image, target, 2) || word(image, target, 2) == 0xffff ||
             word(image, target, 2) == 0)
             throw Fault("Invalid native Bfile syscall target");
         abi.targets.push_back({id, target});

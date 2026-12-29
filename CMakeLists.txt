@@ -112,7 +112,7 @@ if(EMU98_QT)
       list(APPEND EMU98_MANUAL_PAGES "${EMU98_ASSETS}/${stem}.html")
     endforeach()
     add_custom_command(OUTPUT "${EMU98_ASSETS}/manual.qch" "${EMU98_ASSETS}/emu98.ico"
-      BYPRODUCTS ${EMU98_MANUAL_PAGES} "${EMU98_ASSETS}/manual.qhp"
+      BYPRODUCTS ${EMU98_MANUAL_PAGES} "${EMU98_ASSETS}/manual.qhp" "${EMU98_ASSETS}/manual.toc"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "$<TARGET_FILE:emu98-desktop-assets>"
               "${PROJECT_SOURCE_DIR}/docs/manual" "${EMU98_ICON_DIR}" "${EMU98_ASSETS}"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "${EMU98_QHELPGENERATOR}"

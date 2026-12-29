@@ -587,11 +587,87 @@ std::vector<StorageFile> Machine::main_memory_files() const {
 }
 
 std::vector<StorageFile> Session::main_memory_files() const {
+    return main_records(false);
+}
+
+// Prove that the RAM directories contain only the records we can serialize
+// losslessly. Protected programs, lists, matrices and other application data need
+// the firmware USB exporter. Never infer absence from a filtered file list.
+std::optional<std::vector<StorageFile>> Session::direct_msc_records() const {
+    auto files = main_records(true);
+    if (files.size() < 2 || files.front().name != "ALPHAMEM.g1m" ||
+        files.back().name != "SETUP.g2m")
+        return {};
+    // RUN-MAT history is listed as SYSTEM.g2m, not its internal object
+    // name. A multi-object group needs the OS's archive writer.
+    for (std::size_t i = 1; i + 1 < files.size(); ++i) {
+        const auto category = main_memory_path(files[i]).category;
+        if (category != "PROGRAM" && (category != "SYSTEM" || i + 2 != files.size()))
+            return {};
+    }
+    const auto count = files.size() - 2;
+    if (!machine().simple_msc_memory(count))
+        return {};
+    return files;
+}
+
+bool Machine::simple_msc_memory(std::size_t count) const {
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    if (!root)
+        return {};
+    const auto main = word(ram, *root - 24);
+    const auto end = word(ram, *root - 40);
+    if (word(ram, *root - 8) != main || word(ram, *root - 4) || word(ram, *root - 20))
+        return false;
+    const auto history = half(ram, *root - 36);
+    if (history > 1 || count < history || half(ram, *root - 34))
+        return false;
+    if (history) {
+        const auto objects = main_objects(ram, base, *root, 3);
+        if (objects.size() != 1 || objects.front().tag != 0xd4000003u ||
+            objects.front().id != "RUN2D1" || objects.front().payload.empty())
+            return false;
+        --count;
+    } else if (main != end)
+        return false;
+    // All preceding application directories must be empty.
+    for (std::size_t i = 4;; ++i) {
+        if (i > *root / descriptor_size)
+            return {};
+        const auto pos = *root - i * descriptor_size;
+        if (word(ram, pos + 8) != end || word(ram, pos + 12) != 0)
+            return {};
+        if (word(ram, pos) == 0 && word(ram, pos + 4) == 0)
+            break;
+        if (ram[pos] != '@')
+            return {};
+    }
+    const auto length = std::size_t(end - base) - *root;
+    if (length) {
+        if (length < file_header_size || !count || word(ram, *root + 8) != count * file_header_size)
+            return {};
+        std::size_t used = count * file_header_size;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto p = *root + i * file_header_size;
+            if (word(ram, p + 16) != 0xc7000093u || word(ram, p + 8) != used)
+                return {};
+            used += word(ram, p + 12);
+        }
+        if (used != length)
+            return {};
+    } else if (count)
+        return {};
+    return true;
+}
+
+std::vector<StorageFile> Session::main_records(bool include_usb_setup) const {
     const auto& source = machine();
     if (source.examination_mode())
         throw Fault("Storage is unavailable during examination mode.");
     auto result = source.main_memory_files();
-    if (source.uses_usb_mass_storage() ||
+    if ((!include_usb_setup && source.uses_usb_mass_storage()) ||
         !(source.storage_transfer_idle() || source.sh3_storage_idle()) ||
         source.serial_attached() || (source.usb() && source.usb()->attached()))
         return result;

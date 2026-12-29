@@ -112,6 +112,7 @@ class Scif {
     bool transmitting() const noexcept {
         return (control_ & 0x20) && !(fifo_control_ & 4);
     }
+    u64 bit_cycles(unsigned bits) const noexcept;
     unsigned rx_trigger() const noexcept;
     unsigned tx_trigger() const noexcept;
     static u64 after(u64 now, u64 delta);

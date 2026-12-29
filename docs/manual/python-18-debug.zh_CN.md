@@ -1,6 +1,6 @@
 # 调试器
 
-[CASIO Python](python.zh_CN.md) » 调试器　|　[上一页](python-17-editor.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [计算器与 Emu98 的使用](python-using.zh_CN.md) » 调试器  |  [上一页](python-17-editor.zh_CN.md)  |  [下一页](python-library.zh_CN.md)
 
 ## 启动和控制
 
@@ -23,4 +23,8 @@
 
 调试时显示的是依赖文件的只读副本。要修改模块，先结束调试，在模块原文件中保存更改，再从入口重新启动。若机内 Shell 仍保留旧定义，请重新启动 Shell。
 
-[CASIO Python](python.zh_CN.md) » 调试器　|　[上一页](python-17-editor.zh_CN.md)
+## 定位跨文件错误
+
+以两文件项目为例，把 `arith.py` 的返回表达式改成 `return x / 0`。在调用行和返回行分别设置断点。首次停在调用行时，F11 进入 `arith.py`。当前帧显示参数 `x`，上一层显示调用者的局部名称。
+
+恢复原来的返回表达式并重新发送。要验证修复，只保留调用行的断点。F10 应当执行整个调用并返回到调用者。若停在模块内部，检查该文件是否另有断点。

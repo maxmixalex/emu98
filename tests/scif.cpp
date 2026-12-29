@@ -114,6 +114,59 @@ void clock_test() {
         require(guest->serial()->baud() == 9600, "Restored default CPG restores original baud");
     }
 }
+void frame_edges() {
+    for (const auto sh3 : {false, true}) {
+        Scif port(14'745'600, sh3);
+        port.connect();
+        port.write(4, 1, sh3 ? 95 : 47, 0);
+        port.write(0, 2, 0x40, 0); // 7N1, at 9600 baud
+        port.write(0x18, 2, 0x40, 0);
+        port.write(8, 2, 0x70, 0);
+        constexpr u64 bit = 1536, frame = 9 * bit;
+        constexpr std::array<u8, 1> data{0xf7};
+        port.write(0x0c, 1, 0xde, 0);
+        port.inject(data, 0);
+        port.advance(frame);
+        require(port.drain() == std::vector<u8>{0x5e}, "Seven-bit TX drops bit 7");
+        port.advance(frame + 15 * bit - 1);
+        require(!port.rx_irq(), "Idle IRQ waits for the complete 15 ETU");
+        const auto at = frame + 15 * bit;
+        port.advance(at);
+        require(port.rx_irq() && (port.read(0x10, 2, at) & 1), "Idle IRQ counts bits, not frames");
+        require(port.read(0x14, 1, at) == 0x77, "Seven-bit host RX discards bit 7");
+        port.write(0x10, 2, 0, at);
+        port.inject(data, at);
+        port.write(0x18, 2, 1, at); // Unplug external line, enter loopback.
+        port.write(0x0c, 1, 0xfa, at);
+        port.advance(at + frame);
+        require(port.read(0x1c, 2, at + frame) == 1 && port.incoming() == 0 &&
+                    port.read(0x14, 1, at + frame) == 0x7a,
+                "Loopback cannot deliver a pending external frame");
+        port.write(0x10, 2, 0, at + frame);
+        port.write(0x18, 2, 0, at + frame);
+        port.inject(data, at + frame);
+        const auto end = at + frame * 8;
+        port.advance(end);
+        require((port.read(0x10, 2, end) & 3) == 2,
+                "No DR timeout while RDF threshold is still met");
+        port.write(0x18, 2, 2, end);
+        port.write(0x18, 2, 0, end);
+        port.inject(data, end);
+        port.advance(end + frame);
+        require(port.read(0x14, 1, end + frame) == 0x77, "FIFO receives after reset");
+        port.write(0x10, 2, 0, end + frame);
+        require(port.rx_irq(), "Pre-reset status read cannot clear a new receive event");
+        (void)port.read(0x10, 2, end + frame);
+        port.write(0x10, 2, 0, end + frame);
+        require(!port.rx_irq(), "Fresh read and acknowledge clears receive event");
+        port.write(0x18, 2, 0x40, end + frame);
+        port.inject(data, end + frame);
+        port.advance(end + 2 * frame);
+        require(!port.rx_irq(), "Byte below trigger");
+        port.write(0x18, 2, 0, end + 2 * frame);
+        require(port.rx_irq(), "Lowering receive threshold exposes buffered byte");
+    }
+}
 void sh3_fifo_test() {
     Scif port(fx_sh3_boot.model_ips, true);
     port.connect();
@@ -245,6 +298,7 @@ void machine_test() {
 } // namespace
 int main() {
     try {
+        frame_edges();
         fifo_test();
         clock_test();
         machine_test();

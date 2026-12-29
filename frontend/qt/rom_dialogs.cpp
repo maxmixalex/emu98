@@ -611,7 +611,9 @@ void show_about(QWidget* parent) {
     });
     const QMap<QString, QString> labels{{"LICENSE", "Emu98 (GNU GPL v3)"},
                                         {"Cahute-CeCILL-2.1.txt", "Cahute (CeCILL 2.1)"},
+                                        {"Catppuccin.txt", "Catppuccin (MIT)"},
                                         {"Pygments.txt", "Pygments (BSD 2-Clause)"},
+                                        {"RosePine.txt", "Rosé Pine (MIT)"},
                                         {"Qt-LGPL-3.0.txt", "Qt (GNU LGPL v3)"},
                                         {"libusb-COPYING.txt", "libusb (GNU LGPL v2.1)"},
                                         {"ty-LICENSE.txt", "Astral ty (MIT)"}};
@@ -636,7 +638,7 @@ void show_about(QWidget* parent) {
                             Qt::RoundCap, Qt::RoundJoin));
         painter.translate(6, 6);
         if (expanded)
-            painter.rotate(90);
+            painter.rotate(-90);
         painter.drawPolyline(QPolygonF{{-1.5, -3}, {1.5, 0}, {-1.5, 3}});
         painter.end();
         details->setIcon(QIcon(image));

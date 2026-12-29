@@ -58,8 +58,10 @@ using EditorColors = std::array<QColor, int(Ink::count)>;
 QColor ink(Ink role, const QString& language = {});
 struct InkStyle {
     bool bold = false, italic = false, underline = false, strike = false;
+    QString family{};
     bool operator==(const InkStyle&) const = default;
     void apply(QTextCharFormat& format) const;
+    void apply(QFont& font) const;
     QString css() const;
 };
 InkStyle ink_style(Ink role, const QString& language = {});

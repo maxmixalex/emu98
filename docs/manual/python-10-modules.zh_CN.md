@@ -1,6 +1,6 @@
 # 10. 导入系统
 
-[CASIO Python](python.zh_CN.md) » 10. 导入系统　|　[上一页](python-09-errors.zh_CN.md)　|　[下一页](python-11-builtins.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 10. 导入系统  |  [上一页](python-09-errors.zh_CN.md)  |  [下一页](python-grammar.zh_CN.md)
 
 ```text
 import_stmt ::= "import" module ["as" name] ("," module ["as" name])*
@@ -50,5 +50,3 @@ print(twice(21))
 **边界**　收集过程不执行脚本。运行时拼出的模块名、包目录和桌面安装的软件包不会自动发送。未匹配到文件的名称留给 ROM 的导入器处理。
 
 **参见**　[调试器](python-18-debug.zh_CN.md)说明如何在两个模块之间单步执行。
-
-[CASIO Python](python.zh_CN.md) » 10. 导入系统　|　[上一页](python-09-errors.zh_CN.md)　|　[下一页](python-11-builtins.zh_CN.md)

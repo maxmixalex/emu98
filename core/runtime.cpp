@@ -151,6 +151,7 @@ void SessionRuntime::publish() {
         next.lcd = m.visible_lcd();
         next.lcd_contrast_offset = m.lcd_display_enabled() ? m.lcd_contrast_offset() : 0;
         next.lcd_enabled = m.lcd_display_enabled();
+        next.slim_backlight = m.slim_backlight();
         next.deep_standby = m.deep_standby();
         next.usb_mass_storage = m.uses_usb_mass_storage();
         // Matching the interpreter disassembles a firmware signature. Recheck

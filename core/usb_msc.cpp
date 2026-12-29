@@ -830,6 +830,64 @@ std::vector<u8> persistent_disk(const Machine& source) {
 }
 } // namespace
 StorageCatalog Session::read_msc_catalog() const try {
+    // An actual mount/export still uses the guest USB transport. For the
+    // directory view, rebuild the transient tree on a disposable FAT image.
+    // The FAT editor accounts for directory clusters, LFN slots and allocation
+    // rounding. Never trust a previous connection's @MainMem or mutate NOR.
+    if (machine().lcd_display_enabled()) {
+        try {
+            const auto disk = persistent_disk(machine());
+            if (!disk.empty()) {
+                const auto volume = inspect_fat_image(disk);
+                if (auto files = direct_msc_records()) {
+                    std::vector<SdEditRequest> edits;
+                    using Path = std::vector<std::u16string>;
+                    const auto remove = [&](auto&& self, const SdDirectoryEntry& entry,
+                                            Path path) -> void {
+                        path.push_back(entry.name);
+                        for (const auto& child : entry.children)
+                            self(self, child, path);
+                        edits.push_back(
+                            {SdEdit::remove, std::move(path), {}, {}, {}, entry.directory});
+                    };
+                    for (const auto& e : volume.entries)
+                        if (mainmem_name(e.name)) {
+                            if (!e.directory)
+                                throw Fault("Invalid main memory folder");
+                            remove(remove, e, {});
+                        }
+                    edits.push_back({SdEdit::create_directory, {u"@MainMem"}, {}, {}, {}});
+                    const auto add = [&](Path path, StorageFile& file) {
+                        edits.push_back(
+                            {SdEdit::import_file, std::move(path), {}, std::move(file.data), {}});
+                    };
+                    add({u"@MainMem", u"ALPHAMEM.g1m"}, files->front());
+                    add({u"@MainMem", u"SETUP.g2m"}, files->back());
+                    files->pop_back();
+                    if (files->size() > 1 && main_memory_path(files->back()).category == "SYSTEM") {
+                        add({u"@MainMem", u"SYSTEM.g2m"}, files->back());
+                        files->pop_back();
+                    }
+                    if (files->size() > 1) {
+                        edits.push_back(
+                            {SdEdit::create_directory, {u"@MainMem", u"PROGRAM"}, {}, {}, {}});
+                        for (std::size_t i = 1; i < files->size(); ++i) {
+                            auto& file = files->at(i);
+                            const auto alias = projected_program_filename(
+                                std::string_view(file.name).substr(0, file.name.size() - 4));
+                            add({u"@MainMem", u"PROGRAM",
+                                 std::u16string(alias.begin(), alias.end())},
+                                file);
+                        }
+                    }
+                    return catalog_from_volume(inspect_fat_image(edit_fat_image(disk, edits)));
+                }
+            }
+        } catch (const Fault&) {
+            // Unknown media layout, conflicting aliases or a full disk:
+            // ask the OS for the complete directory instead.
+        }
+    }
     return catalog_from_volume(inspect_fat_media(projected_storage()));
 } catch (...) {
     projection_.reset();

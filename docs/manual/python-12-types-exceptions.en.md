@@ -1,6 +1,6 @@
 # Built-in exceptions
 
-[CASIO Python](python.en.md) » Built-in exceptions　|　[previous](python-12-methods.en.md)　|　[next](python-13-math.en.md)
+[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » Built-in exceptions  |  [Previous](python-12-methods.en.md)  |  [Next](python-numeric.en.md)
 
 An exception handler matches by inheritance. Catching a base class catches its subclasses as well. The classes below are available by name in an `except` clause. See [Selecting a handler](python-09-errors.en.md).
 
@@ -107,5 +107,3 @@ A system operation failed.
 `EOFError`
 
 An input operation reached the end of its source.
-
-[CASIO Python](python.en.md) » Built-in exceptions　|　[previous](python-12-methods.en.md)　|　[next](python-13-math.en.md)

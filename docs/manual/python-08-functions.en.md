@@ -1,6 +1,6 @@
 # 8. Function definitions and calls
 
-[CASIO Python](python.en.md) » 8. Function definitions and calls　|　[previous](python-07-flow.en.md)　|　[next](python-09-errors.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 8. Function definitions and calls  |  [Previous](python-07-flow.en.md)  |  [Next](python-09-errors.en.md)
 
 ```text
 funcdef     ::= "def" name "(" [parameters] ")" ["->" expression] ":" suite
@@ -94,5 +94,3 @@ print(next(g), list(g))  # 3 [2, 1]
 ## 8.7. Decorators
 
 Decorator expressions are evaluated at definition time. With `@f` on `g`, the function object is passed to `f` and its result bound to `g`. Multiple decorators apply from the one nearest the definition outwards. See [Annotations](python-16-types.en.md).
-
-[CASIO Python](python.en.md) » 8. Function definitions and calls　|　[previous](python-07-flow.en.md)　|　[next](python-09-errors.en.md)

@@ -1,6 +1,6 @@
 # 9. 异常
 
-[CASIO Python](python.zh_CN.md) » 9. 异常　|　[上一页](python-08-functions.zh_CN.md)　|　[下一页](python-10-modules.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 9. 异常  |  [上一页](python-08-functions.zh_CN.md)  |  [下一页](python-10-modules.zh_CN.md)
 
 ```text
 raise_stmt ::= "raise" [expression]
@@ -49,4 +49,23 @@ print(read_number("7"), read_number("?"))  # 49 None
 
 **参见**　[内置异常](python-12-types-exceptions.zh_CN.md)按异常类型列出触发条件。
 
-[CASIO Python](python.zh_CN.md) » 9. 异常　|　[上一页](python-08-functions.zh_CN.md)　|　[下一页](python-10-modules.zh_CN.md)
+## 9.5. 清理和控制流
+
+若 `try` 中的语句执行 `return`，先求返回表达式的值，再执行 `finally`，最后把保存的值交给调用方。清理子句中的新异常会阻止原来的返回。
+
+```python
+def result(log):
+    try:
+        log.append("work")
+        return len(log)
+    finally:
+        log.append("end")
+
+events = []
+print(result(events))  # 1
+print(events)          # ['work', 'end']
+```
+
+## 9.6. 阅读异常信息
+
+先看最后一行的异常类型。`TypeError` 常见于操作数类型不适用或传参数量不正确，`ValueError` 则表示类型可以接受而具体值不合要求。再向上找实际执行该操作的文件和行号。若问题来自调用者传入的数据，沿调用栈回到给实参赋值的位置。

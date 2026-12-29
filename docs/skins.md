@@ -199,7 +199,7 @@ rectangle has a 2:1 aspect ratio, at least 128 x 64, above the keypad cut line.
 The first child is `<lcd x="32" y="80" w="256" h="128"/>`, followed by groups
 with `rows` and `columns`. Each `key` has `id`, `label`, `role`, `row`, `column`,
 `x`, `y`, `w`, `h`, and optional `legend`, `shift_legend`, `alpha_legend`.
-Use either complete bundled layout as a template: all 50 physical key identities
+Use a complete bundled layout as a template. The 50 standard key identities
 must appear exactly once, rectangles cannot overlap, and keys must be within the
 keypad area. In image mode buttons use transparent hit regions over the artwork
 and draw a press/hover overlay. `labels="true"` draws the labels with a supplied
@@ -254,9 +254,9 @@ The front proportions, colours, legends and key locations are original vector
 reconstructions informed by frontal photographs and the published hardware key
 layout (below). They are not photographic reproductions or measured CAD models.
 SH3 and SH4 designations distinguish the selection names; the same front may
-be shared across revisions. The Slim-only HELP and LIGHT caps are visual, not
-additional guest inputs, and exam-lamp artwork does not indicate a real exam
-mode. Built-in faceplates reserve blank brand areas for the future Emu98 logo.
+be shared across revisions. With the Slim hardware profile, HELP and LIGHT drive
+B6/A2 and B6/A1 respectively. The stock firmware handles both switches.
+The display follows the PD5 backlight output. Built-in faceplates reserve blank brand areas for the future Emu98 logo.
 No manufacturer logo, photo, font file or firmware is bundled.
 
 Visual references (for review; these images are not distributed):
@@ -362,8 +362,8 @@ geometry. Its four separate, rounded caps sit in a silver oval well around
 a fixed REPLAY bridge. Their curved outlines also control pointer hit testing
 and pressed/hover feedback; the central bridge and gaps are not keys. The proportions are estimated from perspective-corrected product
 references, including the oblique photograph in [MyCalcs](https://my.calcs.quest/calculators).
-These are not physically measured dimensions. HELP and LIGHT remain artwork,
-not new guest key mappings. Reference photos are not embedded in the skins.
+These are not physically measured dimensions. The Slim layout binds H to
+HELP and L to LIGHT by default. Reference photos are not embedded in the skins.
 The existing offscreen test validates all 37 built-ins and their hit regions,
 including representative model-specific legends and shared palettes.
 

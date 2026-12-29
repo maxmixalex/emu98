@@ -1,6 +1,6 @@
 # Type annotations
 
-[CASIO Python](python.en.md) » Type annotations　|　[previous](python-15-pyplot.en.md)　|　[next](python-17-editor.en.md)
+[CASIO Python](python.en.md) » Type annotations  |  [Previous](python-grammar.en.md)  |  [Next](python-howto.en.md)
 
 ## Function annotations
 
@@ -31,4 +31,19 @@ cp.show_screen()
 
 The variable annotation `count: int = 0` raises `SyntaxError` on the tested interpreter. Use `count = 0`. The directive `from __future__ import annotations` requires a module the calculator lacks. Sending a script preserves its source, including import statements.
 
-[CASIO Python](python.en.md) » Type annotations　|　[previous](python-15-pyplot.en.md)　|　[next](python-17-editor.en.md)
+## Module stubs
+
+Suppose a function in `scale.py` multiplies a reading by a factor. Its runtime file can contain only the implementation.
+
+```python
+def convert(reading, factor):
+    return reading * factor
+```
+
+Create `scale.pyi` in the same host directory with the signature for analysis. The declaration below belongs in the stub. Keep `scale.py` as the implementation.
+
+```text
+def convert(reading: float, factor: float) -> float: ...
+```
+
+A stale declaration can mislead hover and completion when an implementation changes. Update both files when adjusting the parameters or return contract. A stub alone cannot satisfy `import scale` on the calculator.

@@ -34,6 +34,7 @@ struct RuntimeObservation {
     MachineProfile profile = gii_sh4a;
     bool loaded = false, running = false, breakpoint = false, serial_enabled = false;
     bool sd_present = false, sd_writable = false, sd_modified = false, sd_busy = false;
+    bool slim_backlight = false;
     bool sd_file_backed = false, lcd_enabled = false, deep_standby = false;
     u64 sd_capacity = 0;
     u64 storage_revision = 0;

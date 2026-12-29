@@ -1,6 +1,6 @@
 # 10. The import system
 
-[CASIO Python](python.en.md) » 10. The import system　|　[previous](python-09-errors.en.md)　|　[next](python-11-builtins.en.md)
+[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 10. The import system  |  [Previous](python-09-errors.en.md)  |  [Next](python-grammar.en.md)
 
 ```text
 import_stmt ::= "import" module ["as" name] ("," module ["as" name])*
@@ -50,5 +50,3 @@ print(twice(21))
 **Limits**　Discovery does not execute the program. Dynamic names, package directories and desktop packages are outside the transfer set. The ROM resolves names with no matching file.
 
 **See also** [Debugger](python-18-debug.en.md) for stepping between the two modules.
-
-[CASIO Python](python.en.md) » 10. The import system　|　[previous](python-09-errors.en.md)　|　[next](python-11-builtins.en.md)

@@ -12,6 +12,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QStringListModel>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -172,14 +173,19 @@ void parse(Profile& profile, const QByteArray& bytes) {
     const auto entries = root.value("settings").toList();
     check(!entries.empty());
     auto& palette = profile.colors;
-    // Foreground and fontStyle cascade independently. An explicit empty
-    // fontStyle removes the inherited style without resetting the color.
-    std::array<qsizetype, int(Ink::count)> color_ranks{}, font_ranks{};
+    // Each property cascades independently. An empty scoped fontName
+    // explicitly resets a more general selector to the document font.
+    std::array<qsizetype, int(Ink::count)> color_ranks{}, font_ranks{}, family_ranks{};
     for (const auto& entry : entries) {
         const auto rule = entry.toMap();
         const auto settings = rule.value("settings").toMap();
         const auto selectors = rule.value("scope").toString().trimmed();
+        const bool has_family = settings.contains("fontName");
+        const auto family = settings.value("fontName").toString().trimmed();
+        check(family.isEmpty() || valid_title(family));
         if (selectors.isEmpty()) {
+            if (has_family)
+                profile.fonts[int(Ink::text)].family = family;
             for (const auto& [role, key] : globals)
                 if (settings.contains(key))
                     palette[int(role)] = parse_color(settings.value(key).toString());
@@ -204,9 +210,18 @@ void parse(Profile& profile, const QByteArray& bytes) {
                     color_ranks[index] = name.size();
                     palette[index] = fg;
                 }
-                if (has_font && font_role(role) && font_ranks[index] <= name.size()) {
-                    font_ranks[index] = name.size();
-                    profile.fonts[index] = font;
+                if (font_role(role)) {
+                    auto& style = profile.fonts[index];
+                    if (has_font && font_ranks[index] <= name.size()) {
+                        font_ranks[index] = name.size();
+                        const auto saved_family = style.family;
+                        style = font;
+                        style.family = saved_family;
+                    }
+                    if (has_family && family_ranks[index] <= name.size()) {
+                        family_ranks[index] = name.size();
+                        style.family = family;
+                    }
                 }
             }
         }
@@ -265,6 +280,8 @@ QByteArray serialize(const Profile& p) {
     out.writeStartElement("dict");
     for (const auto& [role, field] : globals)
         item(field, color(role));
+    if (!p.fonts[int(Ink::text)].family.isEmpty())
+        item("fontName", p.fonts[int(Ink::text)].family);
     out.writeEndElement();
     out.writeEndElement();
     for (const auto& [role, scope] : scopes) {
@@ -273,8 +290,11 @@ QByteArray serialize(const Profile& p) {
         out.writeTextElement("key", "settings");
         out.writeStartElement("dict");
         item("foreground", color(role));
-        if (font_role(role))
-            item("fontStyle", serialize_font(p.fonts[int(role)]));
+        if (font_role(role)) {
+            const auto& style = p.fonts[int(role)];
+            item("fontStyle", serialize_font(style));
+            item("fontName", style.family);
+        }
         out.writeEndElement();
         out.writeEndElement();
     }
@@ -310,6 +330,7 @@ Profile parse_profile(const QString& path, bool editor) {
             }
         }
         check((result.layout == "fx-fd10") == result.bindings.contains("SIDE_EXE") &&
+              (result.layout == "fx-9860-slim") == result.bindings.contains("HELP") &&
               valid_host_bindings(result.bindings));
     }
     check(valid_title(result.name));
@@ -366,6 +387,14 @@ struct Themes {
 QString theme_key(std::size_t i) {
     return QStringLiteral("editor/theme/") + languages.at(i);
 }
+// Keep missing names in the document so editing a portable theme on a
+// different computer never discards its author's font choices.
+FontStyles local_fonts(FontStyles fonts) {
+    for (auto& style : fonts)
+        if (!style.family.isEmpty() && !QFontDatabase::hasFamily(style.family))
+            style.family.clear();
+    return fonts;
+}
 Themes resolve(const EditorSelections& selection) {
     const auto profiles = library({});
     Themes result;
@@ -378,7 +407,7 @@ Themes resolve(const EditorSelections& selection) {
         if (selected) {
             result.refs[i] = selected->ref;
             result.palettes[i] = selected->colors;
-            result.fonts[i] = selected->fonts;
+            result.fonts[i] = local_fonts(selected->fonts);
         } else {
             // Keep the editor usable when started outside its distribution.
             auto& palette = result.palettes[i];
@@ -430,12 +459,13 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
     preview->setFrameShape(QFrame::StyledPanel);
     preview->setMargin(6);
     layout->addWidget(preview);
-    auto* table = new QTableWidget(int(Ink::count), 3, page);
+    auto* table = new QTableWidget(int(Ink::count), 4, page);
     table->setObjectName("editor-colors");
-    table->setHorizontalHeaderLabels({ui("Name"), ui("Color"), ui("Font style")});
+    table->setHorizontalHeaderLabels({ui("Name"), ui("Color"), ui("Font"), ui("Font style")});
     table->verticalHeader()->hide();
-    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    table->horizontalHeader()->setMinimumSectionSize(84);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionMode(QAbstractItemView::NoSelection);
     table->verticalHeader()->setDefaultSectionSize(
@@ -444,13 +474,17 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
     auto& colors = profile.colors;
     auto& fonts = profile.fonts;
     const auto refresh = [&colors, &fonts, table, preview, syntax] {
+        const auto resolved = local_fonts(fonts);
+        auto face = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        resolved[int(Ink::text)].apply(face);
+        preview->setFont(face);
         auto palette = preview->palette();
         palette.setColor(QPalette::Window, colors[int(Ink::background)]);
         palette.setColor(QPalette::WindowText, colors[int(Ink::text)]);
         preview->setPalette(palette);
-        const auto fragment = [&colors, &fonts](Ink role, const QString& src) {
-            return QStringLiteral("<span style='color:%1;%2'>%3</span>")
-                .arg(colors[int(role)].name(), fonts[int(role)].css(), src.toHtmlEscaped());
+        const auto fragment = [&colors, &resolved](Ink role, const QString& src) {
+            return QStringLiteral("<span style=\"color:%1;%2\">%3</span>")
+                .arg(colors[int(role)].name(), resolved[int(role)].css(), src.toHtmlEscaped());
         };
         if (syntax->currentIndex() == 1) {
             preview->setText(fragment(Ink::keyword, "For ") + fragment(Ink::number, "1") +
@@ -520,6 +554,12 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
                                 ui("Modules"),
                                 ui("Inlay hint text"),
                                 ui("Inlay hint background")};
+    auto families = QFontDatabase::families();
+    families.removeIf([](const QString& name) { return QFontDatabase::isPrivateFamily(name); });
+    // Avoid populating a separate full font list for every semantic role.
+    const auto inherited = ui("Use text font");
+    families.prepend(inherited);
+    QStringListModel* choices = nullptr;
     constexpr std::array attributes{&InkStyle::bold, &InkStyle::italic, &InkStyle::underline,
                                     &InkStyle::strike};
     constexpr std::array letters{"B", "I", "U", "S"};
@@ -530,6 +570,58 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
             if (int(id) == row)
                 item->setToolTip(scope);
         table->setItem(row, 0, item);
+        if (textmate::font_role(Ink(row)) || Ink(row) == Ink::text) {
+            const auto fallback = Ink(row) == Ink::text ? ui("Default") : inherited;
+            const auto& current = fonts[row].family;
+            if (profile.builtin()) {
+                auto* name = new QTableWidgetItem(current.isEmpty() ? fallback : current);
+                name->setToolTip(ui("Create a copy to edit this preset."));
+                table->setItem(row, 2, name);
+            } else {
+                auto* box = new QComboBox(table);
+                box->setObjectName(QStringLiteral("ink-family-%1").arg(row));
+                box->setAccessibleName(labels.at(row) + " " + ui("Font"));
+                box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+                box->setMinimumContentsLength(4);
+                if (Ink(row) == Ink::text || (!current.isEmpty() && !families.contains(current))) {
+                    auto options = families;
+                    options.front() = fallback;
+                    box->addItems(options);
+                    if (!current.isEmpty() && !families.contains(current)) {
+                        box->addItem(current);
+                        box->setItemData(box->count() - 1, ui("Font unavailable on this computer."),
+                                         Qt::ToolTipRole);
+                    }
+                } else {
+                    if (!choices)
+                        choices = new QStringListModel(families, page);
+                    box->setModel(choices);
+                }
+                box->setCurrentIndex(current.isEmpty() ? 0 : box->findText(current));
+                const auto family_changed = [box, &fonts, row](int index) {
+                    fonts[row].family = index > 0 ? box->currentText() : QString{};
+                    auto tip = box->currentText();
+                    const auto missing = box->currentData(Qt::ToolTipRole).toString();
+                    if (!missing.isEmpty())
+                        tip += "\n" + missing;
+                    if (Ink(row) != Ink::inlay_type)
+                        tip += "\n" +
+                               (Ink(row) == Ink::text
+                                    ? ui("The text font applies to all categories without a font "
+                                         "of their own. CASIO BASIC uses ROM glyphs by default.")
+                                    : ui("CASIO BASIC uses ROM glyphs by default. Choosing a font "
+                                         "overrides them for this category."));
+                    box->setToolTip(tip);
+                };
+                family_changed(box->currentIndex());
+                QObject::connect(box, &QComboBox::currentIndexChanged, page,
+                                 [family_changed, refresh](int index) {
+                                     family_changed(index);
+                                     refresh();
+                                 });
+                table->setCellWidget(row, 2, box);
+            }
+        }
         if (textmate::font_role(Ink(row))) {
             auto* style = new QWidget(table);
             auto* buttons = new QHBoxLayout(style);
@@ -568,7 +660,7 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
                                  });
                 buttons->addWidget(control);
             }
-            table->setCellWidget(row, 2, style);
+            table->setCellWidget(row, 3, style);
         }
         if (profile.builtin()) {
             auto* color = new QTableWidgetItem;
@@ -655,6 +747,10 @@ class ProfileManager final : public QDialog {
         if (editor_) {
             page_ = theme_editor(this, selected());
             if (editable) {
+                for (auto* box : page_->findChildren<QComboBox*>())
+                    if (box->objectName().startsWith("ink-family-"))
+                        connect(box, &QComboBox::currentIndexChanged, this,
+                                [this] { modified_.insert(selected().ref); });
                 for (auto* b : page_->findChildren<QAbstractButton*>())
                     connect(b, &QAbstractButton::clicked, this,
                             [this] { modified_.insert(selected().ref); });
@@ -815,7 +911,7 @@ class ProfileManager final : public QDialog {
           profiles_(library(layout, !editor_)) {
         setObjectName(category_ + "-manager");
         setWindowTitle((editor_ ? ui("Editor colors") : ui("Keyboard shortcuts")) + " - Emu98");
-        resize(editor_ ? 895 : 845, 585);
+        resize(editor_ ? 940 : 845, 585);
         auto* outer = new QVBoxLayout(this);
         auto* panes = new QHBoxLayout;
         outer->addLayout(panes, 1);
@@ -873,7 +969,7 @@ class ProfileManager final : public QDialog {
         transfer->addWidget(load);
         transfer->addWidget(directory);
         detail_ = new QVBoxLayout;
-        panes->addLayout(detail_, 3);
+        panes->addLayout(detail_, editor_ ? 5 : 3);
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
         buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
         accept_ = buttons->button(QDialogButtonBox::Ok);
@@ -1007,8 +1103,9 @@ void CalculatorWindow::select_hotkeys(const QString& reference, bool remember) {
         throw Fault(ui("This shortcut set uses a different keyboard layout.").toStdString());
     if (!selected && !profiles.empty())
         selected = &profiles.front();
-    bindings_ =
-        selected ? selected->bindings : default_host_bindings(keyboard_layout_ == "fx-fd10");
+    bindings_ = selected ? selected->bindings
+                         : default_host_bindings(keyboard_layout_ == "fx-fd10",
+                                                 keyboard_layout_ == "fx-9860-slim");
     hotkey_profile_ = selected ? selected->ref : QString{};
     if (remember && !test_mode_)
         QSettings().setValue(key, hotkey_profile_);

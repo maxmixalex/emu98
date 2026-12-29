@@ -12,7 +12,7 @@ constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10,
               legacy_clock_version = 11, clock_version = 12, nor_buffer_version = 13,
               giii_lcd_version = 14, giii_q_version = 15, hardware_version = 16,
-              battery_version = 17;
+              battery_version = 17, sd_status_version = 18, lcd_pages_version = 19;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -286,7 +286,10 @@ void SnapshotCodec::validate_devices(const Machine& m) {
                     SdController::supported_size(s.image_.size()),
                 "Invalid writable SD image");
         require(s.writable_ || (!s.modified_ && !s.sectors_written_), "Invalid read-only SD state");
-        require(s.trace_.size() <= 1024 && (s.block_size_ == 8 || s.block_size_ == 512),
+        require(s.trace_.size() <= 1024 && s.written_blocks_ <= 128 &&
+                    s.written_blocks_ <= s.sectors_written_ &&
+                    (s.block_size_ == 4 || s.block_size_ == 8 || s.block_size_ == 64 ||
+                     s.block_size_ == 512),
                 "Invalid SD controller state");
         switch (s.source_) {
         case SdController::TransferSource::none:
@@ -294,12 +297,20 @@ void SnapshotCodec::validate_devices(const Machine& m) {
                     "Invalid empty SD transfer");
             break;
         case SdController::TransferSource::scr:
-            require(s.present() && s.fifo_offset_ == 0 && s.fifo_size_ == 8 && s.block_size_ == 8 &&
-                        s.pos_ < 8 && (s.pos_ & 1u) == 0,
-                    "Invalid SD SCR transfer");
+        case SdController::TransferSource::status:
+        case SdController::TransferSource::written: {
+            using Source = SdController::TransferSource;
+            const auto size = s.source_ == Source::status    ? 64u
+                              : s.source_ == Source::written ? 4u
+                                                             : 8u;
+            require(s.present() && s.fifo_offset_ == 0 && s.fifo_size_ == size &&
+                        s.block_size_ == size && s.pos_ < size && (s.pos_ & 1u) == 0,
+                    "Invalid SD metadata transfer");
             break;
+        }
         case SdController::TransferSource::media_write:
-            require(s.writable_, "Invalid writable SD transfer");
+            require(s.writable_ && s.written_blocks_ == s.pos_ / 512,
+                    "Invalid writable SD transfer");
             [[fallthrough]];
         case SdController::TransferSource::media:
             require(s.block_size_ == 512 && s.fifo_offset_ % 512 == 0 && s.fifo_size_ != 0 &&
@@ -739,6 +750,23 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         payload = std::move(extended);
         schema = battery_version;
     }
+    if (m.sd_ && (m.sd_->four_bit_ || m.sd_->written_blocks_ ||
+                  m.sd_->source_ == SdController::TransferSource::status ||
+                  m.sd_->source_ == SdController::TransferSource::written)) {
+        Writer extended;
+        extended(schema, m.sd_->four_bit_, m.sd_->written_blocks_);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = sd_status_version;
+    }
+    if (std::ranges::any_of(m.lcd_extra_, [](u8 value) { return value != 0; })) {
+        Writer extended;
+        extended(schema);
+        extended.bytes(m.lcd_extra_);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = lcd_pages_version;
+    }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
@@ -762,11 +790,26 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= battery_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= lcd_pages_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
+    std::array<u8, 64 * 4 + 20> lcd_extra{};
+    const bool lcd_pages = schema == lcd_pages_version;
+    if (lcd_pages) {
+        a(schema);
+        require(schema >= 1 && schema <= sd_status_version, "Invalid LCD base schema");
+        a.bytes(lcd_extra);
+    }
+    const bool card_extension = schema == sd_status_version;
+    bool four_bit = false;
+    u32 written = 0;
+    if (card_extension) {
+        a(schema, four_bit, written);
+        require(schema >= peripheral_version && schema <= battery_version && written <= 128,
+                "Invalid SD status snapshot");
+    }
     Battery pack;
     u64 start = 0, elapsed = 0;
     if (schema == battery_version) {
@@ -927,6 +970,10 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             m->reg(selected.architecture == CpuArchitecture::sh3 ? 0xa4000088 : 0xa4610088) & 3u);
         m->adc_sample_ = m->analog_[m->adc_channel_];
     }
+    if (lcd_pages) {
+        require(!giii_extension, "Invalid T6K11 display state");
+        m->lcd_extra_ = lcd_extra;
+    }
     if (giii_extension)
         m->ml_lcd_ = display;
     if (buffer_extension) {
@@ -1006,6 +1053,17 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     }
     if (schema >= 2)
         sequence(a, m->extra_breakpoints_, 255);
+    const auto restore_card_state = [&] {
+        if (card_extension) {
+            require(m->sd_ && m->sd_->present(), "Missing card in SD status snapshot");
+            m->sd_->four_bit_ = four_bit;
+            m->sd_->written_blocks_ = written;
+        } else if (m->sd_ && m->sd_->source_ == SdController::TransferSource::media_write) {
+            // Old formats stored the cursor but did not track the ACMD22 count.
+            m->sd_->written_blocks_ = m->sd_->pos_ / 512;
+        }
+        validate(*m);
+    };
     if (schema == file_sd_version) {
         bool usb{}, writable{}, serial{};
         u64 capacity{};
@@ -1033,7 +1091,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             transfer_scif(a, *m->serial_, m->cpu.cycles);
         a(m->exam_led_until_);
         require(a.empty(), "Trailing external SD snapshot data");
-        validate(*m);
+        restore_card_state();
         return m;
     }
     if (schema == sparse_sd_version) {
@@ -1079,7 +1137,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             transfer_scif(a, *m->serial_, m->cpu.cycles);
         a(m->exam_led_until_);
         require(a.empty(), "Trailing sparse snapshot payload data");
-        validate(*m);
+        restore_card_state();
         return m;
     }
     const bool led_extension = schema == exam_led_version;
@@ -1132,7 +1190,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     if (led_extension)
         a(m->exam_led_until_);
     require(a.empty(), "Trailing snapshot payload data");
-    validate(*m);
+    restore_card_state();
     return m;
 }
 std::unique_ptr<Machine> SnapshotCodec::load_with_card(std::span<const u8> bytes,

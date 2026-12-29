@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <tuple>
 
 using namespace emu98;
 namespace {
@@ -64,6 +65,20 @@ void exercise(const char* path, std::string_view stage_name) {
         acknowledge();
         return result;
     };
+    const auto compare_directory = [&] {
+        const auto state = session.save_snapshot();
+        auto direct = session.storage_catalog();
+        auto usb = detail::msc_storage_catalog(session.read_giii_usb_volume());
+        const auto identity = [](const UsbEntry& entry) {
+            return std::tie(entry.directory, entry.name, entry.size);
+        };
+        std::ranges::sort(direct.entries, {}, identity);
+        std::ranges::sort(usb.entries, {}, identity);
+        check(direct.capacity_bytes == usb.capacity_bytes && direct.free_bytes == usb.free_bytes &&
+                  std::ranges::equal(direct.entries, usb.entries, {}, identity, identity),
+              "Live directory differs from native MSC");
+        check(session.save_snapshot() == state, "Reading the directory changed the calculator");
+    };
     using enum StorageEdit;
     const std::array<StorageFile, 2> files{{
         {"First file.py", {'a', '=', '1', 13, 10}},
@@ -72,6 +87,7 @@ void exercise(const char* path, std::string_view stage_name) {
     if (stage_name == "programs") {
         session.run(200'000'000);
         acknowledge();
+        compare_directory();
         // Cancel MANUAL TEST with the native EXIT keys and start the very
         // first mount while the firmware is still returning to its menu.
         auto diagnostic = session.fork();
@@ -114,6 +130,7 @@ void exercise(const char* path, std::string_view stage_name) {
         input.front() = detail::program_archive(name, body);
         session.import_main_programs(input, {}, ProgramConflict::replace);
         acknowledge();
+        compare_directory();
         const auto ram = session.main_memory_files();
         const auto it = std::ranges::find_if(
             ram, [](const auto& f) { return main_memory_path(f).category == "PROGRAM"; });
@@ -125,6 +142,7 @@ void exercise(const char* path, std::string_view stage_name) {
         check(session.export_storage("COPY.g1m") == it->data, "Copy to storage failed");
         session.delete_main_programs(std::span(&*it, 1));
         acknowledge();
+        compare_directory();
         check(std::ranges::none_of(
                   session.main_memory_files(),
                   [](const auto& f) { return main_memory_path(f).category == "PROGRAM"; }),

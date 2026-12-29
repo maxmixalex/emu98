@@ -1,6 +1,6 @@
 # 4. 执行模型
 
-[CASIO Python](python.zh_CN.md) » 4. 执行模型　|　[上一页](python-03-collections.zh_CN.md)　|　[下一页](python-05-expressions.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 4. 执行模型  |  [上一页](python-03-collections.zh_CN.md)  |  [下一页](python-05-expressions.zh_CN.md)
 
 ## 4.1. 代码块
 
@@ -55,5 +55,3 @@ print(a(), b(), a())  # 5 10 6
 ## 4.6. 异常与栈展开
 
 发生异常时，解释器从当前帧开始查找适用的异常处理器。当前帧没有处理器时，异常沿调用链向外传播。离开受保护的语句组时仍执行相应的 `finally` 子句。详细规则见[异常](python-09-errors.zh_CN.md)。
-
-[CASIO Python](python.zh_CN.md) » 4. 执行模型　|　[上一页](python-03-collections.zh_CN.md)　|　[下一页](python-05-expressions.zh_CN.md)

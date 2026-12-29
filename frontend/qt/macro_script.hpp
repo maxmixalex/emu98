@@ -35,7 +35,8 @@ struct PreviewLine {
 inline const QStringList& key_names() {
     static const auto names = [] {
         QStringList result;
-        for (const auto profile : {gii_sh4a.id, std::string_view("fx-fd10-pro")})
+        for (const auto profile :
+             {gii_sh4a.id, fx_sh3_slim_boot.id, std::string_view("fx-fd10-pro")})
             for (const auto& binding : key_bindings(profile))
                 result << QString::fromStdString(std::string(binding.name));
         result.removeDuplicates();

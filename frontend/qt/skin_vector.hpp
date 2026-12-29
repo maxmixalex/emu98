@@ -124,11 +124,10 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
     skin.name = str("name", 64);
     skin.profile = str("profile", 128);
     skin.keyboard_layout = str("keyboard-layout", 32);
-    // Custom artwork may use either 50-key arrangement. The 41-key layout
-    // has its own key names and cannot share a shortcut set with them.
-    check(skin.profile == "fx-fd10-pro"
-              ? skin.keyboard_layout == "fx-fd10"
-              : (skin.keyboard_layout == "fx-9860" || skin.keyboard_layout == "fx-9860-slim"),
+    // The Slim layout adds two contacts to the portrait keyboard.
+    check(skin.profile == "fx-fd10-pro"                ? skin.keyboard_layout == "fx-fd10"
+          : skin.profile == "fx-sh3-slim-experimental" ? skin.keyboard_layout == "fx-9860-slim"
+                                                       : skin.keyboard_layout == "fx-9860",
           "The keyboard layout does not match the skin keys.");
     skin.model = str("model", 48);
     const auto generation = attr("generation");
