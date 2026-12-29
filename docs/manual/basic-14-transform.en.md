@@ -32,5 +32,3 @@ Mat C[1,2]◢
 ```
 
 A is 2 by 3, B is 3 by 2 and C is 2 by 2. Row 1 dotted with column 2 gives 32. For a dimension error inspect both operands with `Dim Mat A` and `Dim Mat B`.
-
-[Table of contents](basic.en.md)　[‹ Numeric functions](basic-13-numbers.en.md)　[Source locations and breakpoints ›](basic-15-debug.en.md)

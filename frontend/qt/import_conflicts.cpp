@@ -8,6 +8,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QStyle>
+#include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -35,6 +36,25 @@ QPushButton* choice_link(QVBoxLayout* actions, const QString& id, QStyle::Standa
         "color: palette(highlighted-text); }"));
     actions->addWidget(link);
     return link;
+}
+
+QTreeWidget* choice_files(QWidget* parent, bool show_status) {
+    auto* list = new QTreeWidget(parent);
+    list->setObjectName(QStringLiteral("conflict-versions"));
+    QStringList labels{ui("Name"), ui("File source"), ui("Size")};
+    if (show_status)
+        labels.append(ui("Status"));
+    list->setHeaderLabels(labels);
+    list->header()->setMaximumSectionSize(260);
+    list->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    list->header()->setStretchLastSection(false);
+    list->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    list->setTextElideMode(Qt::ElideMiddle);
+    list->setAlternatingRowColors(true);
+    if (show_status)
+        list->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+    return list;
 }
 
 namespace {
@@ -89,9 +109,12 @@ class Choices {
         });
         QDialog dialog(&owner);
         dialog.setObjectName(QStringLiteral("import-conflicts"));
-        dialog.setWindowTitle(folders ? ui("Merge or skip folders") : ui("Replace or skip files"));
+        dialog.setWindowTitle(fixed     ? ui("Name conflict")
+                              : folders ? ui("Merge or skip folders")
+                                        : ui("Replace or skip files"));
         auto* layout = new QVBoxLayout(&dialog);
-        auto* heading = new QLabel(folders      ? ui("Conflicting folder names: %1").arg(conflicts)
+        auto* heading = new QLabel(fixed        ? ui("Name conflict")
+                                   : folders    ? ui("Conflicting folder names: %1").arg(conflicts)
                                    : programs() ? ui("Conflicting program names: %1").arg(conflicts)
                                                 : ui("Conflicting file names: %1").arg(conflicts),
                                    &dialog);
@@ -116,7 +139,8 @@ class Choices {
         actions->setContentsMargins(0, 0, 0, 0);
         auto* replace =
             choice_link(actions, QStringLiteral("conflict-replace"), QStyle::SP_ArrowRight,
-                        folders      ? ui("Merge the folders")
+                        fixed        ? ui("Replace")
+                        : folders    ? ui("Merge the folders")
                         : programs() ? ui("Replace the programs")
                                      : ui("Replace the files"),
                         folders ? ui("Keep existing files and review conflicts inside.")
@@ -124,7 +148,8 @@ class Choices {
         replace->setVisible(!mixed);
         auto* skip =
             choice_link(actions, QStringLiteral("conflict-skip"), QStyle::SP_DialogNoButton,
-                        folders      ? ui("Skip these folders")
+                        fixed        ? ui("Skip")
+                        : folders    ? ui("Skip these folders")
                         : programs() ? ui("Skip these programs")
                                      : ui("Skip these files"),
                         ui("Keep the existing version or the first copy in this batch."));
@@ -138,16 +163,21 @@ class Choices {
             choice_link(actions, QStringLiteral("conflict-compare"),
                         QStyle::SP_FileDialogDetailedView, ui("Let me decide for each item"));
         layout->addWidget(shortcuts);
-        auto* list = new QTreeWidget(&dialog);
-        list->setObjectName(QStringLiteral("conflict-versions"));
-        list->setHeaderLabels({ui("Name"), ui("File source"), ui("Size")});
-        list->header()->setMaximumSectionSize(260);
-        list->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-        list->header()->setStretchLastSection(false);
-        list->header()->setSectionResizeMode(1, QHeaderView::Stretch);
-        list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-        list->setTextElideMode(Qt::ElideMiddle);
-        list->setAlternatingRowColors(true);
+        auto* list = choice_files(&dialog);
+        if (fixed)
+            QObject::connect(list, &QTreeWidget::itemChanged, &dialog,
+                             [list](QTreeWidgetItem* item, int column) {
+                                 if (column != 0 || !item->parent() ||
+                                     item->checkState(0) != Qt::Checked)
+                                     return;
+                                 const QSignalBlocker blocker(list);
+                                 auto* parent = item->parent();
+                                 for (int i = 0; i < parent->childCount(); ++i) {
+                                     auto* other = parent->child(i);
+                                     if (other != item && other->checkState(0) == Qt::Checked)
+                                         other->setCheckState(0, Qt::Unchecked);
+                                 }
+                             });
         list->hide();
         layout->addWidget(list, 1);
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
@@ -331,25 +361,63 @@ std::optional<std::vector<CopyChoice>> resolve_copy_names(QWidget& owner, NameRu
     return result;
 }
 
+QString g1m_label(u8 type, const std::string& name) {
+    auto id = QString::fromStdString(name);
+    if (type == 5)
+        return QStringLiteral("LIST %1 (FILE %2)").arg(id.mid(5), id.left(1));
+    if (type == 6)
+        return QStringLiteral("MAT %1").arg(id.mid(4));
+    if (type == 7)
+        return QStringLiteral("PICTURE %1").arg(id.mid(4));
+    return id;
+}
+
 std::optional<ImportPlan> prepare_main_import(QWidget& owner, std::vector<StorageFile> files,
                                               const QStringList& paths,
                                               std::span<const StorageFile> current) {
     Choices choices(Destination::program);
+    Choices fixed(Destination::fixed);
+    bool has_fixed = false;
     for (const auto& file : current) {
-        if (main_memory_path(file).category == "PROGRAM" && file.data.size() >= 76)
-            choices.add({QString::fromStdString(file.name).chopped(4), ui("Main memory"),
-                         file.data.size() - 76, 0, 0, true});
+        if (editable_g1m_file(file))
+            (file.data[68] == 1 ? choices : fixed)
+                .add({g1m_label(file.data[68], file.name.substr(0, file.name.size() - 4)),
+                      ui("Main memory"), file.data.size() - 76, 0, 0, true});
     }
+    std::vector<std::vector<G1mRecord>> sources;
     for (std::size_t i = 0; i < files.size(); ++i) {
-        const auto programs = inspect_g1m_programs(files[i].data);
-        for (std::size_t j = 0; j < programs.size(); ++j) {
+        const auto& records = sources.emplace_back(inspect_g1m_records(files[i].data));
+        for (std::size_t j = 0; j < records.size(); ++j) {
             auto origin = QDir::toNativeSeparators(paths.at(qsizetype(i)));
-            if (programs.size() > 1)
+            if (records.size() > 1)
                 origin += QStringLiteral(" #%1").arg(qulonglong(j + 1));
-            choices.add({QString::fromStdString(programs[j].name), origin, programs[j].size, i, j});
+            if (records[j].type != 1)
+                has_fixed = true;
+            (records[j].type == 1 ? choices : fixed)
+                .add({g1m_label(records[j].type, records[j].name), origin, records[j].size, i, j});
         }
     }
-    return choices.choose(owner, std::move(files));
+    if (!has_fixed)
+        return choices.choose(owner, std::move(files));
+    // Only programs can be renamed. Other data has a fixed slot.
+    ImportPlan plan;
+    std::vector<ProgramSelection> selection;
+    for (auto* picker : {&choices, &fixed}) {
+        const auto picks = picker->select(owner);
+        if (!picks)
+            return std::nullopt;
+        for (const auto& item : *picks) {
+            if (item.replaced)
+                plan.replace.push_back(item.previous.toStdString());
+            const auto& source = sources[item.source][item.record];
+            selection.push_back({item.source, item.record,
+                                 source.type == 1 ? item.name.toStdString() : source.name});
+        }
+    }
+    plan.items = selection.size();
+    if (!selection.empty())
+        plan.files.push_back(select_program_archive(files, selection));
+    return plan;
 }
 
 std::optional<ImportPlan> prepare_storage_import(QWidget& owner, std::vector<StorageFile> files,

@@ -27,6 +27,7 @@ class Faceplate final : public QWidget {
     }
     void set_keypad_only(bool enabled);
     QPainterPath keypad_caps() const;
+    void shade_legends(bool enabled);
     void set_rotation(int degrees);
     void set_exam_led(unsigned level);
     QSize sizeHint() const override;
@@ -43,6 +44,7 @@ class Faceplate final : public QWidget {
     QSize svg_cache_size_;
     QWidget* lcd_ = nullptr;
     bool keypad_only_ = false;
+    bool shaded_ = false;
     int rotation_ = 0;
     unsigned exam_led_level_ = 0;
     int font_id_ = -1;

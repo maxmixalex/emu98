@@ -12,6 +12,10 @@ print(cp.get_pixel(0, 63))  # (0, 0, 0)
 cp.show_screen()
 ```
 
+| 分类 | 条目 |
+| --- | --- |
+| 绘图函数 | [clear_screen](python-14-plot.zh_CN.md#api-casioplot.clear_screen) · [set_pixel](python-14-plot.zh_CN.md#api-casioplot.set_pixel) · [get_pixel](python-14-plot.zh_CN.md#api-casioplot.get_pixel) · [draw_string](python-14-plot.zh_CN.md#api-casioplot.draw_string) · [show_screen](python-14-plot.zh_CN.md#api-casioplot.show_screen) |
+
 <a id="section-1"></a>
 
 ## 坐标与颜色
@@ -64,6 +68,8 @@ print(visible(128, 0, 5, 5))    # 0
 
 将指定颜色写入坐标 (x, y)。忽略绘图区以外的坐标。返回 `None`。同一点多次写入时，以最后一次写入为准。坐标为整数。若计算得到的是非负浮点数，可用 `int(x + 0.5)` 舍入到最近一列，恰在两列中间时取右边一列。
 
+浮点坐标、缺少分量的颜色或颜色名引发 `TypeError`。例如 `cp.set_pixel(1.0, 2)` 中的 `1.0` 即使没有小数部分，仍是浮点数。
+
 <a id="api-casioplot.get_pixel"></a>
 
 `casioplot.get_pixel(x, y)`
@@ -85,9 +91,11 @@ print(cp.get_pixel(128, 63))  # None
 
 `casioplot.draw_string(x, y, text[, color[, size]])`
 
-从指定位置绘制可显示的 ASCII 文本。size 为 `"medium"`（默认）或 `"large"`。超出绘图区的部分被裁切。返回 `None`。
+从指定位置绘制可显示的 ASCII 文本。`size` 可取 `"small"`、`"medium"`（默认）或 `"large"`。超出绘图区的部分被裁切。返回 `None`。
 
 按位置指定字号时，须先给出颜色。`cp.draw_string(2, 4, "Area", "large")` 将 `"large"` 放在颜色参数的位置。要绘制大号黑字，第四个参数传 `(0, 0, 0)`，第五个参数再传 `"large"`。若要显示数值，先用 `str(n)` 转为文本。
+
+字号名称区分大小写，未知名称引发 `ValueError`，文本实参为数值时引发 `TypeError`。三款机型的 OS 3.50 上，使用 `"small"` 和 `"medium"` 绘制 `"MW"` 时，黑色像素占据的最小矩形均为 11 × 5。改成 `"large"` 后为 12 × 7。该矩形只计算这两个字符的黑色笔画。
 
 <a id="api-casioplot.show_screen"></a>
 

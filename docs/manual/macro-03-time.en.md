@@ -36,6 +36,4 @@ WAIT 0.2s
 TAP EXE
 ```
 
-Relative to the start of RIGHT, release it at 300 ms and queue EXE at 500 ms. If the next menu is still opening, increase the delay after the instruction that opens it.
-
-[Table of contents](macro.en.md)　[‹ Key events](macro-02-keys.en.md)　[Conditional statements ›](macro-04-branches.en.md)
+Relative to the start of RIGHT, release it at 300 ms and queue `EXE` at 500 ms. If the next menu is still opening, increase the delay after the instruction that opens it.

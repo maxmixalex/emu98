@@ -12,6 +12,10 @@ print(cp.get_pixel(0, 63))  # (0, 0, 0)
 cp.show_screen()
 ```
 
+| Category | Entries |
+| --- | --- |
+| Drawing functions | [clear_screen](python-14-plot.en.md#api-casioplot.clear_screen) · [set_pixel](python-14-plot.en.md#api-casioplot.set_pixel) · [get_pixel](python-14-plot.en.md#api-casioplot.get_pixel) · [draw_string](python-14-plot.en.md#api-casioplot.draw_string) · [show_screen](python-14-plot.en.md#api-casioplot.show_screen) |
+
 <a id="section-1"></a>
 
 ## Coordinates and colors
@@ -64,6 +68,8 @@ Fill the buffer with white. Return `None`. Call this once at the start of a new 
 
 Write color at (x, y). Ignore coordinates outside the drawing area. Return `None`. A later write to the same point replaces its color. Use integer coordinates. For a nonnegative calculated position, `int(x + 0.5)` rounds to the nearest column, choosing the column on the right in a tie.
 
+Floating-point coordinates, a color with missing components or a color name raise `TypeError`. For example, `1.0` in `cp.set_pixel(1.0, 2)` is a float even though its fractional part is zero.
+
 <a id="api-casioplot.get_pixel"></a>
 
 `casioplot.get_pixel(x, y)`
@@ -85,9 +91,11 @@ print(cp.get_pixel(128, 63))  # None
 
 `casioplot.draw_string(x, y, text[, color[, size]])`
 
-Draw printable ASCII text at the given position. The size is `"medium"` (default) or `"large"`. Text outside the drawing area is clipped. Return `None`.
+Draw printable ASCII text at the given position. The accepted values for `size` are `"small"`, `"medium"` (the default) and `"large"`. Text outside the drawing area is clipped. Return `None`.
 
 When passing a size by position, include the color first. In `cp.draw_string(2, 4, "Area", "large")`, the fourth argument occupies the color position. For large black text, pass `(0, 0, 0)` fourth and `"large"` fifth. Convert numbers to text with `str(n)` before drawing them.
+
+Size names are case-sensitive. Unknown names raise `ValueError`. A numeric text argument raises `TypeError`. On OS 3.50 for all three models, the black pixels of `"MW"` occupy a bounding box of 11 × 5 for both `"small"` and `"medium"`. With `"large"` the box is 12 × 7. These dimensions measure only the ink of these two letters.
 
 <a id="api-casioplot.show_screen"></a>
 

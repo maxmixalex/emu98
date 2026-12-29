@@ -1,3 +1,4 @@
+#include "main_archive.hpp"
 #include "emu98/program_archive.hpp"
 
 #include <algorithm>
@@ -75,6 +76,7 @@ void main_transfer(const char* path) {
             "Native setup descriptor did not produce an isolated SETUP archive");
     const auto d = std::ranges::find(files, "D.g1m", &StorageFile::name);
     require(d != files.end(), "Native main memory source program");
+    main_archive_tests::transfer(s.fork());
     auto copy = *d;
     copy.data[60] = 'X';
     // Compare can bundle several selected versions into a single archive.

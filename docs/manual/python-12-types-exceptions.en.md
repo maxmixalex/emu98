@@ -14,6 +14,36 @@ for data in ([], {}):
 
 The first access raises `IndexError` and enters the first handler. The second raises `KeyError` and reaches the second handler through its base class. Reversing the handlers would let `LookupError` handle both failures. See [propagation](python-09-errors.en.md#section-3) for the search through callers.
 
+**Exception hierarchy**　Each indentation level denotes direct inheritance. `except Exception:` catches ordinary errors as well as the end of iteration. User interrupts, generator termination and interpreter exit occupy separate branches.
+
+```text
+BaseException
+    GeneratorExit
+    KeyboardInterrupt
+    SystemExit
+    Exception
+        ArithmeticError
+            OverflowError
+            ZeroDivisionError
+        AssertionError
+        AttributeError
+        EOFError
+        ImportError
+        LookupError
+            IndexError
+            KeyError
+        MemoryError
+        NameError
+        OSError
+        RuntimeError
+            NotImplementedError
+        StopIteration
+        SyntaxError
+            IndentationError
+        TypeError
+        ValueError
+```
+
 <a id="section-1"></a>
 
 ## Base classes and control flow
@@ -25,6 +55,12 @@ The first access raises `IndexError` and enters the first handler. The second ra
 Common base of the built-in exceptions.
 
 A handler for this class also intercepts requests to interrupt a computation or terminate execution. Use `finally` to restore temporary state when these requests must continue to propagate.
+
+<a id="api-BaseException.args"></a>
+
+`BaseException.args`
+
+The tuple of arguments supplied to the exception constructor. With no arguments this is `()`. For example, `ValueError("period", -1).args` is `("period", -1)`. Bind the active instance with `except ValueError as err:` and access `err.args` inside the handler.
 
 <a id="api-Exception"></a>
 
@@ -71,7 +107,7 @@ A suspended generator may hold local state across yields. Cleanup placed in a `f
 
 The user requested interruption.
 
-AC/ON requests an interrupt during script execution. `except Exception` leaves it unhandled. A bare `except:` can swallow it and make an input or calculation loop continue. Use the expected conversion error, such as `ValueError`, for a retry prompt.
+[[key:AC/ON]] requests an interrupt during script execution. `except Exception` leaves it unhandled. A bare `except:` can swallow it and make an input or calculation loop continue. Use the expected conversion error, such as `ValueError`, for a retry prompt.
 
 <a id="api-SystemExit"></a>
 

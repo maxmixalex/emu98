@@ -1,7 +1,7 @@
-# 9. Exceptions
+# 8.8. Exceptions
 
 ```text
-raise_stmt ::= "raise" [expression]
+raise_stmt ::= "raise" [expression ["from" expression]]
 try_stmt   ::= "try" ":" suite (handler+ ["else" ":" suite] ["finally" ":" suite]
              | "finally" ":" suite)
 handler    ::= "except" [expression ["as" name]] ":" suite
@@ -9,7 +9,7 @@ handler    ::= "except" [expression ["as" name]] ":" suite
 
 <a id="section-1"></a>
 
-## 9.1. Raising exceptions
+## 8.8.1. Raising exceptions
 
 `raise` takes an exception instance or exception class. Omitting the expression re-raises the exception being handled. A syntax error prevents compilation of a block before any of its handlers can execute.
 
@@ -30,9 +30,26 @@ for sample in ([9, 5, 8], [4], []):
 
 The three output lines are `4`, `0` and `No data`. In the third call, `raise` ends the function before it calculates the maximum. The outer `print` call never starts.
 
+An exception handler can translate a low-level failure into an exception meaningful to the caller. Outer handlers match the new type. `raise ... from ...` allows an explicit source exception. Here a missing field becomes a `ValueError` identifying the field.
+
+```python
+def period(record):
+    try:
+        return record["ms"]
+    except KeyError as err:
+        raise ValueError("missing ms") from err
+
+try:
+    period({})
+except ValueError as err:
+    print(err.args[0])  # missing ms
+```
+
+The arguments to the new exception supply the message. To log a failure while retaining the original exception type, use a bare `raise` as in [Exception propagation](python-09-errors.en.md#section-3).
+
 <a id="section-2"></a>
 
-## 9.2. try statement
+## 8.8.2. try statement
 
 A `try` statement requires at least one `except` clause or a `finally` clause. The optional `else` follows all handlers and requires at least one handler. An exception in the protected suite skips its remaining statements. Execution enters the first matching handler, if any.
 
@@ -66,7 +83,7 @@ Enter `?` and then `6`. The first attempt prints `Try again` and repeats the pro
 
 <a id="section-3"></a>
 
-## 9.3. Propagation
+## 8.8.3. Propagation
 
 If no handler matches in the current call, the exception leaves the function and appears at the call site. A partially evaluated expression produces no result. Operations already completed, such as printing a line or appending an item to a list, retain their effects.
 
@@ -93,7 +110,7 @@ The output is `Bad: ?` followed by `11`. In the second iteration the call on the
 
 <a id="section-4"></a>
 
-## 9.4. Selecting a handler
+## 8.8.4. Selecting a handler
 
 The interpreter tests `except` clauses in order. The first matching the exception class or one of its bases handles the exception. An exception raised in a handler is considered by enclosing handlers. `else` runs only on normal completion of the protected suite.
 
@@ -120,9 +137,19 @@ To handle several exceptions alike, supply a tuple of classes, as in `except (Va
 | In `else` | Look outside. The adjacent handlers protect only the `try` suite. |
 | In `finally` | Propagate the new exception outwards. A pending return value is lost. |
 
+When `try`, `except`, `else` and `finally` occur together, the handlers protect only the suite directly governed by `try`. This table assumes that handlers and cleanup finish normally.
+
+| Exit from the protected suite | `except` | `else` | After `finally` |
+| --- | --- | --- | --- |
+| Reaches end | Skipped | Runs | Continue with the following statement |
+| Raises a matching exception | First match runs | Skipped | Continue with the following statement |
+| Raises another exception | Skipped | Skipped | Propagate the exception |
+| `return` | Skipped | Skipped | Return the saved value |
+| `break` or `continue` | Skipped | Skipped | Finish transferring control in the loop |
+
 <a id="section-5"></a>
 
-## 9.5. Cleanup and control flow
+## 8.8.5. Cleanup and control flow
 
 A `return` inside `try` evaluates its expression, runs `finally` and then hands the saved result to the caller. A new exception raised in the cleanup clause prevents that return.
 
@@ -178,7 +205,7 @@ The reference saved by `return` points to the list created at entry. Appending c
 
 <a id="section-6"></a>
 
-## 9.6. Reading an exception report
+## 8.8.6. Reading an exception report
 
 Start at the exception type on the last line. `TypeError` often indicates unsuitable operand types or a wrong argument count. `ValueError` signals an unacceptable value of a suitable type. Find the file and line that performed the operation. If its inputs came from a caller, follow the stack back to the argument’s origin.
 

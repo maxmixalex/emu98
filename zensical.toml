@@ -5,6 +5,7 @@ site_url = "https://maxmixalex.github.io/emu98/"
 repo_url = "https://github.com/maxmixalex/emu98"
 repo_name = "maxmixalex/emu98"
 docs_dir = "docs"
+exclude_docs = "manual/python*.md"
 site_dir = "site"
 extra_css = ["stylesheets/extra.css"]
 nav = [

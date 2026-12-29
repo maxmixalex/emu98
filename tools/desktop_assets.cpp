@@ -45,7 +45,8 @@ QString inline_html(const QTextBlock& block) {
         }
         text += content;
     }
-    return text;
+    static const QRegularExpression physical_key(R"(\[\[key:([A-Za-z0-9/+.^-]+)\]\])");
+    return text.replace(physical_key, QStringLiteral("<kbd>\\1</kbd>"));
 }
 
 QString table_html(const QTextTable& table) {
@@ -76,9 +77,12 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
     file += QStringLiteral(".html");
     QTextDocument document;
     auto markdown = QString::fromUtf8(md.readAll());
+    // Only the desktop manual ships the Python reference.
+    if (file == "zh_CN.html" || file == "en.html")
+        markdown.replace("CASIO Python",
+                         QStringLiteral("[CASIO Python](python.%1.md)").arg(file.chopped(5)));
     if (file.startsWith("python")) {
-        // Zensical uses the source IDs. Qt Help emits matching named anchors
-        // below, so the empty HTML elements must not become extra paragraphs.
+        // Qt Help emits matching named anchors below.
         static const QRegularExpression web_anchor(
             R"re(^<a id="(?:section-[0-9]+|api-[\w.]+)"></a>\r?\n\r?\n)re",
             QRegularExpression::MultilineOption);
@@ -96,50 +100,8 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             "pre{white-space:pre-wrap}a{text-decoration:underline}</style></head><body>\n")
             .arg(title);
     const bool python = file.startsWith("python");
-    if (python) {
-        // The desktop reader supplies its own palette and copy action.
-        // A standalone HTML export also works without a web server.
-        html += QStringLiteral(R"html(<style>
-body{color:#222;max-width:56em;line-height:1.55}
-a{color:#0072aa;text-decoration:none}a:hover{text-decoration:underline}
-h1,h2{font-weight:normal;color:#20435c;line-height:1.3}
-h1{font-size:200%}h2{font-size:160%;margin-top:1.3em}
-.toc-entry{margin:.6em 0 .2em;font-weight:bold}.toc-child{margin:.15em 0 .15em 2em}
-.highlight-python,.highlight-text{position:relative}
-pre{padding:.8em 4em .8em 1em;background:#eeffcc;line-height:1.35;overflow:auto}
-button{position:absolute;right:.5em;top:.5em;cursor:pointer}
-.sig{font-size:112%;margin-top:1em}dd{margin-left:2em}
-th,td{border:1px solid #aaa}th{background:#eee}code{font-weight:600}
-.admonition{padding:.5em 1em;background:#eee;border-left:3px solid #4682b4}
-.k{color:#007020;font-weight:bold}.s{color:#4070a0}.c{color:#408080;font-style:italic}.n{color:#208050}
-</style>
-<script>
-document.addEventListener('DOMContentLoaded',()=>{
- for(const pre of document.querySelectorAll('pre')){
-  const text=pre.textContent, b=document.createElement('button');
-  b.textContent='%1';
-  b.onclick=async()=>{
-   try{await navigator.clipboard.writeText(text)}
-   catch{const r=document.createRange();r.selectNodeContents(pre);
-    const s=getSelection();s.removeAllRanges();s.addRange(r);if(!document.execCommand('copy'))return}
-   b.textContent='✓';setTimeout(()=>b.textContent='%1',1100)
-  };
-  pre.after(b);
-  if(!pre.parentElement.classList.contains('highlight-python'))continue;
-  const tokens=/(#[^\n]*)|("(?:\\.|[^"\n])*"|'(?:\\.|[^'\n])*')|(\b(?:if|else|elif|with|for|in|not|and|or|as|is|def|return|yield|while|del|import|from|raise|try|except|finally|class|pass|break|continue|assert|lambda|True|False|None|global|nonlocal)\b)|\b\d+(?:\.\d+)?/g;
-  let at=0;pre.replaceChildren();
-  for(const m of text.matchAll(tokens)){
-   const s=document.createElement('span');s.className=m[1]?'c':m[2]?'s':m[3]?'k':'n';
-   s.textContent=m[0];pre.append(text.slice(at,m.index),s);at=m.index+m[0].length
-  }pre.append(text.slice(at))
- }
-});
-</script>
-<div class="document"><div class="body">
-)html")
-                    .arg(file.endsWith(".zh_CN.html") ? QStringLiteral("复制")
-                                                      : QStringLiteral("Copy"));
-    }
+    if (python)
+        html += QStringLiteral("<div class=\"document\"><div class=\"body\">\n");
     const bool reference = file.startsWith("python-11-builtins") || file.startsWith("python-12-") ||
                            file.startsWith("python-13-") || file.startsWith("python-14-") ||
                            file.startsWith("python-15-");

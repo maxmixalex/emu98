@@ -51,7 +51,7 @@ LpWhile A<0
 A◢
 ```
 
-The first display shows 0. Press EXE to see 1.
+The first display shows 0. Press `EXE` to see 1.
 
 ## Break
 
@@ -67,5 +67,3 @@ I◢
 ```
 
 The first match is I=5. Breaking skips Next, so the display shows 5.
-
-[Table of contents](basic.en.md)　[‹ Conditional execution](basic-05-tests.en.md)　[Labels and transfers of control ›](basic-07-labels.en.md)

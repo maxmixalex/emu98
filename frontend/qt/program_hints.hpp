@@ -173,7 +173,7 @@ inline constexpr Topic python_topics[] = {
      "from casioplot import *\nset_pixel(12, 8)\nprint(get_pixel(12, 8))"},
     {"draw_string",
      "casioplot.draw_string(x: int, y: int, text: str, color=(0, 0, 0), size='medium') -> None",
-     "Draw text at (x, y). Use 'medium' or 'large' for size.",
+     "Draw text at (x, y). Use 'small', 'medium' or 'large' for size.",
      "from casioplot import *\ndraw_string(3, 4, 'Hi', (0, 0, 0), 'large')\nshow_screen()"},
 };
 

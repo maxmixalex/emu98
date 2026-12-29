@@ -31,5 +31,3 @@ The **Imp Multi** setting can affect an implied product. Use `6÷(2×A)` for a d
 | `Fix`　`Sci`　`Norm` | Select decimal places, scientific significant digits or normal display. |
 | `Rnd` | Round to display precision. Display format alone retains extra internal digits. |
 | `Dec`　`Hex`　`Bin`　`Oct` | Select a base in base calculations. Lowercase bit operations have distinct tokens. |
-
-[Table of contents](basic.en.md)　[‹ Lexical analysis and the token stream](basic-02-tokens.en.md)　[Statements and evaluation order ›](basic-04-statements.en.md)

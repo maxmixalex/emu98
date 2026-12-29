@@ -37,5 +37,3 @@ Without breakpoints, execution pauses at the first executable statement. Split c
 | **Go ERROR** | Local labels, stored [subprograms](basic-08-calls.en.md) and name encoding |
 | **Dim ERROR** | [List and matrix](basic-10-arrays.en.md) sizes and indices |
 | **Ma ERROR** | Divisors, function domains and numeric ranges |
-
-[Table of contents](basic.en.md)　[‹ Statistics and matrix operations](basic-14-transform.en.md)

@@ -1,4 +1,4 @@
-# 6. Simple statements
+# 7. Simple statements
 
 A simple statement fits on one logical line. Semicolons separate simple statements on the same line. An expression statement evaluates its expression. A script does not automatically display the value.
 
@@ -12,7 +12,7 @@ return_stmt ::= "return" [expression_list]
 
 <a id="section-1"></a>
 
-## 6.1. Assignment targets
+## 7.1. Assignment targets
 
 `target = expression`
 
@@ -27,9 +27,22 @@ print(items)  # [10, 13]
 
 The two results are 1 and 13. The second target uses the new i, so the write goes to items[1]. An unpacking length mismatch raises ValueError.
 
+**Slice assignment**　A contiguous list slice can be replaced by a sequence of a different length. Assigning to an empty slice inserts items. Assigning an empty list deletes the selected region. The list retains its identity and all aliases see the new length.
+
+```python
+a = [10, 40]
+b = a
+a[1:1] = (20, 30)
+print(b)  # [10, 20, 30, 40]
+a[1:3] = []
+print(b)  # [10, 40]
+```
+
+On OS 3.50, lists and tuples work directly as replacements for contiguous slices. For a generator, collect the items with `list` first. Supplying the generator itself raises `TypeError`. Reading `a[::2]` succeeds, but assigning to that slice or executing `del a[::2]` raises `NotImplementedError`.
+
 <a id="section-2"></a>
 
-## 6.2. Augmented assignment
+## 7.2. Augmented assignment
 
 `target += expression` locates the target once. A list can grow in place, making the change visible through aliases. Integer addition produces a new integer. `-=`, `*=` and `//=` use their respective operations.
 
@@ -46,7 +59,7 @@ The first assignment extends the original list. The second addition creates a ne
 
 <a id="section-3"></a>
 
-## 6.3. del
+## 7.3. del
 
 `del name` unbinds a name. `del seq[i]` removes an item of a mutable sequence and shifts later items left. `del mapping[key]` deletes a pair or raises KeyError. Other names can still refer to the same object.
 
@@ -62,13 +75,19 @@ print(values)  # [4, 8]
 
 <a id="section-4"></a>
 
-## 6.4. pass
+## 7.4. pass
 
 `pass` does nothing. It fills a required suite. The rest of the iteration still runs after pass. Use `continue` to skip it.
 
+```text
+pass_stmt ::= "pass"
+```
+
+Indented comments and blank lines alone do not form a suite. A function with just `pass` as its body returns `None` in the usual way. If calling the function should signal an error, explicitly raise `NotImplementedError`.
+
 <a id="section-5"></a>
 
-## 6.5. The assert statement
+## 7.5. The assert statement
 
 `assert test, message` evaluates the test first. A false result evaluates the message and raises `AssertionError` with that value. The message is optional.
 
@@ -76,25 +95,43 @@ Use an assertion to state a condition the preceding computation is intended to e
 
 <a id="section-6"></a>
 
-## 6.6. The return and yield statements
+## 7.6. The return and yield statements
 
 `return` terminates the call and passes its result to the caller. The default result is `None`. `yield` delivers a value to the caller of a generator and suspends the frame. See [Generators](python-08-functions.en.md).
 
+```text
+return_stmt ::= "return" [expression_list]
+yield_stmt  ::= yield_expression
+yield_expression ::= "yield" [expression_list | "from" expression]
+```
+
+`return` must occur in a function body. Any pending `finally` clauses run after the return expression is evaluated and before the caller receives its value. `yield` can be used as an expression. `v = yield x` hands `x` to the caller first and binds `v` only upon resumption. Its value comes from [send](python-12-methods.en.md#api-generator.send).
+
 <a id="section-7"></a>
 
-## 6.7. The break and continue statements
+## 7.7. The break and continue statements
 
 `break` terminates the innermost enclosing loop. `continue` starts its next iteration. Neither can cross a function or class definition to control an outer loop. See [Compound statements](python-07-flow.en.md) for the loop `else` clause.
 
 <a id="section-8"></a>
 
-## 6.8. Other simple statements
+## 7.8. Other simple statements
 
-See [Exceptions](python-09-errors.en.md) for `raise`, [The import system](python-10-modules.en.md) for `import` and `from` and [Execution model](python-04-scope.en.md) for the extent of `global` and `nonlocal` declarations.
+```text
+raise_stmt    ::= "raise" [expression ["from" expression]]
+global_stmt   ::= "global" identifier ("," identifier)*
+nonlocal_stmt ::= "nonlocal" identifier ("," identifier)*
+```
+
+`raise` takes an exception class or instance. Omitting its argument while handling an exception raises the active exception again. See [Exceptions](python-09-errors.en.md) for propagation and handler matching.
+
+`global` and `nonlocal` declare the scope of a name throughout the containing block. The first directs assignments to the defining module. The second targets the nearest existing binding in an enclosing function. With no such function binding `nonlocal` raises `SyntaxError` during compilation. See [Resolution of names](python-04-scope.en.md#section-3).
+
+`import m as n` binds the module to `n`. `from m import v as n` binds the current value of `m.v` to `n`. Failure of a later import leaves earlier successful imports in effect. See [The import system](python-10-modules.en.md) for search and initialization.
 
 <a id="section-9"></a>
 
-## 6.9. Multiple assignment and unpacking
+## 7.9. Multiple assignment and unpacking
 
 The statement `a = b = []` creates one list. The statement `a, b = [], []` creates two. Unpacking requires one value per target unless a starred target collects the remaining values into a list.
 
@@ -121,3 +158,15 @@ except IndexError:
 ```
 
 Here unpacking succeeds. The write to `row[1]` fails because the list has no such position. To validate a record before modifying shared data, unpack into local names first and check all destination indices.
+
+<a id="section-10"></a>
+
+## 7.10. Expression statements
+
+```text
+expression_stmt ::= expression_list
+```
+
+An expression statement evaluates the expression list. In file input the result is discarded while effects of the evaluation remain. For example, `values.sort()` changes a list and `sorted(values)` creates a new one. As standalone expression statements only the first changes `values`.
+
+The shell displays expression results other than `None`. `print("A")` writes the letter and returns `None`, so no additional result line appears. See [Interactive input](python-toplevel.en.md#section-3).

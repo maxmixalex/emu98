@@ -48,5 +48,3 @@ HOLD SHIFT, MENU FOR 0.3s
 ## 按键状态的变化
 
 一次 TAP 提交一个完整的按键动作。HOLD 使列出的键在同一段时间内保持按下，时间到后一起释放。将组合键拆成几次 TAP 会改变键盘扫描能读到的组合。
-
-[目录](macro.zh_CN.md)　[‹ 词法分析](macro-01-source.zh_CN.md)　[时间与等待语句 ›](macro-03-time.zh_CN.md)

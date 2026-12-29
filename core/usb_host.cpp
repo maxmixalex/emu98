@@ -430,11 +430,15 @@ std::vector<u8> Protocol7Host::receive_payload(u8 command, std::size_t size,
 namespace {
 std::string main_header(std::string_view folder, std::string_view name, u32 size = 0) {
     if (name.empty() || name.size() > 8 || folder.size() > 8 ||
-        (folder != "system" && !folder.starts_with('@')))
+        (folder != "system" && folder != "main" && !folder.starts_with('@')))
         throw Fault("Invalid main memory program");
-    return (folder == "system" ? "0001" : "00FE") + hexnum(size, 8) +
-           hexnum(u32(folder.size()), 2) + hexnum(u32(name.size()), 2) + "00000000" +
-           std::string(folder) + std::string(name);
+    const auto type = folder == "system" ? "0001"
+                      : folder == "main" ? (name.starts_with("MAT_")   ? "0006"
+                                            : name.starts_with("PICT") ? "0007"
+                                                                       : "0005")
+                                         : "00FE";
+    return type + hexnum(size, 8) + hexnum(u32(folder.size()), 2) + hexnum(u32(name.size()), 2) +
+           "00000000" + std::string(folder) + std::string(name);
 }
 } // namespace
 void UsbHost::delete_main_record(std::string_view folder, std::string_view name) {

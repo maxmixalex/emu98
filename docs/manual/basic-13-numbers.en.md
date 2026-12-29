@@ -33,5 +33,3 @@ Sum List 1◢
 ```
 
 Overwrite List 1 and display the sum of two rolls. The possible results run from 2 to 12.
-
-[Table of contents](basic.en.md)　[‹ Graphics and coordinate systems](basic-12-graphics.en.md)　[Statistics and matrix operations ›](basic-14-transform.en.md)

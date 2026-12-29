@@ -40,5 +40,3 @@ TAP EXE  ' 7
 Calc TAP HOLD FOR WAIT IF AND THEN END
 SELECT CASE STOP SUB CALL
 ```
-
-[目录](macro.zh_CN.md)　[按键语句 ›](macro-02-keys.zh_CN.md)

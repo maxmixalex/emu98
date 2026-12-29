@@ -28,9 +28,23 @@ print(rows[0], ordered[0])
 
 The key function selects the second field for comparisons. The last element is still the complete pair `(3, 1020)`. To find only that record, `max(rows, key=lambda row: row[1])` needs a single pass and no sorted list. For empty input test `if rows:` before selecting an element.
 
+**Keeping rejected records**　The first example tests only the lower bound with `ms >= 950`. To apply [both limits](python-decisions.en.md#section-1), split the complete records into two lists. Keeping the identifiers lets you locate each reading that needs checking.
+
+```text
+>>> rows = [(1, 1010), (2, 945), (3, 1020), (4, 970)]
+>>> good = [r for r in rows if 950 <= r[1] <= 1050]
+>>> bad = [r for r in rows if not 950 <= r[1] <= 1050]
+>>> bad
+[(2, 945)]
+>>> len(good) + len(bad) == len(rows)
+True
+```
+
+`r` denotes the whole row and `r[1]` the duration. Both comprehensions keep `r`, preserving two fields on every result. Append `(5, 1090)` to `rows` and evaluate both comprehensions again to see record 5 in `bad`. Appending to `rows` alone leaves the previously computed lists unchanged.
+
 <a id="section-2"></a>
 
-## 4.2. Count occurrences by key
+## 4.2. Counting by group with a dictionary
 
 Group readings in intervals of 100 milliseconds. A dictionary maps the lower endpoint of each interval to its count. The second argument to `get` supplies the initial count for a missing key.
 
@@ -44,6 +58,19 @@ for start in sorted(counts):
 ```
 
 This prints `900 2` followed by `1000 3`. Iterating over a dictionary yields keys. Explicit sorting gives a predictable display order.
+
+To retain run identifiers within each group, associate a list with each key. `groups.setdefault(start, [])` creates an entry on the first encounter with a key and returns the stored list on subsequent calls. Calling `append(run)` on it preserves the order of acquisition.
+
+```text
+>>> groups = {}
+>>> groups.setdefault(1000, []).append(1)
+>>> groups.setdefault(900, []).append(2)
+>>> groups.setdefault(1000, []).append(3)
+>>> groups[1000]
+[1, 3]
+>>> len(groups[900])
+1
+```
 
 <a id="section-3"></a>
 

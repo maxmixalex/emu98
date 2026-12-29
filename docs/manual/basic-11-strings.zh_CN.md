@@ -49,5 +49,3 @@ P 为 4。StrMid 省略长度时从 P 取到结尾，显示 AB。两个函数都
 ## StrJoin
 
 `StrJoin(a,b)` 与 `a+b` 返回按顺序连接的新字符串。字符串函数按计算器字符计数。调试器中的文件偏移按编码字节计数，两者不能混用。
-
-[目录](basic.zh_CN.md)　[‹ 列表与矩阵](basic-10-arrays.zh_CN.md)　[绘图与坐标系 ›](basic-12-graphics.zh_CN.md)

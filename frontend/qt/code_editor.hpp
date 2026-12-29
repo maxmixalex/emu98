@@ -77,6 +77,8 @@ class CodeEditor : public QPlainTextEdit {
     QList<Semantic> semantic(int block) const {
         return semantic_.value(block);
     }
+    void set_annotations(QHash<int, QList<Semantic>> marks,
+                         QHash<int, QList<TypeHint>> annotations);
     void set_source_path(const QString& path);
     const ProgramFont& glyphs() const {
         return language_.glyphs;
@@ -97,6 +99,7 @@ class CodeEditor : public QPlainTextEdit {
     void open_external(const QString& suffix);
     void watch_external(const QString& path, const QString& initial);
     bool read_external();
+    bool sync_external(bool allow_discard = false);
     void detach_external();
     void refresh_folds();
     CodeHint hint_at(const QTextCursor& cursor) const;

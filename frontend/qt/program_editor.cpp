@@ -1,6 +1,7 @@
 #include "guest_task.hpp"
 #include "debug_workspace.hpp"
 #include "python_project.hpp"
+#include "import_conflicts.hpp"
 #include "character_picker.hpp"
 #include "emu98/sd_catalog.hpp"
 #include "workbench.hpp"
@@ -14,6 +15,8 @@
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDialogButtonBox>
+#include <QTreeWidget>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -130,6 +133,76 @@ void write_guest(Session& session, Place place, const QString& path, StorageFile
         session.edit_sd(edits);
     } else
         throw Fault("Storage copy source changed; refresh storage");
+}
+// Python imports refer to fixed module names. Use the same command links as
+// file-copy conflicts, with no rename/copy option that would break imports.
+class ProjectDialog final : public QDialog {
+  public:
+    QTreeWidget* files;
+    ProjectDialog(QWidget& parent, const QString& title, const QString& action, bool pick)
+        : QDialog(&parent), files(choice_files(this, !pick)) {
+        setWindowTitle(title);
+        setObjectName(pick ? "python-module-picker" : "python-transfer");
+        auto* layout = new QVBoxLayout(this);
+        files->setRootIsDecorated(false);
+        layout->addWidget(files, 1);
+        auto* apply = choice_link(layout, "python-accept", QStyle::SP_ArrowRight, action);
+        connect(apply, &QPushButton::clicked, this, &QDialog::accept);
+        auto* cancel = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
+        connect(cancel, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        layout->addWidget(cancel);
+        if (pick)
+            connect(files, &QTreeWidget::itemActivated, this, &QDialog::accept);
+        else
+            cancel->button(QDialogButtonBox::Cancel)->setFocus();
+        resize(590, 300);
+    }
+    QTreeWidgetItem* add(const QString& name, const QString& origin, qulonglong size,
+                         const QString& action = {}) {
+        const auto source = QDir::toNativeSeparators(origin);
+        auto* row = new QTreeWidgetItem(files, {name, source, display_size(size), action});
+        row->setToolTip(0, name);
+        row->setToolTip(1, source);
+        return row;
+    }
+};
+QString pick_module(QWidget& parent, const QString& name, const QStringList& matches) {
+    ProjectDialog dialog(parent, ui("Multiple files match %1.").arg(name), ui("Use this file"),
+                         true);
+    for (const auto& path : matches) {
+        const QFileInfo info(path);
+        auto* row = dialog.add(info.fileName(), path, qulonglong(info.size()));
+        if (info.fileName() == name)
+            dialog.files->setCurrentItem(row);
+    }
+    if (!dialog.files->currentItem())
+        dialog.files->setCurrentItem(dialog.files->topLevelItem(0));
+    if (dialog.exec() != QDialog::Accepted)
+        return {};
+    return matches.value(dialog.files->indexOfTopLevelItem(dialog.files->currentItem()));
+}
+bool confirm_project(QWidget& parent, const QString& entry, const python_project::Project& project,
+                     const python_project::Files& flash) {
+    ProjectDialog dialog(parent, entry, ui("Send to calculator"), false);
+    const auto show = [&](const QString& key) {
+        const auto it = project.constFind(key);
+        const auto& doc = it.value();
+        const auto old = flash.constFind(key);
+        const bool added = old == flash.cend();
+        const bool same = !added && old->data == doc.file.data;
+        const auto name = QString::fromStdString(added ? doc.file.name : old->name);
+        const auto action = added ? ui("Add") : same ? ui("Unchanged") : ui("Replace");
+        const auto source = same                 ? ui("Storage memory")
+                            : doc.path.isEmpty() ? editor_title()
+                                                 : doc.path;
+        dialog.add(name, source, doc.file.data.size(), action);
+    };
+    const auto first = entry.toCaseFolded();
+    show(first);
+    for (auto it = project.cbegin(); it != project.cend(); ++it)
+        if (it.key() != first)
+            show(it.key());
+    return dialog.exec() == QDialog::Accepted;
 }
 Bytes as_bytes(QString text, const Bytes& original) {
     const auto raw =
@@ -413,6 +486,8 @@ class ProgramEditor final : public QMainWindow {
                 poll_.start();
         });
         restore_entry();
+        if (!editor_->sync_external(true))
+            return false;
         if (!dirty())
             return true;
         const auto result = QMessageBox::question(
@@ -443,6 +518,12 @@ class ProgramEditor final : public QMainWindow {
         message_->setText(text);
         message_->setToolTip(text);
     }
+    std::optional<std::string> glyph_rom_;
+    std::optional<std::string> glyph_rom() const {
+        if (!owner_.observation().loaded)
+            return std::nullopt;
+        return owner_.rom_identity_.sha256;
+    }
     bool graph_modules_ = true;
     bool graph_modules_available() const {
         return !owner_.observation().loaded ||
@@ -465,7 +546,8 @@ class ProgramEditor final : public QMainWindow {
                 });
             };
         }
-        if (!python_ && owner_.observation().loaded)
+        glyph_rom_ = python_ ? std::nullopt : glyph_rom();
+        if (glyph_rom_)
             lang.glyphs = owner_.runtime_.call(
                 [](Session& session) { return ProgramFont(session.machine().flash_image()); });
         lang.comment = python_ ? "#" : "'";
@@ -801,6 +883,8 @@ class ProgramEditor final : public QMainWindow {
         owner_.memory_->clear();
     }
     bool save(bool as) {
+        if (!editor_->sync_external())
+            return false;
         QString path = path_;
         as = as || place_ == Place::untitled;
         if (as) {
@@ -920,7 +1004,8 @@ class ProgramEditor final : public QMainWindow {
     }
     void display(Entry view) {
         loading_ = true;
-        editor_->detach_external();
+        // A dependency is a temporary, read-only view. Keep the entry's working
+        // copy alive until we restore the editable entry and can sync it again.
         diagnose_.stop();
         place_ = view.place;
         path_ = std::move(view.path);
@@ -996,9 +1081,14 @@ class ProgramEditor final : public QMainWindow {
     bool deploy_python(const StorageFile& file, bool same) {
         const auto flash = guest([](Session& s) { return python_project::installed(s); });
         const auto project =
-            python_project::collect(file, place_ == Place::local ? path_ : QString{}, flash);
+            python_project::collect(file, place_ == Place::local ? path_ : QString{}, flash,
+                                    [this](const QString& name, const QStringList& paths) {
+                                        return pick_module(*this, name, paths);
+                                    });
+        if (project.isEmpty())
+            return false;
         std::vector<SdEditRequest> edits;
-        QStringList replace;
+        bool replace = false;
         for (auto it = project.cbegin(); it != project.cend(); ++it) {
             const auto old = flash.constFind(it.key());
             const bool exists = old != flash.cend();
@@ -1011,7 +1101,7 @@ class ProgramEditor final : public QMainWindow {
                 throw Fault("Storage copy source changed; refresh storage");
             const auto name = QString::fromStdString(exists ? old->name : next.name);
             if (exists && !original)
-                replace << name;
+                replace = true;
             edits.push_back({exists ? SdEdit::replace_file : SdEdit::import_file,
                              {name.toStdU16String()},
                              {},
@@ -1019,12 +1109,10 @@ class ProgramEditor final : public QMainWindow {
                              exists ? std::optional<u32>(u32(old->data.size())) : std::nullopt,
                              false});
         }
-        if (!replace.isEmpty() &&
-            QMessageBox::question(
-                this, editor_title(), ui("Replace %1 on the calculator?").arg(replace.join(", ")),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
-            return false;
         if (!edits.empty()) {
+            if ((project.size() > 1 || replace) &&
+                !confirm_project(*this, QString::fromStdString(file.name), project, flash))
+                return false;
             guest([flash, project, changes = std::move(edits)](Session& s) {
                 // Revalidate the bytes, including unchanged dependencies, after any prompt.
                 const auto now = python_project::installed(s);
@@ -1045,6 +1133,8 @@ class ProgramEditor final : public QMainWindow {
         return true;
     }
     bool deploy() {
+        if (!editor_->sync_external())
+            return false;
         check_rom();
         const QString filename = name_->text() + (python_ ? "" : ".g1m");
         if (python_ && (!is_script(filename) || filename.size() < 4 || filename.contains('/') ||
@@ -1362,7 +1452,7 @@ class ProgramEditor final : public QMainWindow {
     void observe() {
         const auto obs = owner_.observation();
         const bool allow_python = !obs.loaded || obs.python_available;
-        if (python_ && graph_modules_ != graph_modules_available())
+        if (python_ ? graph_modules_ != graph_modules_available() : glyph_rom_ != glyph_rom())
             configure_language();
         new_python_->setVisible(allow_python);
         if (allow_python && mode_->count() == 1)

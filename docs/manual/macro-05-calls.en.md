@@ -47,6 +47,4 @@ SUB Enter
 END SUB
 ```
 
-When awake, line 1 enters Enter and taps 2, + and 3. END SUB returns to line 2 and EXE evaluates the sum to 5. Inserting STOP after line 8 prevents that EXE. When asleep, the IF body is skipped but the caller still sends EXE.
-
-[Table of contents](macro.en.md)　[‹ Conditional statements](macro-04-branches.en.md)　[Full grammar and implementation limits ›](macro-06-grammar.en.md)
+When awake, line 1 enters Enter and taps 2, + and 3. END SUB returns to line 2 and `EXE` evaluates the sum to 5. Inserting STOP after line 8 prevents that `EXE`. When asleep, the IF body is skipped but the caller still sends `EXE`.

@@ -183,6 +183,8 @@ class Calculator:
             self._research_giii = capabilities.get("research_giii") is True
             if giii_requested and not self._research_giii:
                 raise AgentError("Native executable does not support GIII research transport")
+            self._main_files = capabilities.get("main_files") is True
+            self._watchpoints = capabilities.get("watchpoints") is True
             self._main_programs = capabilities.get("main_programs") is True
             self._giii_storage = self._research_giii and capabilities.get("storage") is True
             self._giii_basic = self._research_giii and capabilities.get("basic_debugger") is True
@@ -208,7 +210,14 @@ class Calculator:
             # A GIII write also ejects and reads the entire disk on a cold boot.
             timeout = self._timeout
             if timeout is None:
-                timeout = 180.0 if self._giii_storage and command.startswith("storage-") else 30.0
+                timeout = (
+                    180.0
+                    if (
+                        (self._giii_storage and command.startswith("storage-"))
+                        or command.startswith("main-")
+                    )
+                    else 30.0
+                )
             line = self._messages.get(timeout=timeout)
             if line is None:
                 raise AgentError("Emu98 closed its response stream")
@@ -307,26 +316,36 @@ class Calculator:
             if not required <= params.keys() or params.keys() - required - (optional or set()):
                 raise AgentError(f"Invalid parameters for {method}")
 
-        unavailable: tuple[str, ...] = ("sd.", "storage.import_main")
-        if not self._giii_storage:
-            unavailable += ("storage.",)
-        if not self._giii_basic:
-            unavailable += ("debug.basic.",)
-        if self._research_giii and method.startswith(unavailable):
-            raise AgentError("This operation is not qualified for the GIII research runtime")
+        # Apply the same capability predicates to discovery and dispatch.
+        unavailable: tuple[str, ...] = ()
+        if not self._watchpoints:
+            unavailable += ("debug.watchpoint.",)
+        if not self._main_files:
+            unavailable += ("storage.list_main", "storage.export_main")
+        if not self._main_programs:
+            unavailable += ("storage.import_main",)
+        if self._research_giii:
+            unavailable += ("sd.",)
+            if not self._giii_storage:
+                unavailable += ("storage.list", "storage.export", "storage.import")
+            if not self._giii_basic:
+                unavailable += ("debug.basic.",)
+
+        def available(name: str) -> bool:
+            return not any(
+                name.startswith(key) if key.endswith(".") else name == key for key in unavailable
+            )
+
+        if not available(method):
+            raise AgentError(f"Operation unavailable on this calculator: {method}")
         if method == "protocol.describe":
             fields(set())
-            if self._research_giii:
-                return {
-                    "version": 1,
-                    "max_cycles": MAX_CYCLES,
-                    "research_giii": True,
-                    "methods": [name for name in METHODS if not name.startswith(unavailable)],
-                }
-            methods = [
-                name for name in METHODS if self._main_programs or name != "storage.import_main"
-            ]
-            return {"version": 1, "max_cycles": MAX_CYCLES, "methods": methods}
+            return {
+                "version": 1,
+                "max_cycles": MAX_CYCLES,
+                **({"research_giii": True} if self._research_giii else {}),
+                "methods": [name for name in METHODS if available(name)],
+            }
         if method == "machine.info":
             fields(set())
             return self.info()
@@ -369,6 +388,20 @@ class Calculator:
             command = "memory-read" if method == "memory.read" else "disassemble"
             count = uint(params["count"], 4096 if command == "memory-read" else 256, 1)
             return self._request(f"{command} {uint(params['address'], 0xFFFFFFFF):#x} {count}")
+        if method == "debug.watchpoint.add":
+            fields({"address", "size", "access"})
+            access = params["access"]
+            if access not in ("read", "write", "access"):
+                raise AgentError("Expected read, write or access")
+            start = uint(params["address"], 0xFFFFFFFF)
+            size = uint(params["size"], min(0xFFFFFFFF, 2**32 - start), 1)
+            return self._request(f"watch-add {start:#x} {size} {access}")
+        if method == "debug.watchpoint.remove":
+            fields({"index"})
+            return self._request(f"watch-remove {uint(params['index'], 63)}")
+        if method in ("debug.watchpoint.list", "debug.watchpoint.clear", "debug.watchpoint.resume"):
+            fields(set())
+            return self._request("watch-" + method.rsplit(".", 1)[1])
         if method in ("debug.breakpoint.add", "debug.breakpoint.remove"):
             fields({"address"})
             return self._request(
@@ -515,6 +548,17 @@ class Calculator:
         if method == "sd.export":
             fields({"path"})
             return self._request(f"sd-save {quoted(path_arg(params['path']))}")
+        if method == "storage.list_main":
+            fields(set())
+            return self._request("main-list")
+        if method == "storage.export_main":
+            fields({"directory", "name", "path"})
+            directory, name = params["directory"], params["name"]
+            if not isinstance(directory, str) or not isinstance(name, str) or not name:
+                raise AgentError("Expected a main memory category and filename")
+            return self._request(
+                f"main-export {quoted(directory)} {quoted(name)} {quoted(path_arg(params['path']))}"
+            )
         if method == "storage.list":
             fields(set())
             return self._request("storage-list")
@@ -534,8 +578,6 @@ class Calculator:
                 guest = token(guest)
             return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
         if method in ("storage.import", "storage.import_main"):
-            if method == "storage.import_main" and not self._main_programs:
-                raise AgentError("Main memory import is unavailable on this calculator")
             fields({"paths"})
             paths = params["paths"]
             if not isinstance(paths, list) or not 1 <= len(paths) <= 16:
@@ -559,6 +601,11 @@ METHODS = [
     "display.capture",
     "memory.read",
     "debug.disassemble",
+    "debug.watchpoint.add",
+    "debug.watchpoint.remove",
+    "debug.watchpoint.list",
+    "debug.watchpoint.clear",
+    "debug.watchpoint.resume",
     "debug.breakpoint.add",
     "debug.breakpoint.remove",
     "debug.breakpoint.list",
@@ -603,6 +650,8 @@ METHODS = [
     "sd.export",
     "storage.import",
     "storage.import_main",
+    "storage.list_main",
+    "storage.export_main",
     "storage.list",
     "storage.export",
 ]

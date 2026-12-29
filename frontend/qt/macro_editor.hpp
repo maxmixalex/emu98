@@ -6,14 +6,16 @@
 namespace emu98::desktop::macros {
 class Highlighter final : public QSyntaxHighlighter {
   public:
-    explicit Highlighter(QPlainTextEdit* editor) : QSyntaxHighlighter(editor->document()) {}
+    explicit Highlighter(CodeEditor* editor)
+        : QSyntaxHighlighter(editor->document()), editor_(editor) {}
 
   private:
+    CodeEditor* editor_;
     void highlightBlock(const QString& text) override {
         for (auto t : lex(text)) {
             QTextCharFormat format;
-            format.setForeground(ink(t.color, QStringLiteral("e98macro")));
-            ink_style(t.color, QStringLiteral("e98macro")).apply(format);
+            format.setForeground(editor_->color(t.color));
+            editor_->text_style(t.color).apply(format);
             setFormat(t.start, t.size, format);
         }
     }

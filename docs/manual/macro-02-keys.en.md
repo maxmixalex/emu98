@@ -48,5 +48,3 @@ Use calculator key names. Changing host shortcuts does not change these names.
 ## Key state transitions
 
 A tap submits one complete keystroke. A hold makes all listed keys down for the same interval. After the interval the entire chord is released. Replacing a chord with several taps changes which combinations the keyboard scan can observe.
-
-[Table of contents](macro.en.md)　[‹ Lexical analysis](macro-01-source.en.md)　[Time and delays ›](macro-03-time.en.md)

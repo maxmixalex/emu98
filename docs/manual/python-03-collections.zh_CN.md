@@ -32,6 +32,10 @@ print(a is b, a == c)  # True False
 | `{0: "a"}` | 检查键 | `"a"` |
 | `{4, 5}` | 检查集合成员 | `TypeError` |
 
+**可调用对象**　函数、类、绑定方法及定义了 `__call__` 的实例都可以出现在调用运算符的左边。函数体中出现 `yield` 时，调用先创建生成器，函数体延迟到生成器开始迭代时执行。类的调用通常创建并初始化实例。
+
+**模块**　每个模块都有自己的全局命名空间。将模块作为实参传递时，实参与形参引用同一个模块对象。`module.name` 读取模块中的属性，名称解析规则见[导入系统](python-10-modules.zh_CN.md)。
+
 <a id="section-3"></a>
 
 ## 3.3. 容器与引用
@@ -82,6 +86,41 @@ print(len(row), row[1])  # 2 9
 
 读取 `row.data` 得到初始化时赋给实例的属性。读取 `row.__getitem__` 得到绑定方法。保存方法时会保留接收者，因此执行 `get = row.__getitem__` 后再调用 `get(1)`，操作对象仍是 `row`。实例及其类上都查不到所需属性时，通常引发 `AttributeError`。
 
+特殊方法把内置语法对应到类型定义的操作。下表中的 `obj` 是该类的实例。调用运算符可以有任意多个实参。下标运算中的 `key` 可以是整数，也可以是映射使用的其他键。
+
+| 操作 | 在类中定义 | 结果或作用 |
+| --- | --- | --- |
+| `str(obj)` | `__str__(self)` | 供显示的字符串 |
+| `repr(obj)` | `__repr__(self)` | 对象的文本表示 |
+| `bool(obj)` | `__bool__(self)` | 真值 |
+| `len(obj)` | `__len__(self)` | 非负整数长度 |
+| `obj[key]` | `__getitem__(self, key)` | 与键关联的值 |
+| `x in obj` | `__contains__(self, x)` | 成员检测 |
+| `obj(x)` | `__call__(self, x)` | 调用结果 |
+| `obj == x` | `__eq__(self, x)` | 相等比较 |
+| `obj < x` | `__lt__(self, x)` | 顺序比较 |
+| `obj + x` | `__add__(self, x)` | 加法结果 |
+
+```python
+class Band:
+    def __init__(self, lo, hi):
+        self.lo = lo
+        self.hi = hi
+    def __contains__(self, x):
+        return self.lo <= x <= self.hi
+    def __call__(self, x):
+        return min(self.hi, max(self.lo, x))
+    def __repr__(self):
+        return "Band({}, {})".format(self.lo, self.hi)
+
+b = Band(950, 1050)
+print(repr(b))         # Band(950, 1050)
+print(945 in b)        # False
+print(b(945), b(980))  # 950 980
+```
+
+两种操作使用同一对边界，前者回答读数是否合格，后者返回最近的区间内数值。`b(945)` 中的 `self` 由解释器提供，调用者只提供 `x`。
+
 <a id="section-5"></a>
 
 ## 3.5. 可哈希对象
@@ -117,3 +156,53 @@ print(values)      # [4, 5, 6]
 ## 3.7. 对象的生存期
 
 `del x` 删除名称的绑定。若列表、字典、局部变量或闭包仍引用该对象，它就仍可访问。丢失最后一个引用也不保证立即释放对象占用的存储空间。分配失败的处理见[减少峰值内存](python-memory.zh_CN.md)。
+
+<a id="section-8"></a>
+
+## 3.8. 自定义迭代器
+
+可迭代对象的 `__iter__` 返回一个迭代器。迭代器本身的 `__iter__` 返回自身。每次调用 `__next__`，它返回下一项或者引发 `StopIteration`。一旦报告耗尽，再请求下一项仍应报告耗尽。
+
+```python
+class Countdown:
+    def __init__(self, n):
+        self.n = n
+    def __iter__(self):
+        return self
+    def __next__(self):
+        if self.n <= 0:
+            raise StopIteration
+        n = self.n
+        self.n -= 1
+        return n
+
+it = Countdown(3)
+print(iter(it) is it)  # True
+print(next(it))        # 3
+print(list(it))        # [2, 1]
+print(list(it))        # []
+```
+
+若希望每次 `for` 都从相同起点开始，可将起始值保存在另一个对象中，让它的 `__iter__` 在每次调用时新建一个 `Countdown`。同理，两个独立的循环可以分别调用同一个[生成器函数](python-08-functions.zh_CN.md#section-6)来取得独立的迭代器。
+
+<a id="section-9"></a>
+
+## 3.9. 数值运算的操作数次序
+
+实现 `__add__` 时，实例接收左操作数，右操作数作为第二个参数传入。确定结果的类型是方法的职责。以下把整数视作以毫秒为单位的增量，返回新的时刻对象，保留原时刻。
+
+```python
+class Instant:
+    def __init__(self, ms):
+        self.ms = ms
+    def __add__(self, delta):
+        return Instant(self.ms + delta)
+    def __radd__(self, delta):
+        return self + delta
+
+start = Instant(900)
+end = start + 25
+print(start.ms, end.ms)  # 900 925
+```
+
+在 fx-9860GIII OS 3.50 上，交换操作数写成 `25 + start` 会引发 `TypeError`。该运算路径不回退到右操作数定义的 `__radd__`。调用以上类型提供的加法时，将时刻放在左边。

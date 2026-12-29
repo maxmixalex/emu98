@@ -26,6 +26,4 @@ Next
 S◢
 ```
 
-The first line of code clears S. Summing 1 through 5 produces 15. The display command `◢` waits for EXE. See [For](basic-06-loops.en.md) for counter values.
-
-[Table of contents](basic.en.md)　[Lexical analysis and the token stream ›](basic-02-tokens.en.md)
+The first line of code clears S. Summing 1 through 5 produces 15. The display command `◢` waits for `EXE`. See [For](basic-06-loops.en.md) for counter values.

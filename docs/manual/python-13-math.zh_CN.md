@@ -2,6 +2,14 @@
 
 本模块提供实数数学函数和常量。先执行 `import math`。实数定义域以外的参数可能引发 `ValueError`，例如 `math.sqrt(-1)` 和 `math.log(0)`。以下函数均按位置接收参数。原厂解释器可用的模块见[模块索引](python-modules.zh_CN.md)。
 
+| 分类 | 条目 |
+| --- | --- |
+| 数论与表示 | [ceil](python-13-math.zh_CN.md#api-math.ceil) · [floor](python-13-math.zh_CN.md#api-math.floor) · [fabs](python-13-math.zh_CN.md#api-math.fabs) · [fmod](python-13-math.zh_CN.md#api-math.fmod) · [frexp](python-13-math.zh_CN.md#api-math.frexp) · [ldexp](python-13-math.zh_CN.md#api-math.ldexp) · [modf](python-13-math.zh_CN.md#api-math.modf) |
+| 幂函数与对数函数 | [exp](python-13-math.zh_CN.md#api-math.exp) · [log](python-13-math.zh_CN.md#api-math.log) · [log10](python-13-math.zh_CN.md#api-math.log10) · [pow](python-13-math.zh_CN.md#api-math.pow) · [sqrt](python-13-math.zh_CN.md#api-math.sqrt) |
+| 三角函数 | [sin](python-13-math.zh_CN.md#api-math.sin) · [cos](python-13-math.zh_CN.md#api-math.cos) · [tan](python-13-math.zh_CN.md#api-math.tan) · [asin](python-13-math.zh_CN.md#api-math.asin) · [acos](python-13-math.zh_CN.md#api-math.acos) · [atan](python-13-math.zh_CN.md#api-math.atan) · [atan2](python-13-math.zh_CN.md#api-math.atan2) |
+| 双曲函数 | [sinh](python-13-math.zh_CN.md#api-math.sinh) · [cosh](python-13-math.zh_CN.md#api-math.cosh) · [tanh](python-13-math.zh_CN.md#api-math.tanh) |
+| 常量 | [pi](python-13-math.zh_CN.md#api-math.pi) · [e](python-13-math.zh_CN.md#api-math.e) |
+
 <a id="section-1"></a>
 
 ## 数论与表示
@@ -73,6 +81,8 @@ print(math.floor(-1.25), int(-1.25))  # -2 -1
 `math.exp(x)`
 
 返回以自然常数 e 为底、x 为指数的幂。例如，`math.exp(0)` 为 `1.0`。计算按比例连续衰减的量时，若初值为 a、时间常数为 t，则经 s 个时间单位后余量为 `a * math.exp(-s / t)`，其中 t 必须为正。
+
+OS 3.50 对 `math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太小，舍入为 `0.0`。后者不能再作为对数的参数。
 
 <a id="api-math.log"></a>
 
@@ -163,6 +173,8 @@ print(round(angle * 180 / math.pi))  # 135
 | 0 | −1 | −90 |
 
 若显示时要求方向角非负，可先换算为度，再用 `degrees % 360` 归一化。按此约定，−90 度变成 270 度。若使用 `math.fmod` 则会保留负号。
+
+两个参数均为零时，方向没有定义。Graph 35+E II 的 OS 3.50 对 `math.atan2(0, 0)` 引发 `ValueError`。求向量方向前可以先用 `if x or y:` 排除零向量。
 
 <a id="section-4"></a>
 

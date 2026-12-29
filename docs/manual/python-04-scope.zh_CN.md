@@ -65,6 +65,24 @@ print(calls, history)  # 2 [3, 5]
 
 `calls` 属于定义 `remember` 的模块。在其他模块中导入该函数，另行定义同名的 `calls`，不会改变前一个绑定。`nonlocal` 声明则必须在外围函数中找到对应绑定，模块级变量不符合这一条件。
 
+以下程序中的 `step` 在三个命名空间中各有一个绑定。方法体内不带限定的 `step` 是全局引用。`self.step` 是属性查找，实例没有该属性时才使用类属性。
+
+```python
+step = 1
+class Scale:
+    step = 2
+    def settings(self):
+        return step, self.step
+
+a = Scale()
+b = Scale()
+a.step = 3
+print(a.settings())  # (1, 3)
+print(b.settings())  # (1, 2)
+```
+
+在模块中执行 `step = 4` 后，两次调用返回的第一个分量都变成 4。若改为 `Scale.step = 4`，只有 `b` 读取到的第二个分量改变。`a` 仍有独立的实例属性。
+
 <a id="section-4"></a>
 
 ## 4.4. 闭包的生命周期
@@ -113,3 +131,23 @@ print([f() for f in b])  # [0, 1, 2]
 ## 4.6. 异常与栈展开
 
 发生异常时，解释器从当前帧开始查找适用的异常处理器。当前帧没有处理器时，异常沿调用链向外传播。离开受保护的语句组时仍执行相应的 `finally` 子句。详细规则见[异常](python-09-errors.zh_CN.md)。
+
+<a id="section-7"></a>
+
+## 4.7. 动态执行代码
+
+传给 [exec](python-11-builtins.zh_CN.md#api-exec) 的字符串构成独立的代码块。编译外围函数时，编译器无法用这个字符串中的赋值来决定函数内的局部名称。将需要读写的绑定放入显式提供的字典，可以在多次求值之间共享同一组名称。
+
+```python
+base = {"scale": 2}
+row = {"x": 7}
+exec("y = scale * x", base, row)
+print(row["y"])                  # 14
+row["scale"] = 3
+print(eval("scale*x", base, row))  # 21
+print(base["scale"])             # 2
+```
+
+第一条动态语句从局部字典 `row` 中读到 `x`，从全局字典 `base` 中读到 `scale`，把 `y` 写入 `row`。增加局部的 `scale` 后，第二次查找在局部字典中就能完成。如果只给出一个字典，则两种查找使用同一个命名空间。
+
+代码块中的 `global` 声明只作用于同一次编译的代码。包含动态语句的外层函数不会因此改变名称的绑定规则。关于文件、单条命令和求值表达式接受的输入形式，参见[顶层组件](python-toplevel.zh_CN.md)。

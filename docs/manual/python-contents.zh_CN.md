@@ -16,6 +16,8 @@
 
 [Python 教程](python-tutorial.zh_CN.md)
 
+[准备测量数据](python-tutorial.zh_CN.md#section-1)
+
 [1. 首次运行](python-intro.zh_CN.md)
 
 [1.1. 计算一个时间间隔](python-intro.zh_CN.md#section-1) · [1.2. 改变输入](python-intro.zh_CN.md#section-2) · [1.3. 练习](python-intro.zh_CN.md#section-3)
@@ -30,7 +32,7 @@
 
 [4. 组织数据](python-data.zh_CN.md)
 
-[4.1. 列表与元组](python-data.zh_CN.md#section-1) · [4.2. 按键累计频数](python-data.zh_CN.md#section-2) · [4.3. 练习](python-data.zh_CN.md#section-3)
+[4.1. 列表与元组](python-data.zh_CN.md#section-1) · [4.2. 用字典统计各组频数](python-data.zh_CN.md#section-2) · [4.3. 练习](python-data.zh_CN.md#section-3)
 
 [5. 函数和模块](python-functions.zh_CN.md)
 
@@ -45,6 +47,8 @@
 ## 计算器与 Emu98 的使用
 
 [计算器与 Emu98 的使用](python-using.zh_CN.md)
+
+[工作位置](python-using.zh_CN.md#section-1) · [操作说明](python-using.zh_CN.md#section-2)
 
 [创建和执行文件](python-files.zh_CN.md)
 
@@ -84,15 +88,21 @@
 
 [逻辑值检测](python-12-methods.zh_CN.md#section-1) · [序列类型](python-12-methods.zh_CN.md#section-2) · [列表](python-12-methods.zh_CN.md#section-3) · [映射类型](python-12-methods.zh_CN.md#section-4)
 
-[集合类型](python-12-methods.zh_CN.md#section-5) · [文本序列类型](python-12-methods.zh_CN.md#section-6) · [字节与整数](python-12-methods.zh_CN.md#section-7) · [格式字段与分隔符](python-12-methods.zh_CN.md#section-8)
+[集合类型](python-12-methods.zh_CN.md#section-5) · [文本序列类型](python-12-methods.zh_CN.md#section-6) · [字节与整数](python-12-methods.zh_CN.md#section-7) · [替换字段与格式说明](python-12-methods.zh_CN.md#section-8)
 
-[字节串方法](python-12-methods.zh_CN.md#section-9)
+[字节串方法](python-12-methods.zh_CN.md#section-9) · [整数序列 range](python-12-methods.zh_CN.md#section-10) · [数字类型 int、float 与 complex](python-12-methods.zh_CN.md#section-11) · [生成器迭代器](python-12-methods.zh_CN.md#section-12)
+
+[内置常量](python-12-constants.zh_CN.md)
+
+[逻辑值](python-12-constants.zh_CN.md#section-1) · [缺失值](python-12-constants.zh_CN.md#section-2) · [其他常量](python-12-constants.zh_CN.md#section-3)
 
 [内置异常](python-12-types-exceptions.zh_CN.md)
 
 [基类与控制流](python-12-types-exceptions.zh_CN.md#section-1) · [错误](python-12-types-exceptions.zh_CN.md#section-2)
 
 [数值与随机数](python-numeric.zh_CN.md)
+
+[选择接口](python-numeric.zh_CN.md#section-1) · [模块](python-numeric.zh_CN.md#section-2)
 
 [数学函数 math](python-13-math.zh_CN.md)
 
@@ -107,6 +117,8 @@
 [不放回抽样](python-13-random.zh_CN.md#section-5) · [统计多次试验的结果](python-13-random.zh_CN.md#section-6)
 
 [图形与显示](python-graphics.zh_CN.md)
+
+[坐标和状态](python-graphics.zh_CN.md#section-1) · [图形缓冲区](python-graphics.zh_CN.md#section-2) · [模块](python-graphics.zh_CN.md#section-3)
 
 [像素绘图 casioplot](python-14-plot.zh_CN.md)
 
@@ -126,6 +138,8 @@
 
 [语言参考](python-language.zh_CN.md)
 
+[一条语句怎样执行](python-language.zh_CN.md#section-1)
+
 [1. 引言](python-01-files.zh_CN.md)
 
 [1.1. 记法](python-01-files.zh_CN.md#section-1) · [1.2. 文件约定](python-01-files.zh_CN.md#section-2) · [1.3. 解释器配置](python-01-files.zh_CN.md#section-3) · [1.4. 从源码到执行](python-01-files.zh_CN.md#section-4)
@@ -140,57 +154,65 @@
 
 [3.1. 对象、值与类型](python-03-collections.zh_CN.md#section-1) · [3.2. 标准类型层次](python-03-collections.zh_CN.md#section-2) · [3.3. 容器与引用](python-03-collections.zh_CN.md#section-3) · [3.4. 实例与特殊方法](python-03-collections.zh_CN.md#section-4)
 
-[3.5. 可哈希对象](python-03-collections.zh_CN.md#section-5) · [3.6. 迭代协议](python-03-collections.zh_CN.md#section-6) · [3.7. 对象的生存期](python-03-collections.zh_CN.md#section-7)
+[3.5. 可哈希对象](python-03-collections.zh_CN.md#section-5) · [3.6. 迭代协议](python-03-collections.zh_CN.md#section-6) · [3.7. 对象的生存期](python-03-collections.zh_CN.md#section-7) · [3.8. 自定义迭代器](python-03-collections.zh_CN.md#section-8)
+
+[3.9. 数值运算的操作数次序](python-03-collections.zh_CN.md#section-9)
 
 [4. 执行模型](python-04-scope.zh_CN.md)
 
 [4.1. 代码块](python-04-scope.zh_CN.md#section-1) · [4.2. 名称的绑定](python-04-scope.zh_CN.md#section-2) · [4.3. 名称的解析](python-04-scope.zh_CN.md#section-3) · [4.4. 闭包的生命周期](python-04-scope.zh_CN.md#section-4)
 
-[4.5. 自由变量](python-04-scope.zh_CN.md#section-5) · [4.6. 异常与栈展开](python-04-scope.zh_CN.md#section-6)
+[4.5. 自由变量](python-04-scope.zh_CN.md#section-5) · [4.6. 异常与栈展开](python-04-scope.zh_CN.md#section-6) · [4.7. 动态执行代码](python-04-scope.zh_CN.md#section-7)
 
-[5. 表达式](python-05-expressions.zh_CN.md)
+[5. 导入系统](python-10-modules.zh_CN.md)
 
-[5.1. 原子与显示式](python-05-expressions.zh_CN.md#section-1) · [5.2. 初级表达式](python-05-expressions.zh_CN.md#section-2) · [5.3. 算术与移位](python-05-expressions.zh_CN.md#section-3) · [5.4. 比较与布尔运算](python-05-expressions.zh_CN.md#section-4)
+[5.1. import 与 from](python-10-modules.zh_CN.md#section-1) · [5.2. 模块的初始化](python-10-modules.zh_CN.md#section-2) · [5.3. 两个文件的项目](python-10-modules.zh_CN.md#section-3) · [5.4. F5 如何收集依赖](python-10-modules.zh_CN.md#section-4)
 
-[5.5. 常用运算符，优先级从高到低](python-05-expressions.zh_CN.md#section-5) · [5.6. 求值顺序](python-05-expressions.zh_CN.md#section-6) · [5.7. 推导式和生成器表达式](python-05-expressions.zh_CN.md#section-7) · [5.8. 位运算](python-05-expressions.zh_CN.md#section-8)
+[5.5. 诊断导入问题](python-10-modules.zh_CN.md#section-5)
 
-[6. 简单语句](python-06-statements.zh_CN.md)
+[6. 表达式](python-05-expressions.zh_CN.md)
 
-[6.1. 赋值目标](python-06-statements.zh_CN.md#section-1) · [6.2. 增强赋值](python-06-statements.zh_CN.md#section-2) · [6.3. del](python-06-statements.zh_CN.md#section-3) · [6.4. pass](python-06-statements.zh_CN.md#section-4)
+[6.1. 原子与显示式](python-05-expressions.zh_CN.md#section-1) · [6.2. 初级表达式](python-05-expressions.zh_CN.md#section-2) · [6.3. 算术与移位](python-05-expressions.zh_CN.md#section-3) · [6.4. 比较与布尔运算](python-05-expressions.zh_CN.md#section-4)
 
-[6.5. assert 语句](python-06-statements.zh_CN.md#section-5) · [6.6. return 与 yield 语句](python-06-statements.zh_CN.md#section-6) · [6.7. break 与 continue 语句](python-06-statements.zh_CN.md#section-7) · [6.8. 其他简单语句](python-06-statements.zh_CN.md#section-8)
+[6.5. 常用运算符，优先级从高到低](python-05-expressions.zh_CN.md#section-5) · [6.6. 求值顺序](python-05-expressions.zh_CN.md#section-6) · [6.7. 推导式和生成器表达式](python-05-expressions.zh_CN.md#section-7) · [6.8. 位运算](python-05-expressions.zh_CN.md#section-8)
 
-[6.9. 多重赋值和解包](python-06-statements.zh_CN.md#section-9)
+[6.9. 表达式列表](python-05-expressions.zh_CN.md#section-9)
 
-[7. 复合语句](python-07-flow.zh_CN.md)
+[7. 简单语句](python-06-statements.zh_CN.md)
 
-[7.1. if、elif 与 else](python-07-flow.zh_CN.md#section-1) · [7.2. 迭代和提前结束](python-07-flow.zh_CN.md#section-2) · [7.3. 循环的 else 子句](python-07-flow.zh_CN.md#section-3) · [7.4. with 语句](python-07-flow.zh_CN.md#section-4)
+[7.1. 赋值目标](python-06-statements.zh_CN.md#section-1) · [7.2. 增强赋值](python-06-statements.zh_CN.md#section-2) · [7.3. del](python-06-statements.zh_CN.md#section-3) · [7.4. pass](python-06-statements.zh_CN.md#section-4)
 
-[7.5. 类定义](python-07-flow.zh_CN.md#section-5) · [7.6. 类与实例](python-07-flow.zh_CN.md#section-6)
+[7.5. assert 语句](python-06-statements.zh_CN.md#section-5) · [7.6. return 与 yield 语句](python-06-statements.zh_CN.md#section-6) · [7.7. break 与 continue 语句](python-06-statements.zh_CN.md#section-7) · [7.8. 其他简单语句](python-06-statements.zh_CN.md#section-8)
 
-[8. 函数定义与调用](python-08-functions.zh_CN.md)
+[7.9. 多重赋值和解包](python-06-statements.zh_CN.md#section-9) · [7.10. 表达式语句](python-06-statements.zh_CN.md#section-10)
 
-[8.1. def](python-08-functions.zh_CN.md#section-1) · [8.2. 调用与参数绑定](python-08-functions.zh_CN.md#section-2) · [8.3. return](python-08-functions.zh_CN.md#section-3) · [8.4. lambda](python-08-functions.zh_CN.md#section-4)
+[8. 复合语句](python-07-flow.zh_CN.md)
 
-[8.5. 默认值与可变参数](python-08-functions.zh_CN.md#section-5) · [8.6. 生成器函数](python-08-functions.zh_CN.md#section-6) · [8.7. 装饰器](python-08-functions.zh_CN.md#section-7)
+[8.1. if、elif 与 else](python-07-flow.zh_CN.md#section-1) · [8.2. 迭代和提前结束](python-07-flow.zh_CN.md#section-2) · [8.3. 循环的 else 子句](python-07-flow.zh_CN.md#section-3) · [8.4. with 语句](python-07-flow.zh_CN.md#section-4)
 
-[9. 异常](python-09-errors.zh_CN.md)
+[8.5. 类定义](python-07-flow.zh_CN.md#section-5) · [8.6. 类与实例](python-07-flow.zh_CN.md#section-6)
 
-[9.1. 引发异常](python-09-errors.zh_CN.md#section-1) · [9.2. try 语句](python-09-errors.zh_CN.md#section-2) · [9.3. 异常传播](python-09-errors.zh_CN.md#section-3) · [9.4. 异常处理器的选择](python-09-errors.zh_CN.md#section-4)
+[8.7. 函数定义与调用](python-08-functions.zh_CN.md)
 
-[9.5. 清理和控制流](python-09-errors.zh_CN.md#section-5) · [9.6. 阅读异常信息](python-09-errors.zh_CN.md#section-6)
+[8.7.1. def](python-08-functions.zh_CN.md#section-1) · [8.7.2. 调用与参数绑定](python-08-functions.zh_CN.md#section-2) · [8.7.3. return](python-08-functions.zh_CN.md#section-3) · [8.7.4. lambda](python-08-functions.zh_CN.md#section-4)
 
-[10. 导入系统](python-10-modules.zh_CN.md)
+[8.7.5. 默认值与可变参数](python-08-functions.zh_CN.md#section-5) · [8.7.6. 生成器函数](python-08-functions.zh_CN.md#section-6) · [8.7.7. 装饰器](python-08-functions.zh_CN.md#section-7)
 
-[10.1. import 与 from](python-10-modules.zh_CN.md#section-1) · [10.2. 模块的初始化](python-10-modules.zh_CN.md#section-2) · [10.3. 两个文件的项目](python-10-modules.zh_CN.md#section-3) · [10.4. F5 如何收集依赖](python-10-modules.zh_CN.md#section-4)
+[8.8. 异常](python-09-errors.zh_CN.md)
 
-[10.5. 诊断导入问题](python-10-modules.zh_CN.md#section-5)
+[8.8.1. 引发异常](python-09-errors.zh_CN.md#section-1) · [8.8.2. try 语句](python-09-errors.zh_CN.md#section-2) · [8.8.3. 异常传播](python-09-errors.zh_CN.md#section-3) · [8.8.4. 异常处理器的选择](python-09-errors.zh_CN.md#section-4)
 
-[11. 语法汇总](python-grammar.zh_CN.md)
+[8.8.5. 清理和控制流](python-09-errors.zh_CN.md#section-5) · [8.8.6. 阅读异常信息](python-09-errors.zh_CN.md#section-6)
 
-[11.1. 文件与语句组](python-grammar.zh_CN.md#section-1) · [11.2. 简单语句](python-grammar.zh_CN.md#section-2) · [11.3. 导入与绑定](python-grammar.zh_CN.md#section-3) · [11.4. 复合语句](python-grammar.zh_CN.md#section-4)
+[9. 顶层组件](python-toplevel.zh_CN.md)
 
-[11.5. 表达式](python-grammar.zh_CN.md#section-5) · [11.6. 从产生式分析表达式](python-grammar.zh_CN.md#section-6)
+[9.1. 完整的程序](python-toplevel.zh_CN.md#section-1) · [9.2. 文件输入](python-toplevel.zh_CN.md#section-2) · [9.3. 交互式输入](python-toplevel.zh_CN.md#section-3) · [9.4. 表达式输入](python-toplevel.zh_CN.md#section-4)
+
+[10. 语法汇总](python-grammar.zh_CN.md)
+
+[10.1. 文件与语句组](python-grammar.zh_CN.md#section-1) · [10.2. 简单语句](python-grammar.zh_CN.md#section-2) · [10.3. 导入与绑定](python-grammar.zh_CN.md#section-3) · [10.4. 复合语句](python-grammar.zh_CN.md#section-4)
+
+[10.5. 表达式](python-grammar.zh_CN.md#section-5) · [10.6. 从产生式分析表达式](python-grammar.zh_CN.md#section-6)
 
 <a id="section-6"></a>
 
@@ -205,6 +227,8 @@
 ## 专题指南
 
 [专题指南](python-howto.zh_CN.md)
+
+[选择算法](python-howto.zh_CN.md#section-1)
 
 [用二分法求方程的实根](python-roots.zh_CN.md)
 
@@ -227,6 +251,8 @@
 ## 常见问题
 
 [常见问题](python-faq.zh_CN.md)
+
+[辨认出错的操作](python-faq.zh_CN.md#section-1) · [从哪里开始排查](python-faq.zh_CN.md#section-2)
 
 [文件和运行问题](python-faq-files.zh_CN.md)
 

@@ -1,5 +1,20 @@
 # Built-in types
 
+For constructors of numbers, sequences, mappings and sets, see [Built-in functions](python-11-builtins.en.md). A type name identifies the owner of each instance method. For example, the entry `list.append(x)` describes the call `a.append(x)` on a list `a`. Methods that mutate a container return `None` unless stated otherwise.
+
+| Category | Entries |
+| --- | --- |
+| Sequence types | [list.count](python-12-methods.en.md#api-list.count) · [tuple.count](python-12-methods.en.md#api-tuple.count) · [list.index](python-12-methods.en.md#api-list.index) · [tuple.index](python-12-methods.en.md#api-tuple.index) |
+| Lists | [append](python-12-methods.en.md#api-list.append) · [extend](python-12-methods.en.md#api-list.extend) · [insert](python-12-methods.en.md#api-list.insert) · [remove](python-12-methods.en.md#api-list.remove) · [pop](python-12-methods.en.md#api-list.pop) · [clear](python-12-methods.en.md#api-list.clear) · [copy](python-12-methods.en.md#api-list.copy) · [reverse](python-12-methods.en.md#api-list.reverse) · [sort](python-12-methods.en.md#api-list.sort) |
+| Mapping types | [get](python-12-methods.en.md#api-dict.get) · [setdefault](python-12-methods.en.md#api-dict.setdefault) · [pop](python-12-methods.en.md#api-dict.pop) · [popitem](python-12-methods.en.md#api-dict.popitem) · [keys](python-12-methods.en.md#api-dict.keys) · [values](python-12-methods.en.md#api-dict.values) · [items](python-12-methods.en.md#api-dict.items) · [fromkeys](python-12-methods.en.md#api-dict.fromkeys) · [update](python-12-methods.en.md#api-dict.update) · [copy](python-12-methods.en.md#api-dict.copy) · [clear](python-12-methods.en.md#api-dict.clear) |
+| Set types | [add](python-12-methods.en.md#api-set.add) · [discard](python-12-methods.en.md#api-set.discard) · [remove](python-12-methods.en.md#api-set.remove) · [pop](python-12-methods.en.md#api-set.pop) · [isdisjoint](python-12-methods.en.md#api-set.isdisjoint) · [issubset](python-12-methods.en.md#api-set.issubset) · [issuperset](python-12-methods.en.md#api-set.issuperset) · [union](python-12-methods.en.md#api-set.union) · [intersection](python-12-methods.en.md#api-set.intersection) · [difference](python-12-methods.en.md#api-set.difference) · [symmetric_difference](python-12-methods.en.md#api-set.symmetric_difference) · [update](python-12-methods.en.md#api-set.update) · [intersection_update](python-12-methods.en.md#api-set.intersection_update) · [difference_update](python-12-methods.en.md#api-set.difference_update) · [symmetric_difference_update](python-12-methods.en.md#api-set.symmetric_difference_update) · [copy](python-12-methods.en.md#api-set.copy) · [clear](python-12-methods.en.md#api-set.clear) |
+| Text sequence type | [find](python-12-methods.en.md#api-str.find) · [rfind](python-12-methods.en.md#api-str.rfind) · [index](python-12-methods.en.md#api-str.index) · [rindex](python-12-methods.en.md#api-str.rindex) · [count](python-12-methods.en.md#api-str.count) · [startswith](python-12-methods.en.md#api-str.startswith) · [endswith](python-12-methods.en.md#api-str.endswith) · [split](python-12-methods.en.md#api-str.split) · [rsplit](python-12-methods.en.md#api-str.rsplit) · [join](python-12-methods.en.md#api-str.join) · [strip](python-12-methods.en.md#api-str.strip) · [lstrip](python-12-methods.en.md#api-str.lstrip) · [rstrip](python-12-methods.en.md#api-str.rstrip) · [replace](python-12-methods.en.md#api-str.replace) · [lower](python-12-methods.en.md#api-str.lower) · [upper](python-12-methods.en.md#api-str.upper) · [isalpha](python-12-methods.en.md#api-str.isalpha) · [isdigit](python-12-methods.en.md#api-str.isdigit) · [isspace](python-12-methods.en.md#api-str.isspace) · [islower](python-12-methods.en.md#api-str.islower) · [isupper](python-12-methods.en.md#api-str.isupper) · [format](python-12-methods.en.md#api-str.format) |
+| Bytes and integers | [from_bytes](python-12-methods.en.md#api-int.from_bytes) · [to_bytes](python-12-methods.en.md#api-int.to_bytes) |
+| Binary sequence methods | [find](python-12-methods.en.md#api-bytes.find) · [rfind](python-12-methods.en.md#api-bytes.rfind) · [index](python-12-methods.en.md#api-bytes.index) · [rindex](python-12-methods.en.md#api-bytes.rindex) · [count](python-12-methods.en.md#api-bytes.count) · [startswith](python-12-methods.en.md#api-bytes.startswith) · [endswith](python-12-methods.en.md#api-bytes.endswith) · [split](python-12-methods.en.md#api-bytes.split) · [rsplit](python-12-methods.en.md#api-bytes.rsplit) · [join](python-12-methods.en.md#api-bytes.join) · [strip](python-12-methods.en.md#api-bytes.strip) · [lstrip](python-12-methods.en.md#api-bytes.lstrip) · [rstrip](python-12-methods.en.md#api-bytes.rstrip) · [replace](python-12-methods.en.md#api-bytes.replace) · [lower](python-12-methods.en.md#api-bytes.lower) · [upper](python-12-methods.en.md#api-bytes.upper) · [isalpha](python-12-methods.en.md#api-bytes.isalpha) · [isdigit](python-12-methods.en.md#api-bytes.isdigit) · [isspace](python-12-methods.en.md#api-bytes.isspace) · [islower](python-12-methods.en.md#api-bytes.islower) · [isupper](python-12-methods.en.md#api-bytes.isupper) · [format](python-12-methods.en.md#api-bytes.format) |
+| Integer sequences of type range | [start](python-12-methods.en.md#api-range.start) · [stop](python-12-methods.en.md#api-range.stop) · [step](python-12-methods.en.md#api-range.step) |
+| Numeric types int, float and complex | [real](python-12-methods.en.md#api-complex.real) · [imag](python-12-methods.en.md#api-complex.imag) |
+| Generator iterators | [send](python-12-methods.en.md#api-generator.send) · [throw](python-12-methods.en.md#api-generator.throw) · [close](python-12-methods.en.md#api-generator.close) |
+
 <a id="section-1"></a>
 
 ## Truth value testing
@@ -17,6 +32,8 @@ A truth test examines the container itself. To inspect its contents, use [all](p
 
 For a mapping, iteration yields keys. To check the truth of any stored value, write `any(d.values())`. A key equal to zero is false even when its associated value is nonzero.
 
+The two values of `bool`, `False` and `True`, act as 0 and 1 in integer arithmetic. `True + True` is 2. The integer key `1` and Boolean key `True` refer to the same dictionary entry. OS 3.50 treats `bool` and `int` as separate types. Both `issubclass(bool, int)` and `isinstance(True, int)` are false.
+
 <a id="section-2"></a>
 
 ## Sequence types
@@ -32,39 +49,33 @@ Slice behavior depends on the sequence type. Each example below uses a sequence 
 | `b"abcd"` | `b"bc"` | `NotImplementedError` | `NotImplementedError` |
 | `(0, 1, 2, 3)` | `(1, 2)` | `NotImplementedError` | `NotImplementedError` |
 
-In the following two operations `s` stands for either a list or a tuple. A single compared item may itself be a sequence. Equality is tested on each outer item, so `[1, [1], 1].count(1)` returns 2.
-
-<a id="api-s.count"></a>
-
-`s.count(x)`
-
-Count items equal to x in a list or tuple.
+Lists and tuples both provide `count` and `index`. A single compared item may itself be a sequence. Equality is tested on each outer item, so `[1, [1], 1].count(1)` returns 2.
 
 <a id="api-list.count"></a>
 
 `list.count(x)`
 
+Return the number of list items equal to `x`. Repeated references count separately. `[[1], [1]].count([1])` is 2.
+
 <a id="api-tuple.count"></a>
 
 `tuple.count(x)`
 
+Return the number of tuple items equal to `x`. `(1, 0, 1).count(1)` is 2.
+
 Return zero if the value is absent. In contrast, membership testing can stop at the first match. Use `x in s` when the number of matches is immaterial.
-
-<a id="api-s.index"></a>
-
-`s.index(x)`
-
-Return the first index whose item equals x. Raise `ValueError` if absent.
 
 <a id="api-list.index"></a>
 
 `list.index(x[, start[, end]])`
 
+Return the index of the first list item equal to `x`. Search only the portion corresponding to `a[start:end]`. Count from the beginning of the list. Raise `ValueError` if the item is absent.
+
 <a id="api-tuple.index"></a>
 
 `tuple.index(x[, start[, end]])`
 
-Search the interval beginning at `start` and ending before `end`. Return the position relative to the original sequence. For example, `[4, 2, 4].index(4, 1)` returns 2. Narrowing the search to positions 1 through 1 removes both matches and raises `ValueError`.
+Return the index of the first tuple item equal to `x`. The search includes `start` and excludes `end`. `(4, 2, 4).index(4, 1)` gives 2. Limiting the search to index 1 excludes both matches, so `(4, 2, 4).index(4, 1, 2)` raises `ValueError`.
 
 <a id="section-3"></a>
 
@@ -142,7 +153,7 @@ Reverse the items in place and return `None`.
 
 <a id="api-list.sort"></a>
 
-`list.sort(key=None, reverse=False)`
+`list.sort(*, key=None, reverse=False)`
 
 Sort in place and return `None`. Use [sorted](python-11-builtins.en.md) to retain the original order.
 
@@ -204,17 +215,19 @@ Treat the selected pair as arbitrary. To visit keys in a defined order without d
 
 `dict.keys()`
 
+Return a view of the keys. The view retains a reference to the dictionary, so later insertions and deletions affect the next iteration. Iterating over the dictionary itself also yields its keys.
+
 <a id="api-dict.values"></a>
 
 `dict.values()`
+
+Return a view of the values. Equal values stored under different keys appear separately during iteration. `sum(d.values())` adds the values of all entries.
 
 <a id="api-dict.items"></a>
 
 `dict.items()`
 
-Return views of keys, values or pairs. Avoid inserting and deleting keys during iteration.
-
-Iterate with `for key, value in d.items():` to unpack both components. When removal depends on a value, loop over `list(d)` to retain the initial keys independently of the dictionary.
+Return a view of `(key, value)` pairs. `for key, value in d.items():` unpacks one pair per iteration. Avoid adding or deleting keys while iterating over a view. To remove entries in a loop, take a snapshot of the keys with `list(d)`.
 
 ```python
 d = {"a": 0, "b": 2}
@@ -223,6 +236,8 @@ for k in list(d):
         del d[k]
 print(list(d.items()))  # [('b', 2)]
 ```
+
+Dictionary views on OS 3.50 have no length. `len(d.keys())` raises `TypeError`, while `bool({}.keys())` is true. Test for an empty dictionary with `if not d:` and count entries with `len(d)`.
 
 <a id="api-dict.fromkeys"></a>
 
@@ -234,27 +249,34 @@ The default value is `None`. With `dict.fromkeys("ab", [])`, appending to the va
 
 <a id="api-dict.update"></a>
 
-`dict.update(other)`
+`dict.update([other], **kwargs)`
 
 Insert pairs from another mapping or iterable, replacing existing values.
 
 Return `None`. An existing key absent from the update remains unchanged. A pair sequence may supply a key repeatedly. Its last value remains in the dictionary.
 
+Keyword arguments also update entries. For example, `d.update(x=1, y=2)` assigns 1 and 2 to the string keys `"x"` and `"y"` respectively.
+
 <a id="api-dict.copy"></a>
 
 `dict.copy()`
+
+Return a shallow copy. Each dictionary has its own entries. Keys and values remain shared.
 
 <a id="api-dict.clear"></a>
 
 `dict.clear()`
 
-Return a shallow copy or remove all items, respectively.
+Remove every entry. Existing views become empty too.
 
 ```python
 counts = {}
 for c in "abba":
     counts[c] = counts.get(c, 0) + 1
+keys = counts.keys()
 print(counts["a"])  # 2
+counts.clear()
+print(list(keys))   # []
 ```
 
 <a id="section-5"></a>
@@ -267,17 +289,19 @@ A set stores one representative of each distinct value. Its elements must be has
 
 `set.add(x)`
 
+Add `x` to the set. If an equal item is already present, the size stays the same. An unhashable item raises `TypeError`.
+
 <a id="api-set.discard"></a>
 
 `set.discard(x)`
+
+Remove `x` if present. Discarding the same item twice leaves the set unchanged on the second call.
 
 <a id="api-set.remove"></a>
 
 `set.remove(x)`
 
-`add` inserts an element. `discard` and `remove` delete one. Only the latter raises `KeyError` for a missing element.
-
-Adding an existing value leaves the length unchanged. `discard` is useful for removing all members of an exclusion list when some of them may already be absent. Use `remove` when absence indicates a broken assumption in the program.
+Remove `x`. Raise `KeyError` if the item is absent. For instance, removing each completed job from a set of pending identifiers can detect a duplicate submission.
 
 <a id="api-set.pop"></a>
 
@@ -289,35 +313,45 @@ Remove and return an arbitrary element. An empty set raises `KeyError`.
 
 `set.isdisjoint(other)`
 
+Return `True` if there are no common items. The empty set is disjoint from every set, including itself.
+
 <a id="api-set.issubset"></a>
 
 `set.issubset(other)`
+
+Return `True` if every member also occurs in `other`. For set operands, use `<=` for inclusion and `<` for proper inclusion.
 
 <a id="api-set.issuperset"></a>
 
 `set.issuperset(other)`
 
-Test for an empty intersection, a subset or a superset, respectively.
-
-A set is both a subset and a superset of itself. The empty set is a subset of every set and disjoint from every set. To test for a proper subset, require both inclusion and a smaller size.
+Return `True` if the set contains every item of `other`. A set is a superset of itself. With set operands, `>` also requires an item unique to the left operand.
 
 <a id="api-set.union"></a>
 
 `set.union(other)`
 
+Return a new set of the elements that occur in either operand. This method accepts one iterable, so `{1}.union([2, 2])` gives `{1, 2}`. The infix union operator requires two sets.
+
 <a id="api-set.intersection"></a>
 
 `set.intersection(other)`
 
+Return a new set containing the common elements. `a.intersection(b)` takes one iterable. If `b` is a set, `a & b` gives the same result.
+
 <a id="api-set.difference"></a>
 
-`set.difference(other)`
+`set.difference(*others)`
+
+Return a new set of elements from this set that occur in none of the other inputs. `{1, 2, 3}.difference([1], [3])` gives `{2}`.
 
 <a id="api-set.symmetric_difference"></a>
 
 `set.symmetric_difference(other)`
 
-Return a new set with elements in either set, both, the first only or exactly one, respectively.
+Return a new set containing the elements present in exactly one operand. For sets, `a.symmetric_difference(b)` is equivalent to `a ^ b`.
+
+The following example computes the union, intersection, difference and symmetric difference of the same two sets.
 
 ```python
 a = {1, 2, 3}
@@ -332,19 +366,27 @@ Swapping the arguments changes the ordinary difference. In this example `b.diffe
 
 <a id="api-set.update"></a>
 
-`set.update(other)`
+`set.update(*others)`
+
+Add the elements from all the input iterables to this set. `a.update([1], [2])` has the same effect as calling `a.add(1)` and then `a.add(2)`.
 
 <a id="api-set.intersection_update"></a>
 
 `set.intersection_update(other)`
 
+Keep only the elements also found in `other`. Supply one iterable per call. To intersect three sets, apply the method twice.
+
 <a id="api-set.difference_update"></a>
 
-`set.difference_update(other)`
+`set.difference_update(*others)`
+
+Remove all elements found in any of the input iterables. Repetitions in the inputs have the same effect as a single occurrence.
 
 <a id="api-set.symmetric_difference_update"></a>
 
 `set.symmetric_difference_update(other)`
+
+Replace the contents with the symmetric difference. For sets `a` and `b`, `a.symmetric_difference_update(b)` toggles membership in `a` for each element of `b`.
 
 Update the set in place with the union, intersection, difference or symmetric difference.
 
@@ -354,11 +396,13 @@ An alias observes each change. For example, after `b = a` and `a.intersection_up
 
 `set.copy()`
 
+Return a shallow copy of the set. Insertions and removals affect each set independently.
+
 <a id="api-set.clear"></a>
 
 `set.clear()`
 
-Return a shallow copy or remove all elements, respectively.
+Remove all elements. After `s.clear()`, `len(s)` is zero and `s` still denotes the same set.
 
 <a id="section-6"></a>
 
@@ -369,6 +413,8 @@ Strings are immutable. Methods that return text leave the receiver unchanged. In
 <a id="api-str.find"></a>
 
 `str.find(sub[, start[, end]])`
+
+Return the lowest index where `sub` occurs within the range delimited by the slice bounds. Return −1 for no match. Use `sub in s` to test for a substring without obtaining its position.
 
 <a id="api-str.rfind"></a>
 
@@ -389,11 +435,13 @@ print(name.find("x"))                   # -1
 
 `str.index(sub[, start[, end]])`
 
+Return the lowest matching start index. Raise `ValueError` on failure. If every record must have a separator, `line.index("=")` both checks for it and gives its position.
+
 <a id="api-str.rindex"></a>
 
 `str.rindex(sub[, start[, end]])`
 
-Like `find` and `rfind` but raise `ValueError` on failure.
+Return the highest matching start index. Unlike `rfind`, raise `ValueError` if there is no match. `"a.b.py".rindex(".")` gives 3.
 
 <a id="api-str.count"></a>
 
@@ -407,19 +455,23 @@ Count non-overlapping matches.
 
 `str.startswith(prefix[, start])`
 
+Test whether the text starting at `start` begins with `prefix`. The default start is zero. Supply a string for `prefix`. The calculator rejects a tuple of prefixes. To test several prefixes, use `any(s.startswith(p) for p in prefixes)`.
+
 <a id="api-str.endswith"></a>
 
 `str.endswith(suffix)`
 
-Test whether the beginning or end matches.
+Return `True` if the string ends with `suffix`. Matching is case-sensitive. For an ASCII filename extension use `name.lower().endswith(".py")` to accept uppercase letters as well.
 
-On OS 3.50 `"abc".startswith("b", 1)` returns `True` but `"abc".endswith("c", 1)` raises `NotImplementedError`. Supplying both bounds to either method raises `TypeError`. The slice form works for both tests.
-
-To perform both tests on a selected region, first take a slice. For example, `"run.py"[1:].startswith("un")` is true. Matching is case-sensitive. For an ASCII extension, `name.lower().endswith(".py")` also accepts uppercase letters.
+On OS 3.50, `"abc".endswith("c", 1)` raises `NotImplementedError`. Giving both slice bounds to `startswith` or `endswith` raises `TypeError`. Take a slice first to limit the test to an interval. For example, `"run.py"[1:3].endswith("n")` is true.
 
 <a id="api-str.split"></a>
 
 `str.split([sep[, maxsplit]])`
+
+Split from the left and return a list of substrings. If `sep` is omitted or `None`, runs of whitespace act as a single separator. Leading and trailing whitespace is ignored. Empty and all-whitespace strings give an empty list in this case.
+
+With an explicit separator, `"".split(",")` yields `[""]`. `"a,b,c".split(",", 1)` stops at the first comma, giving `["a", "b,c"]`.
 
 <a id="api-str.rsplit"></a>
 
@@ -435,6 +487,8 @@ print("a,,b,".split(","))        # ['a', '', 'b', '']
 print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
 ```
 
+Use `rsplit()` for unrestricted whitespace splitting. On OS 3.50, `rsplit(None, 1)` raises `NotImplementedError`. Supply an explicit separator to limit the number of rightmost splits.
+
 <a id="api-str.join"></a>
 
 `str.join(iterable)`
@@ -447,9 +501,13 @@ The empty input yields an empty string. A single string element needs no separat
 
 `str.strip([chars])`
 
+Remove leading and trailing characters belonging to the given set. Omit the argument to remove whitespace. A string containing only such characters gives the empty string, as in `"000".strip("0")`.
+
 <a id="api-str.lstrip"></a>
 
 `str.lstrip([chars])`
+
+Remove leading characters in the specified set. Stop at the first character outside the set. `"  x  ".lstrip()` retains both trailing spaces.
 
 <a id="api-str.rstrip"></a>
 
@@ -471,41 +529,49 @@ Replacement proceeds from the left. With `count=1` only the first occurrence cha
 
 `str.lower()`
 
+Return a string with uppercase ASCII letters changed to lowercase. `"A1.PY".lower()` gives `"a1.py"`.
+
 <a id="api-str.upper"></a>
 
 `str.upper()`
 
-Return a lowercase or uppercase copy.
+Return a string with lowercase ASCII letters changed to uppercase. `"a-1".upper()` gives `"A-1"`.
 
 <a id="api-str.isalpha"></a>
 
 `str.isalpha()`
 
+For nonempty ASCII text, return `True` if every character is a letter. An underscore is not a letter, so `"a_b".isalpha()` is false.
+
 <a id="api-str.isdigit"></a>
 
 `str.isdigit()`
+
+For nonempty ASCII text, return `True` if every character is in the range `"0"` through `"9"`. `"003".isdigit()` is true.
 
 <a id="api-str.isspace"></a>
 
 `str.isspace()`
 
-Test for nonempty strings consisting only of letters, digits or whitespace, respectively.
-
-For ASCII text, a sign or decimal point fails the digit test even in a valid number such as `"-12"` or `"1.5"`. To validate an integer with an optional sign, perform the conversion and handle `ValueError`.
+Return `True` for a nonempty string made entirely of whitespace. Spaces, tabs and newlines are whitespace. `" \n".isspace()` is true, while `"".isspace()` is false.
 
 <a id="api-str.islower"></a>
 
 `str.islower()`
 
+Return `True` if at least one lowercase letter and no uppercase letters occur. `"a2".islower()` is true and `"2".islower()` is false.
+
 <a id="api-str.isupper"></a>
 
 `str.isupper()`
 
-Test that all cased characters are lower or upper case, with at least one such character.
+Return `True` if at least one uppercase letter and no lowercase letters occur. `"A2".isupper()` is true and `"Aa".isupper()` is false.
 
 <a id="api-str.format"></a>
 
-`str.format(*args)`
+`str.format(*args, **kwargs)`
+
+Return text constructed from the format string and the supplied positional and keyword arguments. For syntax, presentation types and errors, see [Replacement fields](python-12-methods.en.md#section-8).
 
 Substitute arguments for replacement fields. Double braces denote literal braces.
 
@@ -527,6 +593,8 @@ A `bytes` object is an immutable sequence of bytes. `b"AB"[0]` yields the intege
 
 Interpret a byte string as a nonnegative integer. With `"big"` the most significant byte comes first. With `"little"` the least significant byte comes first. `int.from_bytes(b"AB", "big")` evaluates to `65 * 256 + 66`, or `16706`.
 
+The top bit has no sign role. `int.from_bytes(b"\xff", "big")` gives 255. For a single byte in two’s complement, subtract 256 if the result is at least 128. OS 3.50 does not accept the keyword argument `signed=True`.
+
 <a id="api-int.to_bytes"></a>
 
 `int.to_bytes(length, byteorder)`
@@ -541,26 +609,56 @@ if 0 <= n < 65536:
     print(int.from_bytes(data, "big")) # 258
 ```
 
+Negative values contribute the low bits of their two’s complement representation. `list((-3).to_bytes(2, "big"))` gives `[255, 253]`. Reading those bytes as an unsigned integer gives 65533.
+
 <a id="section-8"></a>
 
-## Replacement fields and separators
+## Replacement fields and format specifications
 
-An empty field `{}` in `str.format` takes the next argument. A number selects a position, starting at `0`. The format specifier after a colon controls width and precision. `"{:03d}".format(7)` pads to three digits with leading zeros. `"{:.2f}".format(1.234)` keeps two decimal places.
+The [format method](python-12-methods.en.md#api-str.format) processes replacement fields from left to right. Outside a field, `{{` and `}}` stand for a single opening or closing brace.
+
+```text
+field  ::= "{" [name] ["!" conversion] [":" spec] "}"
+name   ::= integer | identifier
+conversion ::= "s" | "r"
+```
+
+Omitting the name numbers positional arguments consecutively from zero. Explicit indices may repeat. Mixing automatic and explicit positional numbering raises `ValueError`. A missing positional argument raises `IndexError`. An unknown keyword raises `KeyError`. `!s` converts with `str` first and `!r` with `repr`.
 
 ```python
 print("{1}, {0}".format(2, 5))    # 5, 2
-print("x={:03d}".format(7))       # x=007
-print("a b c".rsplit(" ", 1))     # ['a b', 'c']
+print("{{{0}}}={0}".format(7))   # {7}=7
+print("{n!r}".format(n="x"))     # 'x'
 ```
 
-For splitting on whitespace from the right, `rsplit()` accepts no arguments. OS 3.50 raises `NotImplementedError` for `rsplit(None, 1)`. Specify a separator when limiting the number of splits.
+Attribute access and subscripting within a field raise `NotImplementedError` on the calculator. To display the first column use `"{0}".format(row[0])`. The form `"{0[0]}".format(row)` fails during substitution.
 
-To display braces around a substituted field, double the outer braces. An explicit position can be used more than once. Field width pads short values but leaves a longer result intact. Precision limits the displayed decimal places and leaves the value passed to `format` unchanged.
+**Format specification**　Width sets a minimum field size. Use `<` to left-align, `>` to right-align and `^` to center. A character before the alignment marker specifies the fill. A result longer than the width is written in full.
+
+| Field | Value | Result | Meaning |
+| --- | --- | --- | --- |
+| `{:*^6}` | `"A"` | `"**A***"` | Center, filling with asterisks |
+| `{:05d}` | `-3` | `"-0003"` | Zero-fill after sign |
+| `{:+d}` | `15` | `"+15"` | Show positive sign |
+| `{:#x}` | `15` | `"0xf"` | Hexadecimal with prefix |
+| `{:.2f}` | `2.5` | `"2.50"` | Two decimal places |
+| `{:.3s}` | `"abcde"` | `"abc"` | At most three characters |
+
+Integers support binary `b`, octal `o`, decimal `d` and hexadecimal `x` or `X`. Use `c` for a character code. For real numbers `f` selects fixed point, `e` selects exponential notation and `g` chooses between them. `%` multiplies by 100 and appends a percent sign. Precision specifies decimal places for `f` and `e` and significant digits for `g`. Formatting leaves the original number unchanged.
+
+A nested field can supply the width from a separate argument. Here the units digits line up. Three places accommodate the largest identifier and one more leaves room for the sign.
 
 ```python
-print("{{{0}}}={0}".format(7))   # {7}=7
-print("{:03d}".format(1234))     # 1234
-print("{:.2f}".format(1.237))    # 1.24
+for n in (7, -11, 125):
+    print("[{0:>{1}}]".format(n, 4))
+```
+
+The square brackets mark the field boundaries.
+
+```text
+[   7]
+[ -11]
+[ 125]
 ```
 
 <a id="section-9"></a>
@@ -573,6 +671,8 @@ A `bytes` object stores values from 0 through 255. Its search and transformation
 
 `bytes.find(sub[, start[, end]])`
 
+Return the first matching byte offset in the range, or −1 on failure. Supply a byte string such as `b"A"` even for one byte. An integer argument raises `TypeError`.
+
 <a id="api-bytes.rfind"></a>
 
 `bytes.rfind(sub[, start[, end]])`
@@ -583,11 +683,13 @@ Return the first or last byte offset of `sub` in the selected interval. The inte
 
 `bytes.index(sub[, start[, end]])`
 
+Return the first matching byte offset within the range. Raise `ValueError` if the match is absent. `b"A\x00B".index(b"\x00")` gives 1.
+
 <a id="api-bytes.rindex"></a>
 
 `bytes.rindex(sub[, start[, end]])`
 
-Use the same offsets as `find` and `rfind`. A missing subsequence raises `ValueError`. Use this form when the separator is required in a record.
+Return the last matching byte offset within the range. Raise `ValueError` if no match exists.
 
 <a id="api-bytes.count"></a>
 
@@ -597,17 +699,21 @@ Count non-overlapping matches within the selected region. An absent nonempty sub
 
 <a id="api-bytes.startswith"></a>
 
-`bytes.startswith(prefix)`
+`bytes.startswith(prefix[, start])`
+
+Test for a prefix at the supplied byte offset, defaulting to zero. `b"AB".startswith(b"B", 1)` is true.
 
 <a id="api-bytes.endswith"></a>
 
 `bytes.endswith(suffix)`
 
-Return a Boolean indicating a matching prefix or suffix. Supply a byte string such as `b"ID="`. Converting the entire record to text is unnecessary.
+Test whether the final bytes match `suffix`. `b"A\x00".endswith(b"\x00")` is true. Passing a starting offset too raises `NotImplementedError` on OS 3.50.
 
 <a id="api-bytes.split"></a>
 
 `bytes.split([sep[, maxsplit]])`
+
+Split into a list of byte strings at the leftmost separators. `b"a,b,c".split(b",", 1)` gives `[b"a", b"b,c"]`. Omit the separator for ASCII whitespace splitting.
 
 <a id="api-bytes.rsplit"></a>
 
@@ -625,9 +731,13 @@ Join binary fields with the receiver between successive fields. The result is a 
 
 `bytes.strip([chars])`
 
+Remove leading and trailing bytes found in `chars`. Without an argument remove ASCII whitespace, retaining zero bytes.
+
 <a id="api-bytes.lstrip"></a>
 
 `bytes.lstrip([chars])`
+
+Remove matching leading bytes. `b"\x00A\x00".lstrip(b"\x00")` leaves `b"A\x00"`.
 
 <a id="api-bytes.rstrip"></a>
 
@@ -653,38 +763,159 @@ print(b":".join([key, clean]))     # b'ID:AB'
 
 `bytes.lower()`
 
+Return a byte string with uppercase ASCII letters changed to lowercase. `b"A1".lower()` gives `b"a1"`.
+
 <a id="api-bytes.upper"></a>
 
 `bytes.upper()`
 
-Return bytes with ASCII letters converted to lower or upper case. Nonletter bytes remain in place. For example, `b"A1".lower()` yields `b"a1"`.
+Return a byte string with lowercase ASCII letters changed to uppercase. Leave all other bytes unchanged.
 
 <a id="api-bytes.isalpha"></a>
 
 `bytes.isalpha()`
 
+Return `True` for a nonempty sequence of ASCII letters. `b"A1".isalpha()` is false.
+
 <a id="api-bytes.isdigit"></a>
 
 `bytes.isdigit()`
+
+Return `True` for a nonempty sequence of ASCII digits. `b"0".isdigit()` is true and `b"\x00".isdigit()` is false.
 
 <a id="api-bytes.isspace"></a>
 
 `bytes.isspace()`
 
-Return `True` if the input is nonempty and every byte is respectively an ASCII letter, digit or whitespace character. A null byte fails each of the three tests.
+Return `True` for a nonempty sequence of ASCII whitespace bytes. A zero byte is not whitespace.
 
 <a id="api-bytes.islower"></a>
 
 `bytes.islower()`
 
+Return `True` if there is at least one lowercase ASCII letter and no uppercase letter. `b"r2".islower()` is true.
+
 <a id="api-bytes.isupper"></a>
 
 `bytes.isupper()`
 
-Test the case of the letters. At least one letter is required. Thus `b"r2".islower()` is true and `b"2".islower()` is false.
+Return `True` if there is at least one uppercase ASCII letter and no lowercase letter. `b"A2".isupper()` is true.
 
 <a id="api-bytes.format"></a>
 
-`bytes.format(*args)`
+`bytes.format(*args, **kwargs)`
 
 The calculator provides replacement fields on byte strings. On OS 3.50, `b"a{}".format(7)` returns the text string `"a7"`. To build a binary record containing a formatted number, format the text first and explicitly convert the result with `bytes(text, "utf-8")`.
+
+<a id="section-10"></a>
+
+## Integer sequences of type range
+
+[range](python-11-builtins.en.md#api-range) represents an arithmetic progression of integers. For a nonnegative index `i` the value is `start + i * step`. A positive step stops before the first value greater than or equal to `stop`. A negative step stops before the first value less than or equal to `stop`. Either rule can yield an empty sequence.
+
+<a id="api-range.start"></a>
+
+`range.start`
+
+The first candidate value, defaulting to zero. Even an empty range has a start, though it has no item at index zero.
+
+<a id="api-range.stop"></a>
+
+`range.stop`
+
+The excluded boundary. The stop of `range(2, 10, 3)` is 10 and its final element is 8.
+
+<a id="api-range.step"></a>
+
+`range.step`
+
+The difference between successive values, defaulting to one. A zero step raises `ValueError` at construction. Slicing with stride `k` multiplies the step by `k`.
+
+```python
+r = range(2, 10, 3)
+print(r.start, r.stop, r.step)  # 2 10 3
+print(len(r), r[-1])            # 3 8
+print(list(r[::-1]))            # [8, 5, 2]
+print(list(r[::2]))             # [2, 8]
+```
+
+Use a subscript for direct access to one element. `r.count(x)` raises `AttributeError` on OS 3.50. A nonzero step makes the elements distinct, so `int(x in r)` gives the occurrence count.
+
+<a id="section-11"></a>
+
+## Numeric types int, float and complex
+
+Addition, subtraction, multiplication and floor division of integers yield integers. Even `2 ** 80` can be represented exactly. True division converts to floating point, so `6 / 2` gives `3.0` even though the division is exact. To obtain an integer index use floor division or [int](python-11-builtins.en.md#api-int). Their rounding directions differ for negative values.
+
+| Expression | Result | Rule |
+| --- | --- | --- |
+| `-7 // 3` | `-3` | Floor |
+| `int(-7 / 3)` | `-2` | Truncation toward zero |
+| `-7 % 3` | `2` | A nonzero remainder has the sign of the divisor |
+| `round(12.5)` | `12` | A midpoint rounds to even |
+
+Mixed real and complex arithmetic treats a real operand as having zero imaginary part. Complex numbers support equality but do not support ordering, floor division or remainder. Their absolute value is their magnitude.
+
+<a id="api-complex.real"></a>
+
+`complex.real`
+
+Real part as a float. `(3+4j).real` is `3.0`.
+
+<a id="api-complex.imag"></a>
+
+`complex.imag`
+
+Imaginary part as a float. `(3+4j).imag` is `4.0`. Complex numbers on OS 3.50 have no `conjugate` method. Use the components to construct the conjugate directly.
+
+```python
+z = 3 + 4j
+w = complex(z.real, -z.imag)
+print(abs(z))        # 5.0
+print(z*w == 25)     # True
+```
+
+<a id="section-12"></a>
+
+## Generator iterators
+
+Calling a function containing `yield` returns a generator. At a yield point the interpreter retains local bindings, the execution position and active exception handlers. Use `next(g)` or one of the following methods to resume execution.
+
+<a id="api-generator.send"></a>
+
+`generator.send(value)`
+
+Supply `value` as the result of the suspended `yield` expression. Run until the next yield and return its value. Completion raises `StopIteration`. Start a generator with `next(g)` or `g.send(None)`. Any other initial value raises `TypeError`.
+
+<a id="api-generator.throw"></a>
+
+`generator.throw(exception)`
+
+Raise the given exception at the suspension point. If the generator handles it and yields again, return the yielded value. Unhandled exceptions propagate to the caller.
+
+<a id="api-generator.close"></a>
+
+`generator.close()`
+
+Request termination. A suspended generator receives `GeneratorExit` and runs its applicable `finally` clauses. Normal closure returns `None`. After closure `next` raises `StopIteration`.
+
+```python
+def total():
+    value = 0
+    while True:
+        try:
+            delta = yield value
+        except ValueError:
+            value = 0
+        else:
+            value += delta
+
+g = total()
+print(next(g))              # 0
+print(g.send(7))            # 7
+print(g.send(-2))           # 5
+print(g.throw(ValueError))  # 0
+g.close()
+```
+
+At the first suspension `delta` is still unbound. `send(7)` completes the assignment, then obtains the updated sum at the following suspension. `throw` transfers control to the handler before the assignment, so the previous increment is not added again.

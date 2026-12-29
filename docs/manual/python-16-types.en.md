@@ -36,7 +36,7 @@ There are two normal return paths. Division yields a floating-point value, even 
 
 `typing.Literal[value, …]` narrows a type to a set of values. It belongs to the desktop type checker. The calculator has no `typing` module, so `import typing` raises `ImportError`. The editor can analyse a local stub containing Literal, or use its built-in declarations for `casioplot`.
 
-For example, a call to `draw_string` accepts the size names `"medium"` and `"large"`. Completing the argument inserts a string into the source without importing typing.
+For example, a call to `draw_string` accepts the size names `"small"`, `"medium"` and `"large"`. Completing the argument inserts a string into the source without importing typing.
 
 ```python
 import casioplot as cp

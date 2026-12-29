@@ -16,6 +16,11 @@ print(t.position(), t.heading())
 
 A square has four equal sides and four exterior angles of 90 degrees. After the fourth turn the turtle has completed one revolution. Its position and heading again match the starting state. Each short command name below operates on the same turtle as the long form.
 
+| Category | Entries |
+| --- | --- |
+| Motion and heading | [forward](python-15-graph.en.md#api-turtle.forward) · [fd](python-15-graph.en.md#api-turtle.fd) · [backward](python-15-graph.en.md#api-turtle.backward) · [back](python-15-graph.en.md#api-turtle.back) · [bk](python-15-graph.en.md#api-turtle.bk) · [goto](python-15-graph.en.md#api-turtle.goto) · [setpos](python-15-graph.en.md#api-turtle.setpos) · [setposition](python-15-graph.en.md#api-turtle.setposition) · [setx](python-15-graph.en.md#api-turtle.setx) · [sety](python-15-graph.en.md#api-turtle.sety) · [left](python-15-graph.en.md#api-turtle.left) · [lt](python-15-graph.en.md#api-turtle.lt) · [right](python-15-graph.en.md#api-turtle.right) · [rt](python-15-graph.en.md#api-turtle.rt) · [setheading](python-15-graph.en.md#api-turtle.setheading) · [seth](python-15-graph.en.md#api-turtle.seth) · [circle](python-15-graph.en.md#api-turtle.circle) · [home](python-15-graph.en.md#api-turtle.home) · [position](python-15-graph.en.md#api-turtle.position) · [pos](python-15-graph.en.md#api-turtle.pos) · [xcor](python-15-graph.en.md#api-turtle.xcor) · [ycor](python-15-graph.en.md#api-turtle.ycor) · [heading](python-15-graph.en.md#api-turtle.heading) · [distance](python-15-graph.en.md#api-turtle.distance) · [towards](python-15-graph.en.md#api-turtle.towards) |
+| Pen and appearance | [penup](python-15-graph.en.md#api-turtle.penup) · [pu](python-15-graph.en.md#api-turtle.pu) · [up](python-15-graph.en.md#api-turtle.up) · [pendown](python-15-graph.en.md#api-turtle.pendown) · [pd](python-15-graph.en.md#api-turtle.pd) · [down](python-15-graph.en.md#api-turtle.down) · [isdown](python-15-graph.en.md#api-turtle.isdown) · [pensize](python-15-graph.en.md#api-turtle.pensize) · [width](python-15-graph.en.md#api-turtle.width) · [pencolor](python-15-graph.en.md#api-turtle.pencolor) · [showturtle](python-15-graph.en.md#api-turtle.showturtle) · [st](python-15-graph.en.md#api-turtle.st) · [hideturtle](python-15-graph.en.md#api-turtle.hideturtle) · [ht](python-15-graph.en.md#api-turtle.ht) · [isvisible](python-15-graph.en.md#api-turtle.isvisible) · [shape](python-15-graph.en.md#api-turtle.shape) · [speed](python-15-graph.en.md#api-turtle.speed) · [write](python-15-graph.en.md#api-turtle.write) · [clear](python-15-graph.en.md#api-turtle.clear) · [reset](python-15-graph.en.md#api-turtle.reset) |
+
 <a id="section-1"></a>
 
 ## Motion and heading
@@ -24,77 +29,97 @@ A square has four equal sides and four exterior angles of 90 degrees. After the 
 
 `turtle.forward(d)`
 
+Move `d` units in the current direction. The distance may be fractional or negative. A negative value moves backwards. The heading is unchanged. With the pen down, draw the segment between the old and new positions.
+
 <a id="api-turtle.fd"></a>
 
 `turtle.fd(d)`
 
-Move a distance `d` in the current direction. For a heading of 0, advancing 5 units increases the x coordinate by 5 and leaves y unchanged. A negative distance reverses the direction of travel while preserving the heading.
+Alias for [turtle.forward](python-15-graph.en.md#api-turtle.forward).
 
 <a id="api-turtle.backward"></a>
 
 `turtle.backward(d)`
 
+Move `d` units opposite the current direction, equivalent to `forward(-d)`. The turtle does not turn. A subsequent `forward` still travels in the original direction.
+
 <a id="api-turtle.back"></a>
 
 `turtle.back(d)`
+
+Alias for [turtle.backward](python-15-graph.en.md#api-turtle.backward).
 
 <a id="api-turtle.bk"></a>
 
 `turtle.bk(d)`
 
-Move in the direction opposite to the current heading. Calling `backward(d)` immediately after `forward(d)` retraces the segment. Any line already drawn stays on the screen.
+Alias for [turtle.backward](python-15-graph.en.md#api-turtle.backward).
 
 <a id="api-turtle.goto"></a>
 
 `turtle.goto(x, y)`
 
+Move in a straight line to absolute position `(x, y)`, retaining the heading. Pass the two coordinates separately. For a pair `p` use `goto(*p)` to unpack it. On OS 3.50, `goto(p)` raises `TypeError`.
+
 <a id="api-turtle.setpos"></a>
 
 `turtle.setpos(x, y)`
+
+Alias for [turtle.goto](python-15-graph.en.md#api-turtle.goto).
 
 <a id="api-turtle.setposition"></a>
 
 `turtle.setposition(x, y)`
 
-Move to the absolute point `(x, y)` without turning. With the pen down this joins the old and new points. To start a separate path, lift the pen before moving and lower it at the destination.
+Alias for [turtle.goto](python-15-graph.en.md#api-turtle.goto).
 
 <a id="api-turtle.setx"></a>
 
 `turtle.setx(x)`
 
+Set the horizontal coordinate to `x`. Retain the vertical coordinate and heading. Draw a horizontal line if the pen is down.
+
 <a id="api-turtle.sety"></a>
 
 `turtle.sety(y)`
 
-Replace one coordinate, retaining the other and the heading. With the pen down, `setx` draws horizontally and `sety` vertically. In sequence, they draw two perpendicular segments instead of the single direct segment from `goto`.
+Set the vertical coordinate to `y`. Retain the horizontal coordinate and heading. Draw a vertical line if the pen is down. Consecutive calls to `setx` and `sety` make a right-angled path. A single `goto` joins the endpoints directly.
 
 <a id="api-turtle.left"></a>
 
 `turtle.left(angle)`
 
+Turn counterclockwise through `angle` degrees without moving. Fractional angles are allowed. From heading zero, `left(22.5)` gives heading 22.5.
+
 <a id="api-turtle.lt"></a>
 
 `turtle.lt(angle)`
+
+Alias for [turtle.left](python-15-graph.en.md#api-turtle.left).
 
 <a id="api-turtle.right"></a>
 
 `turtle.right(angle)`
 
+Turn clockwise through `angle` degrees without moving. A negative argument reverses the turn. To draw a regular polygon with `n` sides, turn right by the exterior angle `360 / n` after each edge.
+
 <a id="api-turtle.rt"></a>
 
 `turtle.rt(angle)`
 
-Turn in place. A positive left turn is counterclockwise. A positive right turn is clockwise. To traverse a regular polygon with `n` sides, turn through the exterior angle `360 / n` after every edge.
+Alias for [turtle.right](python-15-graph.en.md#api-turtle.right).
 
 <a id="api-turtle.setheading"></a>
 
 `turtle.setheading(angle)`
 
+Set the absolute heading. From 30 degrees, `left(90)` gives 120 degrees while `setheading(90)` gives 90. Both preserve the position.
+
 <a id="api-turtle.seth"></a>
 
 `turtle.seth(angle)`
 
-Set an absolute direction, independent of the previous turn. At heading 30, `left(90)` gives 120 and `setheading(90)` gives 90. Both leave the position unchanged.
+Alias for [turtle.setheading](python-15-graph.en.md#api-turtle.setheading).
 
 <a id="api-turtle.circle"></a>
 
@@ -122,21 +147,25 @@ Return to the origin and restore heading zero. Lift the pen first if the return 
 
 `turtle.position()`
 
+Return the current position as a pair `(x, y)`. Save the pair in `p` and later call `goto(*p)` to return to that position. To restore the direction as well, save `heading()` separately.
+
 <a id="api-turtle.pos"></a>
 
 `turtle.pos()`
 
-Return the current coordinate pair `(x, y)`. A saved pair can later be passed as `goto(*p)` to return to that position. Save `heading()` separately if the direction must also be restored.
+Alias for [turtle.position](python-15-graph.en.md#api-turtle.position).
 
 <a id="api-turtle.xcor"></a>
 
 `turtle.xcor()`
 
+Return the current horizontal coordinate, equivalent to `position()[0]`.
+
 <a id="api-turtle.ycor"></a>
 
 `turtle.ycor()`
 
-Return just the horizontal or vertical coordinate. Neither command moves the turtle.
+Return the current vertical coordinate, equivalent to `position()[1]`.
 
 <a id="api-turtle.heading"></a>
 
@@ -178,29 +207,37 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.penup()`
 
+Raise the pen. Motion still changes the position and arcs can change the heading, but the path leaves no line. Use this command before moving to the start of a separate figure.
+
 <a id="api-turtle.pu"></a>
 
 `turtle.pu()`
+
+Alias for [turtle.penup](python-15-graph.en.md#api-turtle.penup).
 
 <a id="api-turtle.up"></a>
 
 `turtle.up()`
 
-Lift the pen. Motions continue to change the position and arcs can change the heading. No connecting line is drawn.
+Alias for [turtle.penup](python-15-graph.en.md#api-turtle.penup).
 
 <a id="api-turtle.pendown"></a>
 
 `turtle.pendown()`
 
+Lower the pen. Subsequent moves leave a line. The pen starts down. Lowering it leaves earlier pen-up paths blank.
+
 <a id="api-turtle.pd"></a>
 
 `turtle.pd()`
+
+Alias for [turtle.pendown](python-15-graph.en.md#api-turtle.pendown).
 
 <a id="api-turtle.down"></a>
 
 `turtle.down()`
 
-Lower the pen for subsequent motions. This is the initial state. Lowering it leaves earlier gaps intact.
+Alias for [turtle.pendown](python-15-graph.en.md#api-turtle.pendown).
 
 <a id="api-turtle.isdown"></a>
 
@@ -212,41 +249,51 @@ Return `True` while the pen is down. A drawing function can save this flag, move
 
 `turtle.pensize([width])`
 
+Without an argument return the pen width, initially 1. Supply `width` to change the width of subsequent strokes. OS 3.50 permits a width of zero. A negative width raises `ValueError`.
+
 <a id="api-turtle.width"></a>
 
 `turtle.width([width])`
 
-With no argument, return the line width. The initial width is 1. Supply a width to change subsequent strokes. On OS 3.50 a negative width raises `ValueError`. A width of zero is accepted and a subsequent query returns zero.
+Alias for [turtle.pensize](python-15-graph.en.md#api-turtle.pensize).
 
 <a id="api-turtle.pencolor"></a>
 
 `turtle.pencolor()`
 
+Return the current pen color as an RGB triple. The initial value is `(0, 0, 0)`. The state preserves the color components even though the monochrome display shows their converted values.
+
 `turtle.pencolor(color)`
+
+Set the pen color using a color name or an RGB triple. `"white"` selects `(1, 1, 1)` and `"black"` selects `(0, 0, 0)`.
 
 `turtle.pencolor(r, g, b)`
 
-Query or set the pen color. The initial RGB components are `(0, 0, 0)`. Components are normalized between 0 and 1. Pass three components, a triple or a color name such as `"red"`. The query returns the stored components. A stored RGB color is rendered on a monochrome display.
-
-On OS 3.50 `pencolor((1, 1, 1))` selects white, while `pencolor((255, 255, 255))` raises `ValueError`. The latter triple belongs to the [casioplot color scale](python-14-plot.en.md#section-1).
+Pass red, green and blue separately, each in the range 0 to 1. Using `(255, 255, 255)` raises `ValueError` on OS 3.50. That triple is appropriate for the [color scale of casioplot](python-14-plot.en.md#section-1).
 
 <a id="api-turtle.showturtle"></a>
 
 `turtle.showturtle()`
 
+Make the turtle visible at the current position. Leave the pen state unchanged.
+
 <a id="api-turtle.st"></a>
 
 `turtle.st()`
+
+Alias for [turtle.showturtle](python-15-graph.en.md#api-turtle.showturtle).
 
 <a id="api-turtle.hideturtle"></a>
 
 `turtle.hideturtle()`
 
+Hide the turtle to reveal the line endpoint. A hidden turtle can still move and draw.
+
 <a id="api-turtle.ht"></a>
 
 `turtle.ht()`
 
-Show or hide the turtle symbol. Hiding the symbol allows the end of a line to be seen. The pen can still draw while the symbol is hidden.
+Alias for [turtle.hideturtle](python-15-graph.en.md#api-turtle.hideturtle).
 
 <a id="api-turtle.isvisible"></a>
 
@@ -270,7 +317,7 @@ Return the current speed or set the speed for subsequent commands. The initial v
 
 `turtle.write(text)`
 
-Write a text label at the current position. Convert a number to a string before passing it. Lift the pen before moving to a label if the label needs a gap from the drawing.
+Write a label at the current position. The argument may be text or a number. To control the number of decimal places, first prepare the label with `"{:.2f}".format(x)`. OS 3.50 accepts just one argument.
 
 <a id="api-turtle.clear"></a>
 

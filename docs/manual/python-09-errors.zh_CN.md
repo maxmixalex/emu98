@@ -1,7 +1,7 @@
-# 9. 异常
+# 8.8. 异常
 
 ```text
-raise_stmt ::= "raise" [expression]
+raise_stmt ::= "raise" [expression ["from" expression]]
 try_stmt   ::= "try" ":" suite (handler+ ["else" ":" suite] ["finally" ":" suite]
              | "finally" ":" suite)
 handler    ::= "except" [expression ["as" name]] ":" suite
@@ -9,7 +9,7 @@ handler    ::= "except" [expression ["as" name]] ":" suite
 
 <a id="section-1"></a>
 
-## 9.1. 引发异常
+## 8.8.1. 引发异常
 
 `raise` 后可指定异常实例或异常类。省略表达式时重新引发当前处理的异常。语法错误在编译代码块时发生，同一代码块中的处理器没有机会执行。
 
@@ -30,9 +30,26 @@ for sample in ([9, 5, 8], [4], []):
 
 依次输出三行 `4`、`0` 和 `No data`。第三次调用执行到 `raise` 就结束，既不计算最大值，也不执行外层的 `print` 调用。
 
+若要把低层错误转换为调用者理解的异常，可在处理器中引发另一异常。外层处理器匹配新异常的类型。`raise ... from ...` 可以显式写出原异常。下例把缺少字段转换为带字段名的 `ValueError`。
+
+```python
+def period(record):
+    try:
+        return record["ms"]
+    except KeyError as err:
+        raise ValueError("missing ms") from err
+
+try:
+    period({})
+except ValueError as err:
+    print(err.args[0])  # missing ms
+```
+
+错误文本由新异常的实参给出。若只需记录一次失败并保留原异常类型，使用不带表达式的 `raise`，见[异常传播](python-09-errors.zh_CN.md#section-3)。
+
 <a id="section-2"></a>
 
-## 9.2. try 语句
+## 8.8.2. try 语句
 
 `try` 语句至少包含一个 `except` 子句或一个 `finally` 子句。可选的 `else` 写在所有异常处理子句之后，且必须有至少一个处理子句。受保护的语句组一旦引发异常，余下语句便不再执行。若有匹配的处理器，控制转入第一个匹配项。
 
@@ -66,7 +83,7 @@ print(n * n)
 
 <a id="section-3"></a>
 
-## 9.3. 异常传播
+## 8.8.3. 异常传播
 
 当前调用中没有匹配的处理器时，异常退出该函数，在调用表达式处继续传播。求值尚未完成的表达式不产生结果。此前已经完成的操作仍有效，例如已经输出的文本和已经追加到列表的元素。
 
@@ -93,7 +110,7 @@ print(total)
 
 <a id="section-4"></a>
 
-## 9.4. 异常处理器的选择
+## 8.8.4. 异常处理器的选择
 
 解释器依次尝试各个 `except` 子句。第一个匹配异常类型或其基类的子句处理异常。处理器内部新引发的异常由外层处理器接收。`else` 只在受保护的语句组正常执行到底时运行。
 
@@ -120,9 +137,19 @@ print(read_number("7"), read_number("?"))  # 49 None
 | `else` 内 | 向外查找，同级的 `except` 只保护 `try` 的语句组 |
 | `finally` 内 | 新异常向外传播，原来待返回的结果不再交给调用者 |
 
+当 `try`、`except`、`else` 和 `finally` 同时出现时，`except` 只保护 `try` 直接控制的语句组。下表假定处理器和清理语句本身正常完成。
+
+| 离开 `try` 语句组的方式 | `except` | `else` | `finally` 之后 |
+| --- | --- | --- | --- |
+| 执行到组尾 | 不执行 | 执行 | 继续下一条语句 |
+| 引发匹配的异常 | 执行首个匹配项 | 不执行 | 继续下一条语句 |
+| 引发其他异常 | 不执行 | 不执行 | 继续传播异常 |
+| `return` | 不执行 | 不执行 | 返回已保存的值 |
+| `break` 或 `continue` | 不执行 | 不执行 | 完成循环控制转移 |
+
 <a id="section-5"></a>
 
-## 9.5. 清理和控制流
+## 8.8.5. 清理和控制流
 
 若 `try` 中的语句执行 `return`，先求返回表达式的值，再执行 `finally`，最后把保存的值交给调用方。清理子句中的新异常会阻止原来的返回。
 
@@ -178,7 +205,7 @@ print(finish())  # [1, 2]
 
 <a id="section-6"></a>
 
-## 9.6. 阅读异常信息
+## 8.8.6. 阅读异常信息
 
 先看最后一行的异常类型。`TypeError` 常见于操作数类型不适用或传参数量不正确，`ValueError` 则表示类型可以接受而具体值不合要求。再向上找实际执行该操作的文件和行号。若问题来自调用者传入的数据，沿调用栈回到给实参赋值的位置。
 

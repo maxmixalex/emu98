@@ -39,7 +39,7 @@ QIcon program_glyph(const std::vector<u8>& columns, const QPalette& palette, int
     return icon;
 }
 namespace {
-enum Role : u16 { Source = Qt::UserRole, Page, Description };
+enum Role : u16 { Source = Qt::UserRole, Page, Description, Glyph, Hex };
 } // namespace
 
 QString pick_character(QWidget* parent, const ProgramFont& font) {
@@ -122,6 +122,8 @@ QString pick_character(QWidget* parent, const ProgramFont& font) {
             item->setData(Source, source);
             item->setData(Page, high);
             item->setData(Description, description);
+            item->setData(Glyph, label);
+            item->setData(Hex, hex);
         }
         if (grid->count() > before)
             page->addItem(high ? "0x" + hex_code(u16(high)) + "xx" : "0x00–0xFF", high);
@@ -133,17 +135,35 @@ QString pick_character(QWidget* parent, const ProgramFont& font) {
                                             : ui("No matching characters"));
     };
     auto filter = [&] {
-        const auto word = query->text().trimmed();
+        const auto input = query->text();
+        const auto word = input == " " ? input : input.trimmed();
         const auto prefix = page->currentData().toInt();
+        const bool by_code = word.startsWith("0x", Qt::CaseInsensitive);
+        const auto hex = by_code ? word.mid(2) : word;
+        int best = 4;
         QListWidgetItem* first = nullptr;
         for (int i = 0; i < grid->count(); ++i) {
             auto* item = grid->item(i);
-            const bool keep =
-                (prefix < 0 || prefix == item->data(Page).toInt()) &&
-                item->data(Description).toString().contains(word, Qt::CaseInsensitive);
+            const auto label = item->data(Glyph).toString();
+            const auto code = item->data(Hex).toString();
+            // Both the displayed "0x" and the hidden fallback "\x{...}" contain
+            // an x. Match the character and the actual code independently.
+            const bool literal = !by_code && label == word;
+            const bool exact = !hex.isEmpty() && code.compare(hex, Qt::CaseInsensitive) == 0;
+            const bool named = !by_code && label.contains(word, Qt::CaseInsensitive);
+            const bool encoded =
+                (by_code || hex.size() > 1) && code.contains(hex, Qt::CaseInsensitive);
+            const int rank = word.isEmpty() || literal ? 0
+                             : exact                   ? 1
+                             : named                   ? 2
+                             : encoded                 ? 3
+                                                       : 4;
+            const bool keep = (prefix < 0 || prefix == item->data(Page).toInt()) && rank < 4;
             item->setHidden(!keep);
-            if (keep && !first)
+            if (keep && rank < best) {
+                best = rank;
                 first = item;
+            }
         }
         grid->setCurrentItem(first);
         if (first)

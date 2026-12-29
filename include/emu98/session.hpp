@@ -127,14 +127,14 @@ class Session {
     // Read the live RAM directory. On GII also ask the OS on an isolated
     // copy for the SETUP descriptor of the current firmware.
     std::vector<StorageFile> main_memory_files() const;
-    // Validate and transfer normal PROGRAM archives to live main memory.
-    // Progress counts selected programs, including records packed into one archive.
+    // Transfer validated G1M archives, including mixed groups, to live main memory.
+    // Progress counts selected records, including records packed into one archive.
     void import_main_programs(std::span<const StorageFile> files,
                               const std::function<void(std::size_t)>& progress = {},
                               ProgramConflict conflict = ProgramConflict::reject);
     void delete_main_programs(std::span<const StorageFile> confirmed,
                               const std::function<bool()>& cancelled = {});
-    // Paste validated program archives or type FE records copied from this machine.
+    // Paste validated G1M archives or type FE records copied from this machine.
     void restore_main_records(std::span<const StorageFile> files, ProgramConflict conflict,
                               const std::function<bool()>& cancelled = {});
     // Native, isolated storage edit. All requested paths must succeed and the
@@ -143,7 +143,7 @@ class Session {
                                 const std::function<bool()>& cancelled = {},
                                 const std::function<void(StorageEditStage)>& observe = {});
     // Stage all source bytes before writing one volume, including folder trees.
-    // Conflict policies apply only to programs in main memory.
+    // Conflict policies apply only to main memory records.
     static constexpr std::size_t copy_byte_limit = 64u * 1024 * 1024;
     void copy_storage_files(std::span<const StorageCopyRequest> requests,
                             const std::function<bool()>& cancelled = {},

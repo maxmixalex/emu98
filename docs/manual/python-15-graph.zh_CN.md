@@ -16,6 +16,11 @@ print(t.position(), t.heading())
 
 正方形有四条等长的边，每个外角为 90 度。第四次转向后，海龟正好转过一周，位置和朝向都回到起始状态。下列命令的简写和全名操作同一只海龟。
 
+| 分类 | 条目 |
+| --- | --- |
+| 移动和方向 | [forward](python-15-graph.zh_CN.md#api-turtle.forward) · [fd](python-15-graph.zh_CN.md#api-turtle.fd) · [backward](python-15-graph.zh_CN.md#api-turtle.backward) · [back](python-15-graph.zh_CN.md#api-turtle.back) · [bk](python-15-graph.zh_CN.md#api-turtle.bk) · [goto](python-15-graph.zh_CN.md#api-turtle.goto) · [setpos](python-15-graph.zh_CN.md#api-turtle.setpos) · [setposition](python-15-graph.zh_CN.md#api-turtle.setposition) · [setx](python-15-graph.zh_CN.md#api-turtle.setx) · [sety](python-15-graph.zh_CN.md#api-turtle.sety) · [left](python-15-graph.zh_CN.md#api-turtle.left) · [lt](python-15-graph.zh_CN.md#api-turtle.lt) · [right](python-15-graph.zh_CN.md#api-turtle.right) · [rt](python-15-graph.zh_CN.md#api-turtle.rt) · [setheading](python-15-graph.zh_CN.md#api-turtle.setheading) · [seth](python-15-graph.zh_CN.md#api-turtle.seth) · [circle](python-15-graph.zh_CN.md#api-turtle.circle) · [home](python-15-graph.zh_CN.md#api-turtle.home) · [position](python-15-graph.zh_CN.md#api-turtle.position) · [pos](python-15-graph.zh_CN.md#api-turtle.pos) · [xcor](python-15-graph.zh_CN.md#api-turtle.xcor) · [ycor](python-15-graph.zh_CN.md#api-turtle.ycor) · [heading](python-15-graph.zh_CN.md#api-turtle.heading) · [distance](python-15-graph.zh_CN.md#api-turtle.distance) · [towards](python-15-graph.zh_CN.md#api-turtle.towards) |
+| 画笔与外观 | [penup](python-15-graph.zh_CN.md#api-turtle.penup) · [pu](python-15-graph.zh_CN.md#api-turtle.pu) · [up](python-15-graph.zh_CN.md#api-turtle.up) · [pendown](python-15-graph.zh_CN.md#api-turtle.pendown) · [pd](python-15-graph.zh_CN.md#api-turtle.pd) · [down](python-15-graph.zh_CN.md#api-turtle.down) · [isdown](python-15-graph.zh_CN.md#api-turtle.isdown) · [pensize](python-15-graph.zh_CN.md#api-turtle.pensize) · [width](python-15-graph.zh_CN.md#api-turtle.width) · [pencolor](python-15-graph.zh_CN.md#api-turtle.pencolor) · [showturtle](python-15-graph.zh_CN.md#api-turtle.showturtle) · [st](python-15-graph.zh_CN.md#api-turtle.st) · [hideturtle](python-15-graph.zh_CN.md#api-turtle.hideturtle) · [ht](python-15-graph.zh_CN.md#api-turtle.ht) · [isvisible](python-15-graph.zh_CN.md#api-turtle.isvisible) · [shape](python-15-graph.zh_CN.md#api-turtle.shape) · [speed](python-15-graph.zh_CN.md#api-turtle.speed) · [write](python-15-graph.zh_CN.md#api-turtle.write) · [clear](python-15-graph.zh_CN.md#api-turtle.clear) · [reset](python-15-graph.zh_CN.md#api-turtle.reset) |
+
 <a id="section-1"></a>
 
 ## 移动和方向
@@ -24,77 +29,97 @@ print(t.position(), t.heading())
 
 `turtle.forward(d)`
 
+沿当前朝向移动 `d` 个单位。`d` 允许小数，负值表示后退。操作保持朝向，落笔时画出从起点到终点的直线段。
+
 <a id="api-turtle.fd"></a>
 
 `turtle.fd(d)`
 
-沿当前朝向移动距离 `d`。朝向为 0 时，前进 5 个单位会让横坐标增加 5，纵坐标不变。距离为负时反向移动，海龟的朝向不变。
+[turtle.forward](python-15-graph.zh_CN.md#api-turtle.forward) 的别名。
 
 <a id="api-turtle.backward"></a>
 
 `turtle.backward(d)`
 
+沿当前朝向的反方向移动 `d` 个单位。等效于 `forward(-d)`。海龟不会转身，后续的 `forward` 仍朝原方向前进。
+
 <a id="api-turtle.back"></a>
 
 `turtle.back(d)`
+
+[turtle.backward](python-15-graph.zh_CN.md#api-turtle.backward) 的别名。
 
 <a id="api-turtle.bk"></a>
 
 `turtle.bk(d)`
 
-沿当前朝向的反方向移动。`forward(d)` 后立即调用 `backward(d)` 会沿原线段返回，原来画出的线仍保留。
+[turtle.backward](python-15-graph.zh_CN.md#api-turtle.backward) 的别名。
 
 <a id="api-turtle.goto"></a>
 
 `turtle.goto(x, y)`
 
+直线移动到绝对坐标 `(x, y)`，保留当前朝向。坐标分两个实参给出。已有坐标对 `p` 时用 `goto(*p)` 解包。OS 3.50 上的 `goto(p)` 会引发 `TypeError`。
+
 <a id="api-turtle.setpos"></a>
 
 `turtle.setpos(x, y)`
+
+[turtle.goto](python-15-graph.zh_CN.md#api-turtle.goto) 的别名。
 
 <a id="api-turtle.setposition"></a>
 
 `turtle.setposition(x, y)`
 
-移到绝对坐标 `(x, y)`，保持原朝向。落笔时会连接原位置和新位置。若要另起一条路径，移动前抬笔，到达目标点后再落笔。
+[turtle.goto](python-15-graph.zh_CN.md#api-turtle.goto) 的别名。
 
 <a id="api-turtle.setx"></a>
 
 `turtle.setx(x)`
 
+将横坐标设为 `x`，纵坐标和朝向不变。落笔时画水平线。
+
 <a id="api-turtle.sety"></a>
 
 `turtle.sety(y)`
 
-只替换一个坐标，保留另一个坐标及朝向。落笔时 `setx` 画水平线，`sety` 画竖直线。依次执行这两条命令得到两条互相垂直的线段，直接调用 `goto` 则连接起点和终点。
+将纵坐标设为 `y`，横坐标和朝向不变。落笔时画竖直线。依次调用 `setx` 与 `sety` 可画折线，直接调用 `goto` 则只画一条直线。
 
 <a id="api-turtle.left"></a>
 
 `turtle.left(angle)`
 
+原地逆时针转动 `angle` 度。角度可以是小数。朝向为 0 时，`left(22.5)` 得到 22.5 度。
+
 <a id="api-turtle.lt"></a>
 
 `turtle.lt(angle)`
+
+[turtle.left](python-15-graph.zh_CN.md#api-turtle.left) 的别名。
 
 <a id="api-turtle.right"></a>
 
 `turtle.right(angle)`
 
+原地顺时针转动 `angle` 度。负角度转向相反方向。绘制正 `n` 边形时，每走完一条边，可向右转过外角 `360 / n`。
+
 <a id="api-turtle.rt"></a>
 
 `turtle.rt(angle)`
 
-原地转向。正角度左转为逆时针，正角度右转为顺时针。绘制正 `n` 边形时，每走完一条边，转过外角 `360 / n`。
+[turtle.right](python-15-graph.zh_CN.md#api-turtle.right) 的别名。
 
 <a id="api-turtle.setheading"></a>
 
 `turtle.setheading(angle)`
 
+设置绝对朝向。朝向为 30 度时，`left(90)` 得到 120 度，而 `setheading(90)` 得到 90 度。两者都保留当前位置。
+
 <a id="api-turtle.seth"></a>
 
 `turtle.seth(angle)`
 
-设置绝对朝向，与此前如何转动无关。从 30 度出发，`left(90)` 得到 120 度，`setheading(90)` 得到 90 度，两者都不改变位置。
+[turtle.setheading](python-15-graph.zh_CN.md#api-turtle.setheading) 的别名。
 
 <a id="api-turtle.circle"></a>
 
@@ -122,21 +147,25 @@ print(t.heading())   # 90
 
 `turtle.position()`
 
+以二元组 `(x, y)` 返回当前位置。该坐标对可以保存起来，随后用 `goto(*p)` 恢复位置。若还要恢复朝向，须另存 `heading()` 的结果。
+
 <a id="api-turtle.pos"></a>
 
 `turtle.pos()`
 
-返回当前位置的坐标对 `(x, y)`。保存为 `p` 后，可用 `goto(*p)` 回到这个位置。若还要恢复朝向，须另外保存 `heading()` 的结果。
+[turtle.position](python-15-graph.zh_CN.md#api-turtle.position) 的别名。
 
 <a id="api-turtle.xcor"></a>
 
 `turtle.xcor()`
 
+返回当前横坐标，等价于 `position()[0]`。
+
 <a id="api-turtle.ycor"></a>
 
 `turtle.ycor()`
 
-分别返回当前横坐标或纵坐标。查询不会移动海龟。
+返回当前纵坐标，等价于 `position()[1]`。
 
 <a id="api-turtle.heading"></a>
 
@@ -178,29 +207,37 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.penup()`
 
+抬起画笔。移动仍会改变位置，沿圆弧移动仍可改变朝向，但不会画出连接线。需要移动到另一幅图的起点时可先调用此函数。
+
 <a id="api-turtle.pu"></a>
 
 `turtle.pu()`
+
+[turtle.penup](python-15-graph.zh_CN.md#api-turtle.penup) 的别名。
 
 <a id="api-turtle.up"></a>
 
 `turtle.up()`
 
-抬起画笔。移动仍会改变位置，沿圆弧移动仍可改变朝向，但不会画出连接线。
+[turtle.penup](python-15-graph.zh_CN.md#api-turtle.penup) 的别名。
 
 <a id="api-turtle.pendown"></a>
 
 `turtle.pendown()`
 
+落下画笔，后续移动会留下线条。初始状态为落笔。落笔不会补画此前跳过的路径。
+
 <a id="api-turtle.pd"></a>
 
 `turtle.pd()`
+
+[turtle.pendown](python-15-graph.zh_CN.md#api-turtle.pendown) 的别名。
 
 <a id="api-turtle.down"></a>
 
 `turtle.down()`
 
-落下画笔，后续移动会留下线条。初始状态为落笔。落笔不会补画此前跳过的路径。
+[turtle.pendown](python-15-graph.zh_CN.md#api-turtle.pendown) 的别名。
 
 <a id="api-turtle.isdown"></a>
 
@@ -212,41 +249,51 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.pensize([width])`
 
+省略 `width` 时返回当前线宽，初始值为 1。指定宽度时修改后续笔画的线宽。OS 3.50 允许宽度为零，若传入负数则引发 `ValueError`。
+
 <a id="api-turtle.width"></a>
 
 `turtle.width([width])`
 
-无参数时返回线宽，初始值为 1。给出宽度后，后续笔画使用新宽度。在 OS 3.50 上，宽度为负时引发 `ValueError`。宽度可设为零，随后查询也返回零。
+[turtle.pensize](python-15-graph.zh_CN.md#api-turtle.pensize) 的别名。
 
 <a id="api-turtle.pencolor"></a>
 
 `turtle.pencolor()`
 
+返回当前画笔颜色的 RGB 三元组。初始值为 `(0, 0, 0)`。该状态保存彩色分量，黑白屏幕只显示转换后的结果。
+
 `turtle.pencolor(color)`
+
+用颜色名或 RGB 三元组设置画笔颜色。`"white"` 对应 `(1, 1, 1)`，`"black"` 对应 `(0, 0, 0)`。
 
 `turtle.pencolor(r, g, b)`
 
-查询或设置画笔颜色。初始 RGB 分量为 `(0, 0, 0)`。分量使用 0 至 1 的归一化值。可分别传入三个分量，也可传三元组或 `"red"` 等颜色名。查询返回保存的分量。屏幕以黑白两色显示这些颜色。
-
-在 OS 3.50 上，`pencolor((1, 1, 1))` 选择白色，传入 `pencolor((255, 255, 255))` 则引发 `ValueError`。后一种三元组适用于 [casioplot 的颜色范围](python-14-plot.zh_CN.md#section-1)。
+按红、绿、蓝顺序分别传入三个分量。分量取值范围为 0 至 1。OS 3.50 上传入 `(255, 255, 255)` 会引发 `ValueError`。这个三元组适用于 [casioplot 的颜色范围](python-14-plot.zh_CN.md#section-1)。
 
 <a id="api-turtle.showturtle"></a>
 
 `turtle.showturtle()`
 
+显示海龟图标。图标在当前位置出现，画笔状态不变。
+
 <a id="api-turtle.st"></a>
 
 `turtle.st()`
+
+[turtle.showturtle](python-15-graph.zh_CN.md#api-turtle.showturtle) 的别名。
 
 <a id="api-turtle.hideturtle"></a>
 
 `turtle.hideturtle()`
 
+隐藏海龟图标以露出线条的端点。图标隐藏后仍能移动和绘图。
+
 <a id="api-turtle.ht"></a>
 
 `turtle.ht()`
 
-显示或隐藏海龟图标。隐藏图标可以看清线条终点。图标隐藏时，画笔仍可绘图。
+[turtle.hideturtle](python-15-graph.zh_CN.md#api-turtle.hideturtle) 的别名。
 
 <a id="api-turtle.isvisible"></a>
 
@@ -270,7 +317,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.write(text)`
 
-在当前位置写文本标签。显示数值时先转换为字符串。若标签和图形之间需要留白，移到标签位置前先抬笔。
+在当前位置写入标注。实参可以是字符串或数值。若要控制小数位数，可先用 `"{:.2f}".format(x)` 生成标签。OS 3.50 上只能传入一个实参。
 
 <a id="api-turtle.clear"></a>
 

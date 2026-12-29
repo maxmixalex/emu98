@@ -48,6 +48,9 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
     assert re.findall(r'id="section-(\d+)"', html) == [str(i) for i in range(len(headings))]
 
     # Internal links must survive Markdown conversion, including those in tables.
+    if name == f"{locale}.html":
+        md = md.replace("CASIO Python", f"[CASIO Python](python.{locale}.md)")
+    assert html.count("<kbd>") == md.count("[[key:") and "[[key:" not in html, name
     links = re.findall(r'href="([^"]+)"', html)
     assert links == [
         f"{stem}.html{fragment}"
@@ -69,7 +72,7 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
         assert web_ids == qt_ids, name
         assert 'class="related"' not in html and "»" not in md, name
         assert not re.search(r"\[(?:Previous|Next|上一页|下一页)\]\(", md), name
-        assert "<footer" not in html and "navigator.clipboard.writeText(text)" in html
+        assert "<footer" not in html and "<script" not in html
         assert "—" not in md and "–" not in md
         assert html.count('<div class="highlight-python">') == md.count("```python")
         if name == f"python.{locale}.html":
@@ -163,7 +166,8 @@ def check_manual(assets: Path, installed: Path) -> None:
             else:
                 assert [item.get("ref") for item in group] == children
                 for child in children:
-                    assert f'href="{root}"' in (assets / child).read_text(encoding="utf-8")
+                    body = (assets / child).read_text(encoding="utf-8")
+                    assert "‹" not in body and "›" not in body
     assert seen == expected
 
     qch = assets / "manual.qch"

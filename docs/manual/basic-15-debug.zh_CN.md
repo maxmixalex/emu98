@@ -37,5 +37,3 @@
 | **Go ERROR** | 标签是否在本程序内、[子程序](basic-08-calls.zh_CN.md)是否已保存、名称编码 |
 | **Dim ERROR** | [列表和矩阵](basic-10-arrays.zh_CN.md)的尺寸和下标 |
 | **Ma ERROR** | 除数、函数定义域、数值范围 |
-
-[目录](basic.zh_CN.md)　[‹ 统计与矩阵运算](basic-14-transform.zh_CN.md)

@@ -188,6 +188,16 @@ KeyImages illustrate(QWidget* window, const QString& html) {
 
 // Keep the matching word visible even in a narrow sidebar. The tooltip and
 // accessibility role retain the full paragraph, including key image labels.
+class IndexRow final : public QStyledItemDelegate {
+  public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& entry) const override {
+        QStyledItemDelegate::initStyleOption(option, entry);
+        const auto source = entry.data(Qt::UserRole + 3).toString();
+        if (!source.isEmpty())
+            option->text += QStringLiteral(" (%1)").arg(source);
+    }
+};
 class SearchRow final : public QStyledItemDelegate {
   public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -307,6 +317,7 @@ class Manual final : public QDialog {
         };
         add_tab(keyword, index);
         keyword->setObjectName(QStringLiteral("manual-keyword"));
+        index->setItemDelegate(new IndexRow(index));
         index->setObjectName(QStringLiteral("manual-index"));
         auto* column = add_tab(search, hits);
         search->setObjectName(QStringLiteral("manual-search"));
@@ -424,6 +435,9 @@ class Manual final : public QDialog {
         });
         connect(search, &QLineEdit::textChanged, this, [this] { search_page(); });
         connect(hits, &QListWidget::currentRowChanged, this, [this](int row) { select_hit(row); });
+        const auto revisit = [this](QListWidgetItem* item) { select_hit(hits->row(item)); };
+        connect(hits, &QListWidget::itemClicked, this, revisit);
+        connect(hits, &QListWidget::itemActivated, this, revisit);
         connect(search, &QLineEdit::returnPressed, this, [this] { find(false); });
         connect(next, &QToolButton::clicked, this, [this] { find(false); });
         connect(previous, &QToolButton::clicked, this, [this] { find(true); });
@@ -447,14 +461,18 @@ class Manual final : public QDialog {
             const int end =
                 next_book ? next_book->data(0, Qt::UserRole).toInt() : int(sections.size());
             if (!symbol.isEmpty()) {
-                for (auto* entry : index->findItems(symbol, Qt::MatchExactly)) {
-                    const int section = entry->data(Qt::UserRole).toInt();
-                    if (section >= first && section < end) {
-                        visit(section, entry->data(Qt::UserRole + 1).toInt(),
-                              entry->data(Qt::UserRole + 2).toInt());
-                        return;
+                const auto matches = index->findItems(symbol, Qt::MatchExactly);
+                for (const bool api : {true, false})
+                    for (auto* entry : matches) {
+                        if (entry->data(Qt::UserRole + 4).toBool() != api)
+                            continue;
+                        const int section = entry->data(Qt::UserRole).toInt();
+                        if (section >= first && section < end) {
+                            visit(section, entry->data(Qt::UserRole + 1).toInt(),
+                                  entry->data(Qt::UserRole + 2).toInt());
+                            return;
+                        }
                     }
-                }
             }
             visit(first);
         }
@@ -463,7 +481,14 @@ class Manual final : public QDialog {
         auto* host = parentWidget();
         while (host && host->parentWidget())
             host = host->parentWidget();
-        keys = illustrate(host, topics.value(0).html);
+        auto labels = topics.value(0).html;
+        static const QRegularExpression key("<kbd>([^<]+)</kbd>");
+        for (const auto& topic : std::as_const(topics)) {
+            auto matches = key.globalMatch(topic.html);
+            while (matches.hasNext())
+                labels += QStringLiteral("<code>%1</code>").arg(matches.next().captured(1));
+        }
+        keys = illustrate(host, labels);
         render_page(preserve);
     }
 
@@ -661,7 +686,7 @@ class Manual final : public QDialog {
     }
     void build_index() {
         index->clear();
-        QSet<QString> seen;
+        QHash<QString, QList<QListWidgetItem*>> entries;
         int topic = 0;
         for (auto* doc : documents)
             for (auto block = doc->begin(); block.isValid(); block = block.next()) {
@@ -672,12 +697,19 @@ class Manual final : public QDialog {
                 const bool heading = block.blockFormat().headingLevel() > 0;
                 if (heading)
                     topic = int(sections.indexOf(block));
-                const auto add_term = [&](const QString& term, int from, int to) {
+                const auto add_term = [&](const QString& term, int from, int to, bool api = false) {
                     const auto text = term.trimmed();
-                    if (text.isEmpty() || seen.contains(text))
+                    if (text.isEmpty())
                         return;
-                    seen.insert(text);
-                    auto* entry = new QListWidgetItem(text, index);
+                    auto& group = entries[text];
+                    const bool repeat =
+                        !group.isEmpty() && group.back()->data(Qt::UserRole).toInt() == topic;
+                    if (repeat && !api)
+                        return;
+                    if (!repeat)
+                        group.append(new QListWidgetItem(text, index));
+                    auto* entry = group.back();
+                    entry->setData(Qt::UserRole + 4, api);
                     entry->setData(Qt::UserRole, topic);
                     entry->setData(Qt::UserRole + 1, from);
                     entry->setData(Qt::UserRole + 2, to);
@@ -694,7 +726,7 @@ class Manual final : public QDialog {
                 if (match.hasMatch() && !QTextCursor(block).currentTable() &&
                     block.begin().fragment().charFormat().fontWeight() >= QFont::Bold) {
                     add_term(match.captured(1), block.position(),
-                             block.position() + int(match.capturedLength(1)));
+                             block.position() + int(match.capturedLength(1)), true);
                     continue;
                 }
                 QString bold;
@@ -716,6 +748,16 @@ class Manual final : public QDialog {
                 }
                 add_term(bold, start, block.position() + block.length() - 1);
             }
+        for (const auto& group : std::as_const(entries)) {
+            if (group.size() < 2)
+                continue;
+            for (auto* entry : group) {
+                const auto& section = sections.at(entry->data(Qt::UserRole).toInt());
+                const auto title = section.document()->begin().text();
+                entry->setData(Qt::UserRole + 3, title);
+                entry->setToolTip(title + QStringLiteral(" / ") + section.text());
+            }
+        }
         index->sortItems();
         filter_index();
     }
@@ -851,7 +893,9 @@ class Manual final : public QDialog {
                          dark ? "#a1d8b9" : "#075637", dark ? "#262e36" : "#f1f4f7",
                          dark ? "#303f50" : "#e3ebf4", dark ? "#526070" : "#c9d2db"));
             auto rich = topics.at(pageNumber).html;
-            if (pageNumber == 0)
+            if (pageNumber > 0 && !topics.at(pageNumber).file.startsWith("python"))
+                rich.replace(QStringLiteral("<code>EXE</code>"), QStringLiteral("<kbd>EXE</kbd>"));
+            if (pageNumber == 0 || rich.contains("<kbd>"))
                 for (auto it = keys.cbegin(); it != keys.cend(); ++it) {
                     const auto url = QStringLiteral("key:") + it.key();
                     const auto& image = it.value();
@@ -862,7 +906,9 @@ class Manual final : public QDialog {
                     key.setDevicePixelRatio(devicePixelRatioF());
                     doc->addResource(QTextDocument::ImageResource, QUrl(url), key);
                     rich.replace(
-                        QStringLiteral("<code>%1</code>").arg(it.key()),
+                        (pageNumber == 0 ? QStringLiteral("<code>%1</code>")
+                                         : QStringLiteral("<kbd>%1</kbd>"))
+                            .arg(it.key()),
                         QStringLiteral("<img alt=\"%1\" src=\"%2\" width=\"%3\" height=\"%4\" "
                                        "style=\"vertical-align:middle\" />")
                             .arg(it.key(), url)
@@ -870,11 +916,6 @@ class Manual final : public QDialog {
                             .arg(h));
                 }
             if (topics.at(pageNumber).file.startsWith("python")) {
-                // Qt must see a complete HTML document. Only keep the topic
-                // body, without the standalone browser script and style sheets.
-                const auto begin = rich.indexOf(QStringLiteral("<div class=\"document\">"));
-                if (begin >= 0)
-                    rich = QStringLiteral("<html><body>") + rich.mid(begin);
                 doc->setDefaultStyleSheet(
                     doc->defaultStyleSheet() +
                     QStringLiteral(

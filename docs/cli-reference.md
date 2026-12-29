@@ -93,6 +93,19 @@ There is no network listener. See [Agent API](agent-api.md). Existing replay scr
 
 See [platform validation](platform-validation.md) for the CPU port, thread ownership and compatibility boundaries.
 
+### Main memory and watchpoints in replay scripts
+
+On GII SH4A and GIII, run `main-list` to read the live RAM directory. At an
+idle guest menu, `main-import "samples.g1m"` imports a batch of programs, lists
+and matrices. Use the exact category and filename from `main-list`, for example
+`main-export "PROGRAM" "DEMO.g1m" "local demo.g1m"`. Each output path must be new.
+Save a snapshot to keep RAM across sessions.
+
+`watch-add 0x88001000 4 write` stops on writes overlapping those four bytes.
+Access modes are `read`, `write` and `access`. Use `watch-list` to see ranges,
+`watch-remove 0` to remove the first range or `watch-clear` to remove them all.
+`watch-resume` clears the pending hit. The next `wait` advances execution.
+
 ## Build
 
 For desktop builds on Debian or Ubuntu, install `qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-documentation-tools libqt6sql6-sqlite`. On Windows, install the QtBase, QtSvg and QtTools archives from the same Qt kit.

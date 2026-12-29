@@ -54,6 +54,17 @@ while True:
 
 The `continue` statement starts a new iteration. Without it, a failed conversion might leave the subsequent comparison using the previous reading. If no conversion has succeeded, `value` is unbound.
 
+Supply `970`, `x` and `1100`, pressing [[key:EXE]] after each entry. At the fourth prompt press [[key:EXE]] without entering a character. Each iteration rebinds `text`. Only a successful conversion updates `value`.
+
+| Input | Path through the program | Output |
+| --- | --- | --- |
+| `970` | Conversion succeeds and the value is in range | `OK` |
+| `x` | Conversion fails and the handler executes `continue` | `Use digits` |
+| `1100` | Conversion succeeds but the value exceeds the upper bound | `Check` |
+| Empty line | `break` runs before conversion | End of input |
+
+Changing `continue` under `except` to `pass` would produce an extra `OK` on the second iteration. `int("x")` raises an exception before the assignment takes place, leaving 970 in `value`. Entering `x` first makes this mistake easier to detect because no previous reading exists.
+
 <a id="section-3"></a>
 
 ## 3.3. Exercise

@@ -41,5 +41,3 @@ N◢
 ```
 
 选 SMALL 时，Goto 3 跳过赋值 10 的语句。
-
-[目录](basic.zh_CN.md)　[‹ 循环语句](basic-06-loops.zh_CN.md)　[子程序与终止 ›](basic-08-calls.zh_CN.md)

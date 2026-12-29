@@ -32,5 +32,3 @@ Mat C[1,2]◢
 ```
 
 A 的形状为 2×3，B 为 3×2，C 为 2×2。第 1 行与第 2 列的点积为 32。若出现维数错误，用 `Dim Mat A` 和 `Dim Mat B` 检查两个操作数。
-
-[目录](basic.zh_CN.md)　[‹ 数值函数](basic-13-numbers.zh_CN.md)　[源码位置与断点 ›](basic-15-debug.zh_CN.md)

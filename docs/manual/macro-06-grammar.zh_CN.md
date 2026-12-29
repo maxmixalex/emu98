@@ -42,5 +42,3 @@ stop_stmt ::= "STOP"
 ## 静态约束
 
 解析器在全部顶层定义中查找调用目标，包括调用之后的定义。同名子过程不能重复定义。CASE 属于最内层的 SELECT，同一 SELECT 内的系列值不能重复。
-
-[目录](macro.zh_CN.md)　[‹ 子过程定义与调用](macro-05-calls.zh_CN.md)　[录制器与重放器 ›](macro-07-playback.zh_CN.md)

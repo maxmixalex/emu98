@@ -14,6 +14,36 @@ for data in ([], {}):
 
 第一次访问引发 `IndexError`，进入第一个处理器。第二次访问引发 `KeyError`，按基类匹配进入第二个处理器。若交换两个处理器的顺序，两次错误都会由 `LookupError` 处理。沿调用栈查找的规则见[异常传播](python-09-errors.zh_CN.md#section-3)。
 
+**异常层次结构**　缩进一级表示直接派生。`except Exception:` 可以捕获普通运算错误和迭代结束信号。用户中断、关闭生成器和请求结束解释器分别属于另外三个分支。
+
+```text
+BaseException
+    GeneratorExit
+    KeyboardInterrupt
+    SystemExit
+    Exception
+        ArithmeticError
+            OverflowError
+            ZeroDivisionError
+        AssertionError
+        AttributeError
+        EOFError
+        ImportError
+        LookupError
+            IndexError
+            KeyError
+        MemoryError
+        NameError
+        OSError
+        RuntimeError
+            NotImplementedError
+        StopIteration
+        SyntaxError
+            IndentationError
+        TypeError
+        ValueError
+```
+
 <a id="section-1"></a>
 
 ## 基类与控制流
@@ -25,6 +55,12 @@ for data in ([], {}):
 所有内置异常的公共基类。
 
 捕获该类也会截获中断计算或终止执行的请求。若需在恢复临时状态后继续传播这些请求，可使用 `finally`。
+
+<a id="api-BaseException.args"></a>
+
+`BaseException.args`
+
+构造异常实例时传入的实参元组。没有实参时为 `()`。例如 `ValueError("period", -1).args` 是 `("period", -1)`。可用 `except ValueError as err:` 将正在处理的实例绑定到 `err`，再读取 `err.args`。
 
 <a id="api-Exception"></a>
 
@@ -71,7 +107,7 @@ except EmptySample:
 
 用户请求中断执行。
 
-脚本执行时按 AC/ON 可请求中断。`except Exception` 不捕获它。无类型的 `except:` 则可能吞掉中断，使输入或计算循环继续执行。输入重试宜捕获预期的转换异常，如 `ValueError`。
+脚本执行时按 [[key:AC/ON]] 可请求中断。`except Exception` 不捕获它。无类型的 `except:` 则可能吞掉中断，使输入或计算循环继续执行。输入重试宜捕获预期的转换异常，如 `ValueError`。
 
 <a id="api-SystemExit"></a>
 

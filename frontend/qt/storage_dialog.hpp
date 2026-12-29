@@ -159,7 +159,7 @@ class StoragePanel final : public QWidget {
     QString inspection_errors() const;
     void render_sd_entries();
     std::optional<std::future<std::vector<StorageFile>>> export_task_;
-    std::optional<std::future<u64>> sd_export_task_;
+    std::optional<std::future<std::pair<u64, QString>>> sd_export_task_;
     std::shared_ptr<std::atomic<u64>> sd_export_progress_;
     u64 sd_export_size_ = 0;
     QDialog* sd_progress_dialog_ = nullptr;
@@ -170,17 +170,15 @@ class StoragePanel final : public QWidget {
     void show_sd_progress(const QString& title);
     void update_sd_progress(const QString& message, int value, int maximum);
     void close_sd_progress();
-    struct SdSelection {
-        std::vector<std::u16string> path;
-        u32 size;
-    };
-    std::optional<SdSelection> sd_selection() const;
     struct SdItemSelection {
         std::vector<std::u16string> path;
         std::optional<u32> size;
     };
+    using SdSelection = std::vector<SdItemSelection>;
+    SdSelection sd_selection() const;
     std::optional<SdItemSelection> sd_item_selection() const;
-    std::optional<SdItemSelection> sd_item_at(const QTreeWidgetItem* item) const;
+    std::optional<SdItemSelection> sd_item_at(const QTreeWidgetItem* item,
+                                              bool include_hidden = false) const;
     std::optional<std::vector<std::u16string>> sd_destination() const;
     bool sd_editable() const;
     void import_sd(const std::vector<std::u16string>& directory);

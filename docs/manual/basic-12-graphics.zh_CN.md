@@ -24,5 +24,3 @@ PlotOn 0,2
 ## 屏幕坐标
 
 `PxlOn row,col`、`PxlOff row,col` 和 `PxlChg row,col` 直接操作像素，先行后列。`PxlTest(row,col)` 检查像素是否点亮。`Text row,col,item` 在图形屏输出文字或数值。使用文本屏的 [Locate](basic-09-console.zh_CN.md) 时要交换行列。
-
-[目录](basic.zh_CN.md)　[‹ 字符串操作](basic-11-strings.zh_CN.md)　[数值函数 ›](basic-13-numbers.zh_CN.md)

@@ -51,7 +51,7 @@ LpWhile A<0
 A◢
 ```
 
-第一次显示 0。按 EXE 后显示 1。
+第一次显示 0。按 `EXE` 后显示 1。
 
 ## Break
 
@@ -67,5 +67,3 @@ I◢
 ```
 
 首次满足条件的是 I=5。此次跳出不经过 Next，故显示 5。
-
-[目录](basic.zh_CN.md)　[‹ 条件执行](basic-05-tests.zh_CN.md)　[标签与控制转移 ›](basic-07-labels.zh_CN.md)

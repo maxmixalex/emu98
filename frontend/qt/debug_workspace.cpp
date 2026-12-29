@@ -2382,15 +2382,27 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
         layout->addLayout(search_row);
         auto* pattern = placeholder(new QLineEdit, "Hex bytes or text");
         auto* search_mode = new QComboBox;
+        search_mode->setObjectName("debug-extra-mode");
+        pattern->setObjectName("debug-extra-pattern");
         search_mode->addItems({QStringLiteral("HEX"), QStringLiteral("UTF-8")});
         auto* range = new QSpinBox;
+        range->setObjectName("debug-extra-range");
         range->setRange(1, 4 * 1024 * 1024);
         range->setValue(4096);
         search_row->addWidget(pattern, 1);
         search_row->addWidget(search_mode);
         search_row->addWidget(range);
         auto* search = button(search_row, "Search");
-        auto* write = button(search_row, "Write RAM");
+        auto* write = button(search_row, "Write RAM", "debug-extra-write");
+        search->setObjectName("debug-extra-search");
+        const auto input_bytes = [pattern, search_mode] {
+            if (search_mode->currentIndex() == 0)
+                return parse_bytes(pattern->text());
+            const auto utf8 = pattern->text().toUtf8();
+            if (utf8.isEmpty() || utf8.size() > 4096)
+                throw Fault(ui("Enter 1 to 4096 bytes.").toStdString());
+            return std::vector<u8>(utf8.begin(), utf8.end());
+        };
         const auto inspect = [this, location, count, output, status] {
             if (!available())
                 return;
@@ -2411,15 +2423,12 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
         QObject::connect(location, &QLineEdit::returnPressed, panel, inspect);
         QObject::connect(
             search, &QPushButton::clicked, panel,
-            [this, location, pattern, range, search_mode, output, status] {
+            [this, location, input_bytes, range, output, status] {
                 if (!available())
                     return;
                 try {
                     const auto start = address_of(location->text());
-                    const auto utf8 = pattern->text().toUtf8();
-                    auto bytes = search_mode->currentIndex() == 0
-                                     ? parse_bytes(pattern->text())
-                                     : std::vector<u8>(utf8.begin(), utf8.end());
+                    auto bytes = input_bytes();
                     const auto matches =
                         window_.runtime_.call([start, size = std::size_t(range->value()),
                                                bytes = std::move(bytes)](Session& session) {
@@ -2431,19 +2440,29 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
                     output->setPlainText(text);
                     status->setText(ui("%1 matches (up to 256)").arg(dec(matches.size())));
                 } catch (const std::exception& error) {
+                    output->clear();
                     status->setText(localized_error(error.what()));
                 }
             });
         QObject::connect(
-            write, &QPushButton::clicked, panel, [this, location, pattern, inspect, status] {
+            write, &QPushButton::clicked, panel, [this, location, input_bytes, inspect, status] {
                 if (!available() || window_.serial_connected())
                     return;
                 try {
                     const auto start = address_of(location->text());
-                    const auto bytes = parse_bytes(pattern->text());
+                    const auto bytes = input_bytes();
+                    const auto head =
+                        QByteArray(reinterpret_cast<const char*>(bytes.data()),
+                                   qsizetype(std::min<std::size_t>(bytes.size(), 16)));
+                    const auto detail = hx(start) + QStringLiteral("  /  ") +
+                                        ui("%1 bytes").arg(dec(bytes.size())) + QLatin1Char('\n') +
+                                        QString::fromLatin1(head.toHex(' ').toUpper()) +
+                                        (bytes.size() > 16 ? QStringLiteral(" …") : QString{});
                     if (QMessageBox::question(&window_, ui("Write RAM"),
-                                              ui("Replace the specified bytes in virtual RAM?")) !=
-                        QMessageBox::Yes)
+                                              ui("Replace the specified bytes in virtual RAM?") +
+                                                  QStringLiteral("\n\n") + detail,
+                                              QMessageBox::Yes | QMessageBox::No,
+                                              QMessageBox::No) != QMessageBox::Yes)
                         return;
                     window_.set_running(false);
                     window_.runtime_.call([start, bytes](Session& session) {
@@ -2482,6 +2501,9 @@ QVariantList DebugWorkspace::extra_layout_views() const {
             view.insert(
                 QStringLiteral("live"),
                 panel->findChild<QCheckBox*>(QStringLiteral("debug-extra-live"))->isChecked());
+        } else {
+            view.insert("mode", panel->findChild<QComboBox*>("debug-extra-mode")->currentIndex());
+            view.insert("range", panel->findChild<QSpinBox*>("debug-extra-range")->value());
         }
         result.push_back(view);
     }
@@ -2522,6 +2544,11 @@ bool DebugWorkspace::restore_layout_views(const QVariantList& views) {
                 ->setCurrentIndex(std::clamp(view.value(QStringLiteral("format")).toInt(), 0, 3));
             panel->findChild<QCheckBox*>(QStringLiteral("debug-extra-live"))
                 ->setChecked(view.value(QStringLiteral("live")).toBool());
+        } else {
+            panel->findChild<QComboBox*>("debug-extra-mode")
+                ->setCurrentIndex(view.value("mode").toInt() == 1 ? 1 : 0);
+            panel->findChild<QSpinBox*>("debug-extra-range")
+                ->setValue(view.value("range", 4096).toInt());
         }
     }
     update_available();

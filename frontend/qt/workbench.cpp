@@ -13,6 +13,8 @@
 #include "localization.hpp"
 #include "emu98/disassembly.hpp"
 #include "emu98/g1a.hpp"
+#include "emu98/program_archive.hpp"
+#include <QStandardItemModel>
 #include "rom_dialogs.hpp"
 #include "manual.hpp"
 #include "resource_library.hpp"
@@ -94,6 +96,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <array>
 #include <limits>
@@ -515,6 +518,105 @@ class Screen final : public QWidget {
         update();
     }
 };
+
+// Hold a snapshot while comparing filters. Sampling this preview never
+// changes the global renderer or the guest framebuffer.
+class ScalingPreview final : public QWidget {
+  public:
+    explicit ScalingPreview(QImage image, QWidget* parent)
+        : QWidget(parent), source_(std::move(image)) {
+        setMinimumHeight(source_.height() == 64 ? 190 : 82);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    void select(int index) {
+        mode_ = pixels::Filter(index);
+        update();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.fillRect(rect(), palette().base());
+        if (source_.height() != 64) {
+            // Show both a typical editor size and a magnified sample.
+            for (int i = 0; i < 2; ++i) {
+                const double scale = std::min(i == 0 ? 2.25 : 4.75,
+                                              double(std::max(1, width() - 16)) / source_.width());
+                const auto target = QSizeF(source_.size()) * scale;
+                pixels::draw(
+                    p, QRectF(QPointF((width() - target.width()) / 2., i == 0 ? 8. : 36.), target),
+                    source_, i == 0 ? &small_ : &cache_, mode_);
+            }
+            return;
+        }
+        const auto target = source_.size().scaled(sizeHint().boundedTo(size()) - QSize(16, 16),
+                                                  Qt::KeepAspectRatio);
+        pixels::draw(p,
+                     QRectF((width() - target.width()) / 2., (height() - target.height()) / 2.,
+                            target.width(), target.height()),
+                     source_, &cache_, mode_);
+    }
+    QSize sizeHint() const override {
+        return source_.height() == 64 ? QSize(470, 243) : QSize(470, 82);
+    }
+
+  private:
+    QImage source_;
+    pixels::Filter mode_ = pixels::filter();
+    pixels::Cache cache_, small_;
+};
+
+QImage sample_glyphs(const ProgramFont& font, QRgb ink) {
+    // A small numeric test pattern keeps the preview usable before loading a ROM.
+    static constexpr u8 digits[10][6] = {{62, 81, 73, 69, 62, 0},  {0, 66, 127, 64, 0, 0},
+                                         {66, 97, 81, 73, 70, 0},  {33, 65, 69, 75, 49, 0},
+                                         {24, 20, 18, 127, 16, 0}, {39, 69, 69, 69, 57, 0},
+                                         {60, 74, 73, 73, 48, 0},  {1, 113, 9, 5, 3, 0},
+                                         {54, 73, 73, 73, 54, 0},  {6, 73, 73, 41, 30, 0}};
+    const QByteArray text = font.available() ? "sin(X)+3/2" : "0123456789";
+    QImage image(6 * int(text.size()), 8, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    int left = 0;
+    for (char ch : text) {
+        auto columns = font.columns(u8(ch));
+        if (columns.empty() && ch >= '0' && ch <= '9') {
+            const auto& digit = digits[ch - '0'];
+            columns.assign(std::begin(digit), std::end(digit));
+        }
+        for (int x = 0; x < qMin(6, int(columns.size())); ++x)
+            for (int y = 0; y < 8; ++y)
+                if (columns[std::size_t(x)] & (1 << y))
+                    image.setPixel(left + x, y, ink);
+        left += 6;
+    }
+    return image;
+}
+
+QImage sample_screen(QImage image, const LcdPalette& palette) {
+    // A blank panel or an isolated cursor gives little visual feedback.
+    const auto paper = image.pixel(0, 0);
+    int count = 0;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x)
+            count += image.pixel(x, y) != paper;
+    if (count >= 32 && count <= image.width() * image.height() - 32)
+        return image;
+    image.fill(palette.backlit ? palette.backlight : palette.background);
+    QPainter p(&image);
+    p.setPen(palette.foreground);
+    p.drawLine(0, 32, 127, 32);
+    p.drawLine(63, 0, 63, 63);
+    for (int x = 0; x < 128; ++x) {
+        if (x % 8 == 7)
+            p.drawLine(x, 30, x, 34);
+        const auto y = [](int col) { return 32 + qRound(23 * std::sin((col - 63) * 0.082)); };
+        p.drawLine(x - 1, y(x - 1), x, y(x));
+    }
+    for (int y = 0; y < 64; y += 8)
+        p.drawLine(61, y, 65, y);
+    p.end();
+    return image;
+}
 
 QWidget* preview_lcd(const SkinDefinition& skin, const std::array<u8, 1024>& frame,
                      const LcdPalette& palette, int contrast, QWidget* parent) {
@@ -1842,12 +1944,13 @@ void CalculatorWindow::update_actions() {
     const bool storage_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
     battery_action_->setEnabled(storage_available && observed.profile.battery_adc != 0);
     const bool card_available = storage_available && !giii;
+    shown_sd_busy_ = observed.sd_busy;
     sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
                                   !observed.sd_busy);
     for (auto* action : {sd_create_action_, sd_attach_action_, sd_readonly_action_})
         action->setEnabled(card_available);
-    for (auto* action : {sd_export_action_, sd_eject_action_})
-        action->setEnabled(card_available && observed.sd_present);
+    sd_eject_action_->setEnabled(card_available && observed.sd_present);
+    sd_export_action_->setEnabled(card_available && observed.sd_present && !observed.sd_busy);
     for (auto* action :
          {state_save_action_, state_load_action_, state_fork_action_, import_action_})
         action->setEnabled(loaded && !linked);
@@ -1940,14 +2043,18 @@ void CalculatorWindow::choose_serial_peer() {
         return QStringLiteral("%1 [%2]").arg(peer.windowTitle()).arg(peer.serial_window_id_);
     };
     QStringList choices;
+    bool has_peer = false;
     for (auto* widget : QApplication::topLevelWidgets()) {
         auto* peer = dynamic_cast<CalculatorWindow*>(widget);
+        if (peer && peer != this && peer->isVisible())
+            has_peer = true;
         if (eligible(peer))
             choices.append(identity(*peer));
     }
     if (choices.isEmpty()) {
         QMessageBox::information(this, ui("3Pin serial link"),
-                                 ui("Open another calculator window first."));
+                                 has_peer ? ui("Other calculators are busy or have no ROM loaded.")
+                                          : ui("Open another calculator window first."));
         return;
     }
     bool ok = false;
@@ -1989,6 +2096,8 @@ void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
     }
     serial_link_ = cable;
     peer.serial_link_ = std::move(cable);
+    serial_left_ = true;
+    peer.serial_left_ = false;
     serial_peer_ = &peer;
     peer.serial_peer_ = this;
     serial_link_->set_auto_acceleration(auto_accelerate_link_ || peer.auto_accelerate_link_);
@@ -2086,11 +2195,12 @@ void CalculatorWindow::update_serial_status() {
     if (serial_link_) {
         const auto link = serial_link_->observation();
         const auto& stats = link.stats;
-        serial_status_->setToolTip(ui("Bytes: %1 / %2; dropped: %3 / %4")
-                                       .arg(qulonglong(stats.left_to_right))
-                                       .arg(qulonglong(stats.right_to_left))
-                                       .arg(qulonglong(stats.left_dropped))
-                                       .arg(qulonglong(stats.right_dropped)));
+        serial_status_->setToolTip(
+            ui("Sent: %1 (dropped: %2)\nReceived: %3 (dropped: %4)")
+                .arg(qulonglong(serial_left_ ? stats.left_to_right : stats.right_to_left))
+                .arg(qulonglong(serial_left_ ? stats.left_dropped : stats.right_dropped))
+                .arg(qulonglong(serial_left_ ? stats.right_to_left : stats.left_to_right))
+                .arg(qulonglong(serial_left_ ? stats.right_dropped : stats.left_dropped)));
     } else {
         serial_status_->setToolTip(ui("Connect a virtual cable to another calculator."));
     }
@@ -2186,9 +2296,11 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
         statusBar()->showMessage(ui("No ROM"));
         return;
     }
-    if (shown_exam_ != observed.examination_mode) {
-        shown_exam_ = observed.examination_mode;
-        storage_panel_->invalidate();
+    if (shown_exam_ != observed.examination_mode || shown_sd_busy_ != observed.sd_busy) {
+        if (shown_exam_ != observed.examination_mode) {
+            shown_exam_ = observed.examination_mode;
+            storage_panel_->invalidate();
+        }
         update_actions();
     }
     if (shown_breakpoint_ != observed.breakpoint && observed.breakpoint && !observed.watchpoint_hit)
@@ -2858,14 +2970,40 @@ void CalculatorWindow::retranslate() {
     }
 }
 
+// Keep the shortest distinguishing suffix of the parent path only for names
+// that would otherwise appear more than once.
+static QString recent_label(const QStringList& recent, const QString& path) {
+    const QFileInfo file(path);
+    const auto name = file.fileName();
+    const auto parent = file.absolutePath();
+    int depth = 0;
+    for (const auto& other : recent) {
+        const QFileInfo candidate(other);
+        if (other == path || name.compare(candidate.fileName(), Qt::CaseInsensitive) != 0)
+            continue;
+        depth = std::max(depth, 1);
+        const auto directory = candidate.absolutePath();
+        while (depth <= parent.count('/') &&
+               parent.section('/', -depth) == directory.section('/', -depth))
+            ++depth;
+    }
+    if (!depth)
+        return name;
+    auto suffix = parent.section('/', -depth);
+    if (suffix.isEmpty())
+        suffix = parent;
+    return name + QStringLiteral("  —  ") + QDir::toNativeSeparators(suffix);
+}
+
 void CalculatorWindow::refresh_recent_list() {
     if (!recent_list_)
         return;
     recent_list_->clear();
     if (!test_mode_) {
-        for (const auto& path : QSettings().value(QStringLiteral("recentBackups")).toStringList()) {
+        const auto recent = QSettings().value(QStringLiteral("recentBackups")).toStringList();
+        for (const auto& path : recent) {
             auto* item = new QListWidgetItem(style()->standardIcon(QStyle::SP_FileIcon),
-                                             QFileInfo(path).fileName(), recent_list_);
+                                             recent_label(recent, path), recent_list_);
             item->setData(Qt::UserRole, path);
             item->setToolTip(path);
             if (!QFileInfo(path).isFile())
@@ -2952,12 +3090,29 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto_skin->setObjectName(QStringLiteral("preferences-auto-skin"));
     auto_skin->setChecked(automatic_skin_);
     general->addRow(auto_skin);
+    auto* scale_form = page(ui("Scaling"), QStyle::SP_DesktopIcon);
+    const auto program_font = [this] {
+        if (!observation().loaded)
+            return ProgramFont{};
+        return runtime_.call(
+            [](Session& session) { return ProgramFont(session.machine().flash_image()); });
+    };
     auto* scaling = new QComboBox(&dialog);
     scaling->setObjectName("pixel-scaling");
-    scaling->addItems(
-        {ui("Pixel coverage"), ui("Nearest neighbor"), ui("Bilinear"), ui("Sharp pixels")});
+    scaling->addItems({ui("Pixel coverage"), ui("Nearest neighbor"), ui("Bilinear"),
+                       ui("Sharp pixels"), QStringLiteral("Smoothstep"), QStringLiteral("Scale2x"),
+                       QStringLiteral("Scale3x")});
     scaling->setCurrentIndex(int(pixels::filter()));
-    general->addRow(ui("Scaling algorithm"), scaling);
+    scale_form->addRow(ui("Scaling algorithm"), scaling);
+    auto* lcd_sample = new ScalingPreview(sample_screen(rendered(), display_.current()), &dialog);
+    lcd_sample->setObjectName("scaling-lcd");
+    auto* glyph_sample =
+        new ScalingPreview(sample_glyphs(program_font(), palette().text().color().rgb()), &dialog);
+    glyph_sample->setObjectName("scaling-glyphs");
+    scale_form->addRow(ui("LCD"), lcd_sample);
+    scale_form->addRow(ui("Glyphs"), glyph_sample);
+    for (auto* sample : {lcd_sample, glyph_sample})
+        connect(scaling, &QComboBox::currentIndexChanged, sample, &ScalingPreview::select);
 
     auto* status = page(ui("Status bar"), QStyle::SP_FileDialogListView);
     const std::array fields{std::pair{model_status_, ui("Processor")},
@@ -3172,12 +3327,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* editor_form = page(ui("Editor"), QStyle::SP_FileIcon);
     auto* colors = new QGroupBox(ui("Color schemes"), &dialog);
     colors->setObjectName("editor-color-section");
-    edit_colors(new QFormLayout(colors), draft, editor_language, [this] {
-        if (!observation().loaded)
-            return ProgramFont{};
-        return runtime_.call(
-            [](Session& session) { return ProgramFont(session.machine().flash_image()); });
-    });
+    edit_colors(new QFormLayout(colors), draft, editor_language, program_font);
     editor_form->addRow(colors);
     auto* python = new QGroupBox("Python", &dialog);
     python->setObjectName("editor-python-section");
@@ -3193,7 +3343,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         if (auto* label = group->labelForField(control))
             label->setToolTip(hint);
     };
-    tip(general, scaling,
+    tip(scale_form, scaling,
         ui("Scale the LCD and native BASIC glyphs. Screenshots and recordings keep the original "
            "pixels."));
     tip(general, language, ui("Change the language of menus, dialogs and help."));
@@ -3357,8 +3507,9 @@ void CalculatorWindow::rebuild_recent() {
         const QSettings settings;
         const auto recent = settings.value(QStringLiteral("recentBackups")).toStringList();
         for (const auto& path : recent) {
-            auto* action = recent_menu_->addAction(QFileInfo(path).fileName(), this,
-                                                   [this, path] { load_path(path); });
+            auto* action = recent_menu_->addAction(
+                recent_label(recent, path).replace(QLatin1Char('&'), QStringLiteral("&&")), this,
+                [this, path] { load_path(path); });
             action->setToolTip(path);
             action->setEnabled(QFileInfo::exists(path));
         }
@@ -3416,6 +3567,10 @@ void CalculatorWindow::convert_sd_image() {
 bool CalculatorWindow::save_sd() {
     const bool running = observation().running;
     set_running(false);
+    if (observation().sd_busy) {
+        set_running(running);
+        return false;
+    }
     auto path = QFileDialog::getSaveFileName(this, ui("Export SD image…"), file_dialog_directory(),
                                              ui("SD image (*.img)"), nullptr,
                                              QFileDialog::DontConfirmOverwrite);
@@ -3695,7 +3850,14 @@ void CalculatorWindow::save_state() {
         try {
             const WaitCursor busy;
             save_state_file(dialog.selectedFiles().front());
-            note(ui("State saved."));
+            if (observation().sd_file_backed) {
+                const auto message =
+                    ui("State saved. Restore with the same SD contents and access mode.");
+                note(message);
+                storage_panel_->on_status(message);
+            } else {
+                note(ui("State saved."));
+            }
         } catch (const std::exception& e) {
             QMessageBox::critical(this, ui("State save refused"), localized_error(e.what()));
         }
@@ -4165,7 +4327,7 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                 return path.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive);
             });
         if (requested_main.value_or(false) && !offer_main)
-            throw Fault("Select G1M program archives for main memory.");
+            throw Fault("Select G1M archives for main memory.");
         QComboBox* destination = nullptr;
         if (offer_main) {
             destination = new QComboBox(&preview);
@@ -4185,14 +4347,14 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         list->setSelectionMode(QAbstractItemView::NoSelection);
         list->setSpacing(5);
         list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        std::set<std::string> names;
+        std::set<std::pair<u8, std::string>> names;
         std::vector<StorageFile> current;
         if (offer_main) {
             current = runtime_.call(
                 [](Session& session) { return session.machine().main_memory_files(); });
             for (const auto& file : current)
-                if (main_memory_path(file).category == "PROGRAM")
-                    names.insert(file.name.substr(0, file.name.size() - 4));
+                if (editable_g1m_file(file))
+                    names.emplace(file.data[68], file.name.substr(0, file.name.size() - 4));
         }
         for (const auto& file : files) {
             const auto filename = QString::fromStdString(file.name);
@@ -4246,21 +4408,30 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
 
                 line->setAlignment(artwork, Qt::AlignTop);
                 try {
-                    const auto programs = inspect_g1m_programs(file.data);
+                    const auto records = inspect_g1m_records(file.data);
                     artwork->setObjectName(QStringLiteral("g1m-program-icon"));
-                    auto* count =
-                        new QLabel(ui("BASIC programs: %1").arg(qulonglong(programs.size())), row);
+                    QStringList categories;
+                    for (const auto type : {1, 5, 6, 7}) {
+                        const auto number = std::ranges::count(records, type, &G1mRecord::type);
+                        if (number)
+                            categories << (type == 1   ? ui("BASIC programs: %1")
+                                           : type == 5 ? QStringLiteral("LIST × %1")
+                                           : type == 6 ? QStringLiteral("MAT × %1")
+                                                       : QStringLiteral("PICTURE × %1"))
+                                              .arg(number);
+                    }
+                    auto* count = new QLabel(categories.join(QStringLiteral("   ")), row);
                     count->setObjectName(QStringLiteral("g1m-program-count"));
                     info->addWidget(count);
                     auto* details = new QGridLayout;
                     details->setColumnStretch(0, 1);
                     details->setVerticalSpacing(2);
                     int index = 0;
-                    for (const auto& program : programs) {
-                        auto* label = new QLabel(QString::fromStdString(program.name), row);
+                    for (const auto& record : records) {
+                        auto* label = new QLabel(g1m_label(record.type, record.name), row);
                         label->setTextFormat(Qt::PlainText);
                         details->addWidget(label, index, 0);
-                        if (offer_main && !names.insert(program.name).second) {
+                        if (offer_main && !names.emplace(record.type, record.name).second) {
                             auto* warning = new QLabel(ui("Name conflict"), row);
                             details->addWidget(warning, index, 1);
                             warning->setVisible(destination->currentIndex() == 1);
@@ -4269,14 +4440,18 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                                         warning->setVisible(target_index == 1);
                                     });
                         }
-                        details->addWidget(new QLabel(display_size(program.size), row), index, 2,
+                        details->addWidget(new QLabel(display_size(record.size), row), index, 2,
                                            Qt::AlignRight);
                         ++index;
                     }
                     info->addLayout(details);
                 } catch (const Fault& error) {
-                    // A mixed, protected or unfamiliar archive can still be
-                    // transferred intact to storage memory.
+                    // The untouched archive is still valid as an ordinary storage file.
+                    if (destination) {
+                        destination->setCurrentIndex(0);
+                        if (auto* model = qobject_cast<QStandardItemModel*>(destination->model()))
+                            model->item(1)->setEnabled(false);
+                    }
                     auto* warning = new QLabel(localized_error(error.what()), row);
                     warning->setTextFormat(Qt::PlainText);
                     warning->setWordWrap(true);
@@ -4387,10 +4562,10 @@ void CalculatorWindow::finish_import() {
         if (count >= import_total_)
             message = ui("Verifying imported files…");
         else if (import_progress_->maximum())
-            message = (import_programs_ ? ui("Importing program %1 of %2…")
-                                        : ui("Importing file %1 of %2…"))
-                          .arg(count + 1)
-                          .arg(import_total_);
+            message =
+                (import_programs_ ? ui("Importing item %1 of %2…") : ui("Importing file %1 of %2…"))
+                    .arg(count + 1)
+                    .arg(import_total_);
         else if (import_total_ > 1)
             message = ui("Importing %1 items…").arg(import_total_);
         import_progress_->setLabelText(message);

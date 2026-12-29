@@ -2,6 +2,22 @@
 #include "emu98/session.hpp"
 
 namespace emu98 {
+// One native record, in file order. Program names are UTF-8. Other data
+// keeps the calculator's fixed identity (e.g. 2LIST3 or MAT_A).
+struct G1mRecord {
+    std::string name;
+    u8 type;
+    u32 size;
+};
+std::vector<G1mRecord> inspect_g1m_records(std::span<const u8> data);
+// Only call on single-record files from Machine::main_memory_files().
+// External archives must be validated with inspect_g1m_records().
+inline bool editable_g1m_file(const StorageFile& file) {
+    if (!file.name.ends_with(".g1m") || file.data.size() < 76)
+        return false;
+    const auto type = file.data[68];
+    return type == 1 || type == 5 || type == 6 || type == 7;
+}
 // One choice in the native conflict picker. Source and record indexes are
 // zero-based. The UTF-8 name may differ when retaining both versions.
 struct ProgramSelection {

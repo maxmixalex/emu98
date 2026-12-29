@@ -1,4 +1,4 @@
-# 6. 简单语句
+# 7. 简单语句
 
 简单语句占一个逻辑行。分号可以分隔同一逻辑行中的多条简单语句。表达式语句执行求值，脚本不会自动显示求值结果。
 
@@ -12,7 +12,7 @@ return_stmt ::= "return" [expression_list]
 
 <a id="section-1"></a>
 
-## 6.1. 赋值目标
+## 7.1. 赋值目标
 
 `target = expression`
 
@@ -27,9 +27,22 @@ print(items)  # [10, 13]
 
 先得到 1 和 13。写入 i 后再计算第二个目标的下标，因此改写的是 items[1]。解包时若元素个数与目标不符，会引发 ValueError。
 
+**切片赋值**　对列表的连续区域赋值时，替换序列的长度可以与原区域不同。赋给空切片可插入元素，赋入空列表可删除区域。原列表对象保持不变，所有别名都能看到新的长度。
+
+```python
+a = [10, 40]
+b = a
+a[1:1] = (20, 30)
+print(b)  # [10, 20, 30, 40]
+a[1:3] = []
+print(b)  # [10, 40]
+```
+
+在 OS 3.50 上，列表和元组可直接作为连续切片赋值的右侧。若右侧是生成器，先用 `list` 收集各项。直接传入生成器会引发 `TypeError`。读取 `a[::2]` 可以成功，给同一切片赋值或执行 `del a[::2]` 则引发 `NotImplementedError`。
+
 <a id="section-2"></a>
 
-## 6.2. 增强赋值
+## 7.2. 增强赋值
 
 `target += expression` 只定位目标一次。列表可以原地扩展，别名也能看到结果。整数相加会产生一个新整数。`-=`、`*=`、`//=` 等使用对应的运算。
 
@@ -46,7 +59,7 @@ print(b, a is b)  # [1, 2] False
 
 <a id="section-3"></a>
 
-## 6.3. del
+## 7.3. del
 
 `del name` 移除绑定。`del seq[i]` 删除一个可变序列元素，后面的元素左移。`del mapping[key]` 删除键值对，缺键时引发 KeyError。删除某个名称之后，其他名称仍可引用同一对象。
 
@@ -62,13 +75,19 @@ print(values)  # [4, 8]
 
 <a id="section-4"></a>
 
-## 6.4. pass
+## 7.4. pass
 
 `pass` 无操作。语法要求语句块时可用它占位。循环中的 pass 会继续执行本轮剩余语句，`continue` 才会跳到下一轮。
 
+```text
+pass_stmt ::= "pass"
+```
+
+仅含注释或空行的缩进区域不构成语句组。占位的函数体中可写 `pass`，调用时仍会按正常规则返回 `None`。若函数不应被调用，可以显式引发 `NotImplementedError`。
+
 <a id="section-5"></a>
 
-## 6.5. assert 语句
+## 7.5. assert 语句
 
 `assert test, message` 先求值测试表达式。结果为假时才求值消息表达式，并以该值引发 `AssertionError`。消息可省略。
 
@@ -76,25 +95,43 @@ print(values)  # [4, 8]
 
 <a id="section-6"></a>
 
-## 6.6. return 与 yield 语句
+## 7.6. return 与 yield 语句
 
 `return` 结束当前函数调用并把结果传给调用方。省略表达式时返回 `None`。`yield` 将值交给生成器的调用方，同时挂起执行帧。二者的差异见[生成器](python-08-functions.zh_CN.md)。
 
+```text
+return_stmt ::= "return" [expression_list]
+yield_stmt  ::= yield_expression
+yield_expression ::= "yield" [expression_list | "from" expression]
+```
+
+`return` 必须在函数体中。若有尚未退出的 `finally` 子句，先保存返回表达式的值，待清理结束才把它交给调用方。`yield` 可以作为表达式出现。`v = yield x` 先把 `x` 交给调用者，恢复执行后才绑定 `v`。其值由 [send](python-12-methods.zh_CN.md#api-generator.send) 提供。
+
 <a id="section-7"></a>
 
-## 6.7. break 与 continue 语句
+## 7.7. break 与 continue 语句
 
 `break` 终止最近的外围循环。`continue` 开始其下一次迭代。这两条语句都不能跨越函数或类定义去控制外层的循环。循环的 `else` 子句见[复合语句](python-07-flow.zh_CN.md)。
 
 <a id="section-8"></a>
 
-## 6.8. 其他简单语句
+## 7.8. 其他简单语句
 
-`raise` 的形式及传播规则见[异常](python-09-errors.zh_CN.md)。`import` 和 `from` 的名称绑定见[导入系统](python-10-modules.zh_CN.md)。`global` 和 `nonlocal` 声明的作用范围见[执行模型](python-04-scope.zh_CN.md)。
+```text
+raise_stmt    ::= "raise" [expression ["from" expression]]
+global_stmt   ::= "global" identifier ("," identifier)*
+nonlocal_stmt ::= "nonlocal" identifier ("," identifier)*
+```
+
+`raise` 指定异常类或实例。处理异常过程中省略实参时，重新引发当前异常。传播顺序和处理器的匹配见[异常](python-09-errors.zh_CN.md)。
+
+`global` 和 `nonlocal` 是对整个代码块生效的声明。前者使赋值写入定义该函数的模块，后者使赋值写入最近的外围函数已有的绑定。若不存在这样的外围函数绑定，`nonlocal` 会在编译时引发 `SyntaxError`。参见[名称解析](python-04-scope.zh_CN.md#section-3)。
+
+`import m as n` 将模块对象绑定到 `n`。`from m import v as n` 将属性 `m.v` 的当前值绑定到 `n`。如果多个导入项中有一项失败，先前已经完成的导入仍然有效。模块怎样查找和初始化，见[导入系统](python-10-modules.zh_CN.md)。
 
 <a id="section-9"></a>
 
-## 6.9. 多重赋值和解包
+## 7.9. 多重赋值和解包
 
 `a = b = []` 只创建一个列表。`a, b = [], []` 创建两个。解包时，目标数量应与右侧提供的值相同。有星号的目标则收集其余值，结果为一个列表。
 
@@ -121,3 +158,15 @@ except IndexError:
 ```
 
 这里解包本身成功。列表中没有第 1 号位置，所以写入 `row[1]` 失败。若共享数据只能接收完整有效的记录，先解包到局部名称，并检查所有目标下标。
+
+<a id="section-10"></a>
+
+## 7.10. 表达式语句
+
+```text
+expression_stmt ::= expression_list
+```
+
+表达式语句先完成求值。在文件中，结果随后被丢弃，函数调用产生的副作用保留。例如 `values.sort()` 修改列表，`sorted(values)` 构造新列表。若这两条调用都是独立的表达式语句，只有前者能改变 `values` 的内容。
+
+在 SHELL 中，解释器显示非 `None` 的表达式结果。`print("A")` 写出字符后返回 `None`，所以屏幕没有额外的结果行。文件和交互命令的区别见[交互式输入](python-toplevel.zh_CN.md#section-3)。

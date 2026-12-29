@@ -71,5 +71,3 @@ SELECT CASE Calc.Rom.Series
         END IF
 END SELECT
 ```
-
-[目录](macro.zh_CN.md)　[‹ 时间与等待语句](macro-03-time.zh_CN.md)　[子过程定义与调用 ›](macro-05-calls.zh_CN.md)

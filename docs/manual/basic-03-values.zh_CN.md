@@ -31,5 +31,3 @@ target     ::= variable | list_item | matrix_item | list | matrix | string_var
 | `Fix`　`Sci`　`Norm` | 指定小数位数、科学记数有效位数或常规显示。 |
 | `Rnd` | 按显示精度舍入数值。仅改变显示精度会保留内部额外位。 |
 | `Dec`　`Hex`　`Bin`　`Oct` | 在进制计算模式选择进制。小写位运算命令与逻辑命令各有编码。 |
-
-[目录](basic.zh_CN.md)　[‹ 词法分析与记号流](basic-02-tokens.zh_CN.md)　[语句与求值顺序 ›](basic-04-statements.zh_CN.md)

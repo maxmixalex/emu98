@@ -916,8 +916,7 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         static const QRegularExpression declaration(
             R"(^(?:import|from)\b|(?:^|\s)(?:class|def|as)$)");
         if (member_of.isEmpty() && name.size() >= 2 && !prefix.endsWith('.') &&
-            !declaration.match(prefix).hasMatch() && !prefix.contains('#') &&
-            !prefix.endsWith('"') && !prefix.endsWith('\'')) {
+            !declaration.match(prefix).hasMatch() && programs::python_code_at(source, line, col)) {
             static const QRegularExpression annotation(R"((?::|->)\s*[\w.,\[\] ]*$)");
             const auto suggestions = import_candidates(
                 source, name, uri.endsWith(".pyi") && annotation.match(prefix).hasMatch());

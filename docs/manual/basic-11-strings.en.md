@@ -49,5 +49,3 @@ P is 4. Omitting the length in StrMid takes the suffix starting at P. The result
 ## StrJoin
 
 `StrJoin(a,b)` and `a+b` return a new string in operand order. String positions count calculator characters. Debugger file offsets count encoded bytes. Keep the two units separate.
-
-[Table of contents](basic.en.md)　[‹ Lists and matrices](basic-10-arrays.en.md)　[Graphics and coordinate systems ›](basic-12-graphics.en.md)

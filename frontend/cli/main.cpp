@@ -720,6 +720,40 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 << '}';
         }
         out << "]}\n";
+    } else if (cmd == "main-list") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        const auto files = session.main_memory_files();
+        out << "{\"entries\":[";
+        bool first = true;
+        for (const auto& file : files) {
+            if (!first)
+                out << ',';
+            first = false;
+            const auto path = main_memory_path(file);
+            out << "{\"directory\":" << json_string(path.category)
+                << ",\"name\":" << json_string(path.name) << ",\"size\":" << file.data.size()
+                << '}';
+        }
+        out << "]}\n";
+    } else if (cmd == "main-export") {
+        std::string destination, extra;
+        if (!(in >> std::quoted(a) >> std::quoted(b) >> std::quoted(destination)) || b.empty() ||
+            destination.empty() || (in >> extra))
+            throw Fault("Expected main memory category, file name and output path");
+        const auto files = session.main_memory_files();
+        const MainMemoryPath path{a, b};
+        const StorageFile* match = nullptr;
+        for (const auto& file : files) {
+            if (main_memory_path(file) != path)
+                continue;
+            if (match)
+                throw Fault("Ambiguous main memory path");
+            match = &file;
+        }
+        if (!match)
+            throw Fault("Main memory file not found");
+        output(destination, match->data);
     } else if (cmd == "storage-list") {
         const auto catalog = session.storage_catalog();
         out << "{\"free_bytes\":" << catalog.free_bytes;
@@ -1045,7 +1079,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 66> commands{"status",
+    constexpr std::array<std::string_view, 73> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -1079,6 +1113,13 @@ void agent_session(Session& session) {
                                                         "cold-restart",
                                                         "storage-import",
                                                         "main-import",
+                                                        "main-list",
+                                                        "main-export",
+                                                        "watch-list",
+                                                        "watch-add",
+                                                        "watch-remove",
+                                                        "watch-clear",
+                                                        "watch-resume",
                                                         "storage-list",
                                                         "storage-export",
                                                         "call-stack-capture",
@@ -1111,12 +1152,12 @@ void agent_session(Session& session) {
                                                         "port-write",
                                                         "capabilities",
                                                         "quit"};
-    constexpr std::array<std::string_view, 18> observational{
+    constexpr std::array<std::string_view, 20> observational{
         "status",           "profile",        "snapshot-base",     "peek",
         "memory-read",      "disassemble",    "break-list",        "storage-list",
         "call-stack-list",  "basic-scalars",  "break-if-list",     "freeze-list",
         "port-list",        "basic-programs", "basic-debug-state", "basic-arrays",
-        "basic-array-read", "basic-strings"};
+        "basic-array-read", "basic-strings",  "watch-list",        "main-list"};
     bool faulted = false;
     for (;;) {
         std::string line;
@@ -1152,13 +1193,13 @@ void agent_session(Session& session) {
             }
             std::ostringstream result;
             if (cmd == "capabilities") {
-                result << "{\"transport\":1,\"max_cycles\":50000000";
+                result << "{\"transport\":1,\"max_cycles\":50000000,\"watchpoints\":true";
                 if (session.machine().profile.id == giii_sh4a_research.id)
                     result << ",\"research_giii\":true,\"storage\":true,\"sd\":false,"
                               "\"basic_debugger\":true";
                 if (session.machine().profile.architecture == CpuArchitecture::sh4a &&
                     session.machine().board != BoardVariant::fd10_pro)
-                    result << ",\"main_programs\":true";
+                    result << ",\"main_programs\":true,\"main_files\":true";
                 result << '}';
             } else {
                 running_guest = cmd == "wait" || cmd == "step-cycle";
@@ -1304,6 +1345,10 @@ int main(int argc, char** argv) {
                    "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
                    "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                    "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
+                   "Main memory replay: main-list | main-import FILE ... | main-export CATEGORY "
+                   "NAME OUTPUT\n"
+                   "Watchpoints: watch-add ADDRESS LENGTH read|write|access | watch-list | "
+                   "watch-remove INDEX | watch-clear | watch-resume\n"
                    "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
                    "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
                    "serial-tx | serial-status\n";

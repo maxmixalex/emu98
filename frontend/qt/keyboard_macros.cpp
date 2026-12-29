@@ -21,6 +21,8 @@
 #include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QStyleOption>
+#include <QStyledItemDelegate>
+#include <QMouseEvent>
 #include <QSettings>
 #include <QStyle>
 #include <QPlainTextEdit>
@@ -308,6 +310,8 @@ class KeypadShade final : public QWidget {
         setObjectName(QStringLiteral("macro-keypad-shade"));
         setAttribute(Qt::WA_NoMousePropagation);
         body->installEventFilter(this);
+        if (auto* face = dynamic_cast<Faceplate*>(body))
+            face->shade_legends(true);
         place();
         show();
         raise();
@@ -448,6 +452,8 @@ void CalculatorWindow::close_playback() {
     playback_action_ = nullptr;
     playback_ = nullptr;
     if (keypad_shade_) {
+        if (auto* face = dynamic_cast<Faceplate*>(keypad_shade_->parentWidget()))
+            face->shade_legends(false);
         keypad_shade_->hide();
         keypad_shade_->deleteLater();
     }
@@ -629,32 +635,81 @@ class MacroDialog final : public QDialog {
             QDialog::reject();
     }
 };
-// Some native styles paint the branch gutter using the base brush even on
-// a selected row. Let the row selection extend under the disclosure arrow.
-class MacroPreview final : public QTreeWidget {
+// Leave the entire cell to the native item style, including hover and
+// inactive selection. Indent its transparent decoration instead of painting
+// a separate branch gutter in a different colour.
+constexpr int branch_width = 18;
+int branch_offset(QModelIndex index) {
+    int x = 0;
+    while (index.parent().isValid()) {
+        x += branch_width;
+        index = index.parent();
+    }
+    return x;
+}
+class OperationDelegate final : public QStyledItemDelegate {
   public:
-    using QTreeWidget::QTreeWidget;
+    explicit OperationDelegate(QTreeWidget* tree) : QStyledItemDelegate(tree), tree_(tree) {}
 
   protected:
-    void drawBranches(QPainter* painter, const QRect& area,
-                      const QModelIndex& index) const override {
-        if (!selectionModel()->isSelected(index)) {
-            QTreeWidget::drawBranches(painter, area, index);
-            return;
+    void initStyleOption(QStyleOptionViewItem* opt, const QModelIndex& index) const override {
+        QStyledItemDelegate::initStyleOption(opt, index);
+        const auto node = index.siblingAtColumn(0);
+        const bool parent = index.model()->hasChildren(node);
+        const int x = branch_offset(index);
+        const int extent = tree_->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, tree_);
+        const int offset = x + branch_width;
+        const QSize size(offset + (opt->icon.isNull() ? 0 : extent), extent);
+        const auto ratio = tree_->devicePixelRatioF();
+        QPixmap pix(size * ratio);
+        pix.setDevicePixelRatio(ratio);
+        pix.fill(Qt::transparent);
+        QPainter p(&pix);
+        if (parent) {
+            QStyleOption opt_branch;
+            opt_branch.initFrom(tree_);
+            opt_branch.rect = QRect(x, 0, branch_width, extent);
+            opt_branch.state = QStyle::State_Children | QStyle::State_Item | QStyle::State_Enabled;
+            if (tree_->isExpanded(node))
+                opt_branch.state |= QStyle::State_Open;
+            if (opt->state & QStyle::State_Selected)
+                opt_branch.state |= QStyle::State_Selected;
+            tree_->style()->drawPrimitive(QStyle::PE_IndicatorBranch, &opt_branch, &p, tree_);
         }
-        painter->fillRect(area, palette().highlight());
-        if (!model()->hasChildren(index))
-            return;
-        QStyleOption opt;
-        opt.initFrom(this);
-        opt.rect = QStyle::visualRect(
-            layoutDirection(), area,
-            QRect(area.right() - indentation() + 1, area.top(), indentation(), area.height()));
-        opt.state |= QStyle::State_Children | QStyle::State_Item | QStyle::State_Selected;
-        if (isExpanded(index))
-            opt.state |= QStyle::State_Open;
-        opt.palette.setColor(QPalette::Text, palette().highlightedText().color());
-        style()->drawPrimitive(QStyle::PE_IndicatorBranch, &opt, painter, this);
+        if (!opt->icon.isNull())
+            opt->icon.paint(&p, QRect(offset, 0, extent, extent));
+        p.end();
+        opt->icon = QIcon(pix);
+        opt->decorationSize = size;
+        opt->features |= QStyleOptionViewItem::HasDecoration;
+    }
+
+  private:
+    QTreeWidget* tree_;
+};
+class MacroPreview final : public QTreeWidget {
+  public:
+    explicit MacroPreview(QWidget* parent) : QTreeWidget(parent) {
+        setIndentation(0);
+        setRootIsDecorated(false);
+        setItemDelegateForColumn(2, new OperationDelegate(this));
+    }
+
+  protected:
+    void drawBranches(QPainter*, const QRect&, const QModelIndex&) const override {}
+    void mousePressEvent(QMouseEvent* event) override {
+        const auto pos = event->position().toPoint();
+        const auto index = indexAt(pos);
+        if (event->button() == Qt::LeftButton && index.column() == 2) {
+            const auto node = index.siblingAtColumn(0);
+            const int x = pos.x() - visualRect(index).left() - branch_offset(index);
+            if (x >= 0 && x < branch_width + 4 && model()->hasChildren(node)) {
+                setExpanded(node, !isExpanded(node));
+                event->accept();
+                return;
+            }
+        }
+        QTreeWidget::mousePressEvent(event);
     }
 };
 void preview_line(QTreeWidgetItem* row, int line, const QString& source,
@@ -759,9 +814,7 @@ void CalculatorWindow::manage_macros(bool play) {
     operation_font.setStyleStrategy(QFont::PreferNoShaping);
     preview->setFont(operation_font);
     preview->setHeaderLabels({ui("Line"), ui("Time (ms)"), ui("Operation")});
-    preview->setRootIsDecorated(true);
     preview->setTreePosition(2);
-    preview->setIndentation(18);
     preview->setExpandsOnDoubleClick(false);
     preview->setAlternatingRowColors(true);
     preview->setUniformRowHeights(true);
@@ -851,6 +904,19 @@ void CalculatorWindow::manage_macros(bool play) {
     QTimer timer(&dialog);
     timer.setSingleShot(true);
     std::vector<QTreeWidgetItem*> rows;
+    // QTextBlock follows edits before the block. Keep it across hidden
+    // validations, which clear the view without immediately rebuilding it.
+    QList<QTextBlock> row_blocks, collapsed;
+    const auto remember_folds = [&] {
+        if (rows.empty())
+            return;
+        collapsed.clear();
+        for (qsizetype i = 0; i < row_blocks.size(); ++i) {
+            auto* row = rows.at(std::size_t(i));
+            if (row->childCount() && !row->isExpanded() && row_blocks[i].isValid())
+                collapsed.append(row_blocks[i]);
+        }
+    };
     const auto render_rows = [&](const std::vector<macros::PreviewLine>* lines) {
         const auto& structure = editor->structure();
         if (structure.empty())
@@ -868,6 +934,7 @@ void CalculatorWindow::manage_macros(bool play) {
             auto* row = parent < 0 ? new QTreeWidgetItem(preview)
                                    : new QTreeWidgetItem(rows.at(std::size_t(parent)));
             rows.push_back(row);
+            row_blocks.append(block);
             if (lines) {
                 preview_line(row, int(i) + 1, block.text(), lines->at(i));
             } else {
@@ -876,12 +943,20 @@ void CalculatorWindow::manage_macros(bool play) {
                 row->setText(2, block.text());
             }
         }
-        preview->expandAll();
+        QSet<int> folded;
+        for (const auto& line : std::as_const(collapsed))
+            if (line.isValid())
+                folded.insert(line.blockNumber());
+        for (qsizetype i = 0; i < row_blocks.size(); ++i)
+            if (auto* item = rows.at(std::size_t(i)); item->childCount())
+                item->setExpanded(!folded.contains(int(i)));
     };
     const auto refresh_preview = [&](bool render = true) {
         timer.stop();
         run->setEnabled(false);
         save->setEnabled(false);
+        remember_folds();
+        row_blocks.clear();
         rows.clear();
         preview->clear();
         status->clear();
@@ -893,10 +968,12 @@ void CalculatorWindow::manage_macros(bool play) {
             std::vector<macros::PreviewLine> lines;
             const auto program = macros::compile(script, context(guest), render ? &lines : nullptr);
             u64 elapsed = 0;
+            int taps = 0;
             QString missing;
             int error_line = 0;
             for (const auto& step : program.steps) {
                 elapsed += u64(step.milliseconds);
+                taps += int(step.op == macros::Op::tap);
                 for (const auto& key : step.keys)
                     if (missing.isEmpty() &&
                         std::ranges::find(bindings, key.toStdString(), &KeyBinding::name) ==
@@ -915,7 +992,12 @@ void CalculatorWindow::manage_macros(bool play) {
             } else if (program.truncated)
                 status->setText(
                     ui("Preview limited to the first %1 operations.").arg(program.steps.size()));
-            else
+            else if (taps) {
+                auto summary = ui("%1 taps").arg(taps);
+                if (elapsed)
+                    summary += QStringLiteral("  +  ") + ui("%1 ms").arg(qulonglong(elapsed));
+                status->setText(summary);
+            } else
                 status->setText(
                     ui("%1 operations, %2 ms").arg(program.steps.size()).arg(qulonglong(elapsed)));
             save->setEnabled(!editor->isReadOnly() && editor->document()->isModified());
@@ -950,6 +1032,8 @@ void CalculatorWindow::manage_macros(bool play) {
         const bool user = path.startsWith(QStringLiteral("data:user/"));
         rename->setEnabled(user);
         remove->setEnabled(user);
+        collapsed.clear();
+        row_blocks.clear();
         editor->detach_external();
         editor->setReadOnly(!user);
         undo->setEnabled(false);
@@ -1003,6 +1087,8 @@ void CalculatorWindow::manage_macros(bool play) {
         refresh_preview();
     };
     auto commit = [&] {
+        if (!editor->sync_external())
+            return false;
         try {
             write(path, editor->toPlainText());
             return true;
@@ -1012,6 +1098,8 @@ void CalculatorWindow::manage_macros(bool play) {
         }
     };
     dialog.may_leave = [&] {
+        if (!editor->sync_external(true))
+            return false;
         if (!editor->document()->isModified())
             return true;
         const auto choice =
@@ -1111,7 +1199,12 @@ void CalculatorWindow::manage_macros(bool play) {
     };
     handle(create, [&] { create_file(QStringLiteral("TAP EXE\n")); });
     connect(copy, &QAction::triggered, &dialog,
-            checked_action([&] { create_file(editor->toPlainText()); }, false));
+            checked_action(
+                [&] {
+                    if (editor->sync_external())
+                        create_file(editor->toPlainText());
+                },
+                false));
     const auto replace_recent = [&](const QString& target) {
         QSettings settings;
         auto recent = settings.value(recent_key).toStringList();
@@ -1157,7 +1250,7 @@ void CalculatorWindow::manage_macros(bool play) {
     handle(
         run,
         [&] {
-            if (editor->document()->isModified() && !commit())
+            if (!editor->sync_external() || (editor->document()->isModified() && !commit()))
                 return;
             chosen = path;
             dialog.accept();

@@ -65,6 +65,24 @@ print(calls, history)  # 2 [3, 5]
 
 `calls` belongs to the module where `remember` was defined. Importing that function into another module and defining a second `calls` there leaves the first binding unchanged. A `nonlocal` declaration must instead identify a binding in an enclosing function. A module-level variable does not satisfy that requirement.
 
+The following program binds `step` in three namespaces. An unqualified `step` in the method refers to the global. `self.step` performs attribute lookup, using the class attribute when the instance has no such attribute.
+
+```python
+step = 1
+class Scale:
+    step = 2
+    def settings(self):
+        return step, self.step
+
+a = Scale()
+b = Scale()
+a.step = 3
+print(a.settings())  # (1, 3)
+print(b.settings())  # (1, 2)
+```
+
+Executing `step = 4` at module scope changes the first result component in both calls to 4. Setting `Scale.step = 4` instead changes only the second component read by `b`. Instance `a` retains its own attribute.
+
 <a id="section-4"></a>
 
 ## 4.4. Closure lifetime
@@ -113,3 +131,23 @@ The first three functions read `k` when called, after the loop has finished. Eac
 ## 4.6. Exceptions and stack unwinding
 
 When an exception occurs, the interpreter searches the current frame for a matching handler. An unhandled exception propagates to the caller. Each applicable `finally` clause runs on the way out. See [Exceptions](python-09-errors.en.md).
+
+<a id="section-7"></a>
+
+## 4.7. Dynamic execution
+
+A string passed to [exec](python-11-builtins.en.md#api-exec) forms a separate code block. Its assignments do not participate in deciding which names are local when compiling the enclosing function. Explicit namespace dictionaries let evaluations share selected bindings.
+
+```python
+base = {"scale": 2}
+row = {"x": 7}
+exec("y = scale * x", base, row)
+print(row["y"])                  # 14
+row["scale"] = 3
+print(eval("scale*x", base, row))  # 21
+print(base["scale"])             # 2
+```
+
+The first dynamic statement finds `x` in the local dictionary `row`, looks up `scale` in the global dictionary `base` and writes `y` to `row`. After the local binding of `scale` is added, the second lookup ends there. With a single dictionary, both lookups use the same namespace.
+
+A `global` declaration applies only to code compiled with that declaration. It cannot change the binding rules of a function enclosing a dynamic statement. See [Top-level components](python-toplevel.en.md) for the input forms accepted for files, interactive commands and expression evaluation.

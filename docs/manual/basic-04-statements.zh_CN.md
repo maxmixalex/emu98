@@ -13,7 +13,7 @@ suite     ::= statement (separator statement)*
 | --- | --- |
 | `expr→target` | 先计算 expr，成功后写入目标。`A+1→A` 读取旧值。 |
 | `first:second` | 顺序执行。分隔符自身不等待输入。 |
-| `expr◢` | 显示结果并暂停。按 EXE 后继续。 |
+| `expr◢` | 显示结果并暂停。按 `EXE` 后继续。 |
 | `"prompt"?→target` | 显示提示，读取输入并赋值。 |
 | `condition⇒statement` | 非零时执行紧随其后的一条语句。 |
 
@@ -41,5 +41,3 @@ A=1⇒B+2→B
 ## 语句边界
 
 产生式中的 `sep` 表示分隔符。引号内的分隔符属于字符串内容。输出分隔符显示前一项的结果，并暂停执行以等待输入。例如 `A⇒B◢:C◢` 仅在 A 非零时显示 B，随后总会显示 C。
-
-[目录](basic.zh_CN.md)　[‹ 表达式与赋值](basic-03-values.zh_CN.md)　[条件执行 ›](basic-05-tests.zh_CN.md)

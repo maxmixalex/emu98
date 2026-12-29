@@ -42,5 +42,3 @@ stop_stmt ::= "STOP"
 ## Static restrictions
 
 The parser resolves calls against all top-level definitions, including later definitions. Two definitions cannot bind the same name. A branch belongs to its innermost SELECT. A CASE label can occur only once within a SELECT.
-
-[Table of contents](macro.en.md)　[‹ Procedure definitions and calls](macro-05-calls.en.md)　[The recorder and the player ›](macro-07-playback.en.md)

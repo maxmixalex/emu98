@@ -7,8 +7,7 @@ The lexical analyzer splits the source into tokens. Logical lines determine the 
 ## 2.1. Line structure
 
 ```text
-line        ::= statement NEWLINE
-indentation ::= INDENT statement+ DEDENT
+newline ::= LF | CR LF | CR
 ```
 
 A physical line ends at a line terminator or the end of the file. Outside a string, `#` starts a comment extending to the end of the physical line. Lines containing only whitespace or comments do not change the indentation level.
@@ -36,6 +35,21 @@ print("done")
 ```
 
 The significant widths are 0, 4, 8, 4 and 0. The fourth physical line continues the call, so its alignment creates no new block. The string `"step"` is printed three times. The last line follows both loops and conditionals and runs once.
+
+A physical line can end with LF, CRLF or CR. The lexer emits `NEWLINE` at the end of a logical line. Rewriting the first example as `total = 12 + 18` leaves a single `NEWLINE` on the physical line containing `18` in either form.
+
+The next example shows the token stream for a suite. The parentheses after `NAME` and `NUMBER` give the spelling in the source. Relative indentation of successive logical lines determines `INDENT` and `DEDENT`.
+
+```text
+if x:
+    x += 1
+y = x
+
+"if" NAME(x) ":" NEWLINE
+INDENT NAME(x) "+=" NUMBER(1) NEWLINE
+DEDENT NAME(y) "=" NAME(x) NEWLINE
+ENDMARKER
+```
 
 <a id="section-2"></a>
 
@@ -85,12 +99,33 @@ print("label" "42", "label" + str(42))
 
 The zero byte is part of the data and counts towards the length. The last line constructs the same text twice, once from adjacent literals and once by evaluating an addition at run time.
 
+**Literal concatenation**　Only adjacent literals of the same kind are concatenated at compile time. Parentheses allow comments and physical line breaks between them. Mixing bytes and text in `b"A" "B"` raises `SyntaxError`. Concatenation involving a variable requires an explicit operator.
+
+```python
+prompt = ("Time "  # first part
+          "(ms)")
+print(prompt)        # Time (ms)
+print(b"A" b"B")     # b'AB'
+```
+
+| Source | Length | First element |
+| --- | --- | --- |
+| `"A\n"` | 2 | `"A"` |
+| `r"A\n"` | 3 | `"A"` |
+| `b"A\n"` | 2 | `65` |
+| `"\x41"` | 1 | `"A"` |
+
 <a id="section-4"></a>
 
 ## 2.4. Numeric literals
 
 ```text
 integer   ::= decimal | binary | octal | hexadecimal
+decimal   ::= digit+
+binary    ::= ("0b" | "0B") ("0" | "1")+
+octal     ::= ("0o" | "0O") ("0"..."7")+
+hexadecimal ::= ("0x" | "0X") hexdigit+
+hexdigit  ::= digit | "a"..."f" | "A"..."F"
 exponent  ::= ("e" | "E") ["+" | "-"] digit+
 point     ::= digit+ "." digit* | "." digit+
 float     ::= point [exponent] | digit+ exponent
@@ -103,8 +138,28 @@ The decimal point selects a floating-point literal even when the fractional part
 
 The calculator rejects digit separators in a numeric literal. On OS 3.50 both `1_000` and `0xA_F` raise `SyntaxError`. Write `1000` and `0xAF`. The underscore remains a valid character in a name such as `max_count`.
 
+OS 3.50 reads `012` as decimal 12. Octal `0o12` has decimal value 10. Omit unnecessary leading zeroes in decimal literals for files that must also parse on desktop Python 3. Preserve leading zeroes in identifiers such as `"012"` by using a string.
+
 <a id="section-5"></a>
 
 ## 2.5. Operators and delimiters
 
 Where more than one token is possible, the longest valid token is taken. For example, `**` in `a**b` is a single operator. See [Expressions](python-05-expressions.en.md) for associativity.
+
+Operators include both single punctuation marks and sequences of adjacent marks. `//` denotes floor division. A comment starts with `#`. The comparison operators `not in` and `is not` each consist of two keywords.
+
+```text
++   -   *   **   /   //   %
+<<  >>  &   |    ^   ~
+<   >   <=  >=   ==  !=
+```
+
+Delimiters separate parts of a construct. A comma can separate arguments or form an expression list. A colon can introduce a suite, separate keys and values or slice bounds, or introduce a parameter annotation. The following group also includes assignment, augmented assignment and the return annotation marker.
+
+```text
+(   )   [   ]   {   }   ,   :   .   ;   @   ->
+=   +=  -=  *=  /=  //= %=  **=
+<<= >>= &=  |=  ^=
+```
+
+`...` denotes the ellipsis object. OS 3.50 does not support assignment expressions with `:=`. To use one call result in both a test and its suite, save it in a separate assignment first.

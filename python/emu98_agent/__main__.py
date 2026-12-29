@@ -43,7 +43,7 @@ def serve(calc: Calculator, source: IO[str], output: IO[str]) -> None:
                 raw = source.readline(MAX_REQUEST + 1)
             response: dict[str, object] = {
                 "id": None,
-                "error": {"message": "Request exceeds limit"},
+                "error": {"code": "request_error", "message": "Request exceeds limit"},
             }
         else:
             response = respond(calc, raw)

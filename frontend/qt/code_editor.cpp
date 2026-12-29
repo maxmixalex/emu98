@@ -222,6 +222,8 @@ CodeEditor::CodeEditor(QWidget* parent)
     analysis_.setSingleShot(true);
     connect(&analysis_, &QTimer::timeout, this, [this] {
         refresh_folds();
+        if (language_.preview_color)
+            return;
         issues_ = lsp_.query("diagnostic", textCursor())["items"].toArray();
         analyze_tokens();
         mark_line();
@@ -289,7 +291,7 @@ void CodeEditor::set_type_hints(bool enabled) {
 QFont CodeEditor::hint_font() const {
     auto f = font();
     f.setPointSizeF(std::max(6.0, f.pointSizeF() * .85));
-    ink_style(Ink::inlay_type, language_.id).apply(f);
+    text_style(Ink::inlay_type).apply(f);
     return f;
 }
 int CodeEditor::hint_width(const QString& label) const {
@@ -297,7 +299,7 @@ int CodeEditor::hint_width(const QString& label) const {
 }
 void CodeEditor::analyze_tokens() {
     // Macro lexemes already use their language model directly in the highlighter.
-    if (language_.id != "casio-python" && !token_editor())
+    if (language_.preview_color || (language_.id != "casio-python" && !token_editor()))
         return;
     constexpr std::array roles{Ink::variable, Ink::function, Ink::parameter, Ink::property,
                                Ink::type,     Ink::module,   Ink::keyword,   Ink::number,
@@ -333,6 +335,10 @@ void CodeEditor::analyze_tokens() {
             annotations[line].append(TypeHint{position_in_line, label});
         }
     }
+    set_annotations(std::move(marks), std::move(annotations));
+}
+void CodeEditor::set_annotations(QHash<int, QList<Semantic>> marks,
+                                 QHash<int, QList<TypeHint>> annotations) {
     if (semantic_ == marks && annotations == type_hints_)
         return;
     type_hints_ = std::move(annotations);
@@ -1607,6 +1613,26 @@ void CodeEditor::watch_external(const QString& path, const QString& initial) {
     external_path_ = path;
     external_saved_ = initial;
     external_.start(700);
+}
+
+// A save, switch or close may run before the polling timer sees the last write.
+// Never remove an unreadable working copy without an explicit decision.
+bool CodeEditor::sync_external(bool allow_discard) {
+    if (external_path_.isEmpty() || isReadOnly())
+        return true;
+    failed_reads_ = 1;
+    if (read_external())
+        return true;
+    if (!allow_discard || external_warning_->isHidden())
+        return false;
+    if (QMessageBox::warning(this, ui("Open in external editor"),
+                             external_warning_->text() + "\n" +
+                                 ui("Discard the external working copy?"),
+                             QMessageBox::Discard | QMessageBox::Cancel,
+                             QMessageBox::Cancel) != QMessageBox::Discard)
+        return false;
+    detach_external();
+    return true;
 }
 
 bool CodeEditor::read_external() {

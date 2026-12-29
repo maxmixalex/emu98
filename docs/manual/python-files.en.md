@@ -6,7 +6,7 @@ The labels below refer to the English interface on the fx-9750GIII and fx-9860GI
 
 ## Create a file
 
-Choose PYTHON from the main menu. Press F3 (NEW) in the file list, type `AREA` and press EXE. The calculator supplies the `.py` extension. An empty directory displays only NEW and SHELL.
+Choose PYTHON from the main menu. Press [[key:F3]] (NEW) in the file list, type `AREA` and press [[key:EXE]]. The calculator supplies the `.py` extension. An empty directory displays only NEW and SHELL.
 
 Use one to eight ASCII letters and digits, beginning with a letter. Avoid Python keywords and built-in module names. File names are case insensitive. Identifiers inside a script are case sensitive, so `Length` and `length` can designate different objects.
 
@@ -34,7 +34,7 @@ The body of each branch begins one level to the right of `if`. The keyword `else
 
 ## Run and locate errors
 
-Press F2 (RUN) in the script editor and enter `2`. Expect a value near 12.566. EXIT returns to the editor. Alternatively, highlight the file in the list and press F1 (RUN). In that case, leaving the shell returns to the file list.
+Press [[key:F2]] (RUN) in the script editor and enter `2`. Expect a value near 12.566. [[key:EXIT]] returns to the editor. Alternatively, highlight the file in the list and press [[key:F1]] (RUN). In that case, leaving the shell returns to the file list.
 
 If an error occurs, note the file, line number and final exception type. Use OPEN on that file, select LINE under JUMP and enter the number. For a syntax error, check the preceding line for an unclosed bracket or string.
 
@@ -65,4 +65,4 @@ while True:
     print(pi * r * r, "cm^2")
 ```
 
-Save this version as `AREA2.py`. Run it from the list, enter each of the four test cases and submit an empty line. The empty line leaves the loop before conversion. EXIT then takes you back to the list, where the original `AREA.py` is still available.
+Save this version as `AREA2.py`. Run it from the list, enter each of the four test cases and submit an empty line. The empty line leaves the loop before conversion. [[key:EXIT]] then takes you back to the list, where the original `AREA.py` is still available.

@@ -1,8 +1,21 @@
 # Built-in functions
 
-The following functions and types are available in the built-in namespace. Entries are in alphabetical order. Square brackets indicate optional arguments. An asterisk introduces a variable number of arguments. See [Built-in types](python-12-methods.en.md) for methods.
+The following functions and types are available in the built-in namespace. Entries are in alphabetical order. Square brackets enclose optional arguments. `*args` collects positional arguments and `**kwargs` collects keyword arguments. A bare `*` marks the parameters that follow as keyword-only. `=...` denotes an optional argument whose omission is described in the entry. See [Built-in types](python-12-methods.en.md) for methods.
 
 A name found in the local or global scope takes precedence over a built-in with the same spelling. After `sum = 4`, the expression `sum([1, 2])` attempts to call the integer 4. The qualified form `builtins.sum([1, 2])` remains available after `import builtins`. See [name resolution](python-04-scope.en.md#section-3).
+
+| [`__import__`](python-11-builtins.en.md#api-__import__) | [dict](python-11-builtins.en.md#api-dict) | [id](python-11-builtins.en.md#api-id) | [min](python-11-builtins.en.md#api-min) | [set](python-11-builtins.en.md#api-set) |
+| --- | --- | --- | --- | --- |
+| [abs](python-11-builtins.en.md#api-abs) | [dir](python-11-builtins.en.md#api-dir) | [input](python-11-builtins.en.md#api-input) | [next](python-11-builtins.en.md#api-next) | [setattr](python-11-builtins.en.md#api-setattr) |
+| [all](python-11-builtins.en.md#api-all) | [divmod](python-11-builtins.en.md#api-divmod) | [int](python-11-builtins.en.md#api-int) | [object](python-11-builtins.en.md#api-object) | [slice](python-11-builtins.en.md#api-slice) |
+| [any](python-11-builtins.en.md#api-any) | [eval](python-11-builtins.en.md#api-eval) | [isinstance](python-11-builtins.en.md#api-isinstance) | [oct](python-11-builtins.en.md#api-oct) | [sorted](python-11-builtins.en.md#api-sorted) |
+| [bin](python-11-builtins.en.md#api-bin) | [exec](python-11-builtins.en.md#api-exec) | [issubclass](python-11-builtins.en.md#api-issubclass) | [open](python-11-builtins.en.md#api-open) | [staticmethod](python-11-builtins.en.md#api-staticmethod) |
+| [bool](python-11-builtins.en.md#api-bool) | [float](python-11-builtins.en.md#api-float) | [iter](python-11-builtins.en.md#api-iter) | [ord](python-11-builtins.en.md#api-ord) | [str](python-11-builtins.en.md#api-str) |
+| [bytes](python-11-builtins.en.md#api-bytes) | [getattr](python-11-builtins.en.md#api-getattr) | [len](python-11-builtins.en.md#api-len) | [pow](python-11-builtins.en.md#api-pow) | [sum](python-11-builtins.en.md#api-sum) |
+| [callable](python-11-builtins.en.md#api-callable) | [globals](python-11-builtins.en.md#api-globals) | [list](python-11-builtins.en.md#api-list) | [print](python-11-builtins.en.md#api-print) | [super](python-11-builtins.en.md#api-super) |
+| [chr](python-11-builtins.en.md#api-chr) | [hasattr](python-11-builtins.en.md#api-hasattr) | [locals](python-11-builtins.en.md#api-locals) | [range](python-11-builtins.en.md#api-range) | [tuple](python-11-builtins.en.md#api-tuple) |
+| [classmethod](python-11-builtins.en.md#api-classmethod) | [hash](python-11-builtins.en.md#api-hash) | [map](python-11-builtins.en.md#api-map) | [repr](python-11-builtins.en.md#api-repr) | [type](python-11-builtins.en.md#api-type) |
+| [complex](python-11-builtins.en.md#api-complex) | [hex](python-11-builtins.en.md#api-hex) | [max](python-11-builtins.en.md#api-max) | [round](python-11-builtins.en.md#api-round) | [zip](python-11-builtins.en.md#api-zip) |
 
 <a id="section-1"></a>
 
@@ -58,6 +71,8 @@ The strings `"0"` and `"False"` are both nonempty and yield `True`. To accept a 
 
 `bytes()`
 
+Return the empty byte string `b""`. Its length is zero.
+
 `bytes(source)`
 
 Build immutable bytes from a sequence of byte values. An integer specifies a count of zero bytes.
@@ -112,6 +127,12 @@ print(Interval.seconds(90).minutes)  # 1.5
 
 `complex()`
 
+Return complex zero. `complex() == 0j` is true.
+
+`complex(string)`
+
+Parse a complex number from a string. `complex("3j")` has real part `0.0` and imaginary part `3.0`. Omit the second argument when passing a string.
+
 `complex(real[, imag])`
 
 Construct a complex number with an imaginary part defaulting to zero.
@@ -120,7 +141,9 @@ The empty call gives complex zero. For real inputs, `complex(3, -4)` equals `3 -
 
 <a id="api-dict"></a>
 
-`dict([source])`
+`dict([source], **kwargs)`
+
+Entries may also be given by keyword. Each keyword name becomes a string key. Positional input is processed first. `dict([("x", 1)], x=2, y=3)` maps `"x"` to 2 and `"y"` to 3.
 
 Build a dictionary from a mapping or a sequence of pairs. The last value for each key wins.
 
@@ -140,25 +163,23 @@ The result is a list of strings. Use `"sqrt" in dir(math)` to test the presence 
 
 For integers return `(a // b, a % b)`. A zero divisor raises `ZeroDivisionError`.
 
-<a id="api-Ellipsis"></a>
-
-`Ellipsis`
-
-The literal `...` designates this object. A standalone ellipsis is an expression statement and supplies no implementation. In a [stub](python-16-types.en.md#section-4) it marks a body supplied elsewhere. If the body of an ordinary function consists only of `...`, the call reaches the end and returns `None`.
-
 If `q, r = divmod(a, b)` then `a == b*q + r`. For `b > 0` the remainder is nonnegative and less than `b`. For example, `divmod(-1, 60)` gives `(-1, 59)`. This places the value one second before zero in the preceding minute.
+
+Real operands may include floats. `divmod(3.5, 1.5)` has quotient 2 and remainder 0.5. Complex operands raise `TypeError`.
 
 <a id="api-eval"></a>
 
-`eval(expression)`
+`eval(expression[, globals[, locals]])`
 
 Parse an expression string and return its value. Use `exec` for statements.
 
 The input is Python source. Arithmetic, name lookup and function calls have their usual effects. `eval("2 + 3")` returns 5. An assignment such as `"x = 3"` is a statement and raises `SyntaxError` here. For numeric input, `int` and `float` accept numeric text without executing arbitrary expressions.
 
+If supplied, the `globals` dictionary provides global names. Omitting `locals` makes it serve as the local namespace too. With two dictionaries, lookup starts in `locals`. For example, `eval("v+1", {"v": 4}, {"v": 7})` returns 8. The choice of namespaces applies to this evaluation. See [Expression input](python-toplevel.en.md#section-4).
+
 <a id="api-exec"></a>
 
-`exec(source)`
+`exec(source[, globals[, locals]])`
 
 Execute statements in the string on the calculator and return `None`.
 
@@ -172,9 +193,13 @@ except SyntaxError:
     print("statement")
 ```
 
+The optional dictionaries have the same meaning as for `eval`. Module-level assignments write to the local dictionary. To define a function and its global variables together, pass just one namespace dictionary.
+
 <a id="api-float"></a>
 
 `float()`
+
+Return the floating-point number `0.0`.
 
 `float(x)`
 
@@ -240,13 +265,15 @@ Two references to the same live object have equal identities. A new object may r
 
 Write the optional prompt, read a line and return a string without the final newline. Use `int(input())` to read an integer.
 
-Submitting a line with no characters returns `""`. Test for that value before conversion when an empty line ends a data set. The string `"0"` is nonempty. Pressing EXE after typing it supplies an ordinary reading of zero once converted.
+Submitting a line with no characters returns `""`. Test for that value before conversion when an empty line ends a data set. The string `"0"` is nonempty. Pressing [[key:EXE]] after typing it supplies an ordinary reading of zero once converted.
 
 The prompt box on the fx-9860GIII 3.50 shows up to 16 characters. A longer prompt is shortened to the first 15 followed by `~`. Use a short prompt containing the unit and print longer directions first.
 
 <a id="api-int"></a>
 
 `int()`
+
+Return the integer `0`.
 
 `int(x[, base])`
 
@@ -283,6 +310,8 @@ Pass the class itself as the first argument. `issubclass(IndexError, LookupError
 Obtain an iterator. Applying this to an iterator does not rewind it.
 
 Each call on a list creates an independent cursor. An iterator obtained from a generator shares the generator's current position. Use `next` for one item, or pass the iterator to `list` to collect all remaining items.
+
+The two-argument form `iter(callable, sentinel)` raises `TypeError` on the calculator. To read up to a sentinel, call the function in a loop and `break` on the terminating value.
 
 <a id="api-len"></a>
 
@@ -327,11 +356,13 @@ except ValueError:
 
 `max(iterable)`
 
-`max(a, b, *others)`
+Return the largest item in the iterable, exhausting an iterator. If several items compare equal at the maximum, return the first one encountered. An empty input without `default` raises `ValueError`.
 
-Return the greatest item. An empty iterable passed alone raises `ValueError`.
+`max(a, b, *others, key=...)`
 
-`max(iterable, *, key, default)`
+Compare two or more positional arguments directly. `max(3, 8, 4)` returns 8. Supply a `key` function to select the comparison value for each item. For instance, `max(-8, 4, key=abs)` returns −8.
+
+`max(iterable, *, key=..., default=...)`
 
 The keywords `key` and `default` are optional. The key function supplies comparison values, while the result is an original item. The default is the result for an empty iterable. With several positional candidates, `key` can still supply the comparison rule.
 
@@ -340,13 +371,19 @@ print(max([-8, 2, 5], key=abs))  # -8
 print(max([], default=0))        # 0
 ```
 
+For empty input the default is returned without applying `key`. Thus `max([], key=abs, default=-3)` gives −3. On OS 3.50, `max([1, 2], key=None)` attempts to call `None` and raises `TypeError`. Omit `key` to compare the items themselves.
+
 <a id="api-min"></a>
 
 `min(iterable)`
 
-`min(iterable, *, key, default)`
+Return the smallest item of the iterable. Ties go to the first item encountered. Empty input raises `ValueError`.
 
-`min(a, b, *others)`
+`min(iterable, *, key=..., default=...)`
+
+Both keywords are optional. `key` takes an item and returns a comparison value. Supply `default` to return that value for empty input. Thus `min([], default=None)` distinguishes an empty sequence from a numeric sequence whose minimum is zero.
+
+`min(a, b, *others, key=...)`
 
 Return the least item under the same comparison rules as `max`.
 
@@ -395,7 +432,7 @@ For example, `oct(64)` gives `"0o100"`. The prefix contains a zero followed by t
 
 <a id="api-open"></a>
 
-`open(name)`
+`open(name[, mode])`
 
 On these calculators, `open("missing.txt")` returns `None`. The call supplies no stream on which to invoke `read` or `write`. Calling such a method on the result raises `AttributeError`. Load a sibling source module with [import](python-10-modules.en.md). For a fixed data set, put a list or tuple assignment in that module and access the exported value by name.
 
@@ -406,6 +443,8 @@ On these calculators, `open("missing.txt")` returns `None`. The call supplies no
 Return the integer code of a single character, inverse to `chr`.
 
 For example, `ord("A")` is 65. When iterating over bytes, the items are already integers. The equivalent operation for the first byte of `b"AB"` is simply `b"AB"[0]`.
+
+A byte string of length one is also accepted. For example, `ord(b"A")` is 65.
 
 <a id="api-pow"></a>
 
@@ -434,6 +473,8 @@ The output is `3/7 runs`. A long output line is subject to the [shell's line lim
 
 `range(stop)`
 
+Construct a sequence of integers starting at zero, with step one, excluding `stop`. The sequence is empty for `stop <= 0`. The object stores the parameters of the sequence and computes items on demand.
+
 `range(start, stop[, step])`
 
 Return an integer range. Defaults for start and step are 0 and 1. Positive steps stop before reaching or exceeding stop. Negative steps stop before reaching or falling below it. Zero raises `ValueError`.
@@ -442,6 +483,8 @@ Return an integer range. Defaults for start and step are 0 and 1. Positive steps
 print(list(range(5, 0, -2)))  # [5, 3, 1]
 print(list(range(5, 0)))      # []
 ```
+
+A `range` supports length, indexing and slicing. Slicing gives another `range`. See [Integer sequences](python-12-methods.en.md#section-10).
 
 <a id="api-repr"></a>
 
@@ -518,6 +561,8 @@ print(Reading.ok(950), Reading().ok(949))
 
 `str()`
 
+Return the empty string `""`.
+
 `str(obj)`
 
 Return the text representation of obj. `str(42)` gives `"42"`.
@@ -571,6 +616,18 @@ For a tuple input, do not depend on the constructor providing a new identity. Co
 Return the runtime type of obj. Use `isinstance` to accept subclasses.
 
 For example, `type(7) is int` is true, while `type(7 / 1) is float` is also true. A displayed value alone can hide the distinction between an integer and a floating-point result of equal magnitude.
+
+`type(name, bases, namespace)`
+
+Create a class with the given string `name`, tuple of base classes `bases` and attribute dictionary `namespace`. A [class statement](python-07-flow.en.md#section-5) builds that dictionary as its body executes. The example passes both `Point` and an instance to the one-argument form.
+
+```python
+Point = type("Point", (), {"x": 0})
+p = Point()
+print(type(p) is Point)   # True
+print(type(Point) is type)  # True
+print(p.x)                 # 0
+```
 
 <a id="api-zip"></a>
 

@@ -1,10 +1,10 @@
-# 11. Grammar summary
+# 10. Grammar summary
 
 These productions collect the main constructs of the preceding chapters to show how statements nest. See [lexical analysis](python-02-lexical.en.md) for tokens. Square brackets mark optional parts. Quoted punctuation stands for literal characters. Some constraints require additional checks, such as the enclosing block of a `return` statement and uniqueness of parameter names.
 
 <a id="section-1"></a>
 
-## 11.1. Files and suites
+## 10.1. Files and suites
 
 ```text
 file       ::= (NEWLINE | statement)* ENDMARKER
@@ -17,15 +17,21 @@ compound   ::= if_stmt | while_stmt | for_stmt | try_stmt
 
 A one-line suite contains only simple statements. A nested compound statement requires a new, indented line. Align `else`, `elif`, `except` and `finally` with their introducing statement.
 
+Interactive commands and expression evaluation are additional entry points. An interactive command returns control to the prompt. `eval_input` accepts comma-separated expressions and rejects general statements. See [Top-level components](python-toplevel.en.md) for execution rules.
+
+```text
+eval_input ::= expressions NEWLINE* ENDMARKER
+```
+
 <a id="section-2"></a>
 
-## 11.2. Simple statements
+## 10.2. Simple statements
 
 ```text
 small      ::= expressions | assignment | augmented
              | "pass" | "break" | "continue"
              | "del" targets | "return" [expressions]
-             | "raise" [expr] | "assert" expr ["," expr]
+                          | "raise" [expr ["from" expr]] | "assert" expr ["," expr]
              | "global" names | "nonlocal" names
              | yield_expr | import_stmt
 assignment ::= (targets "=")+ (expressions | yield_expr)
@@ -49,7 +55,7 @@ An unpacking target may contain one star at each level, so `a, (b, *c) = data` h
 
 <a id="section-3"></a>
 
-## 11.3. Import and binding
+## 10.3. Import and binding
 
 ```text
 import_stmt ::= "import" module_as ("," module_as)*
@@ -65,7 +71,7 @@ The parser recognizes dotted names. The interpreter’s importer determines whic
 
 <a id="section-4"></a>
 
-## 11.4. Compound statements
+## 10.4. Compound statements
 
 ```text
 if_stmt    ::= "if" expr ":" suite ("elif" expr ":" suite)*
@@ -97,9 +103,11 @@ argument   ::= expr [comp_for] | NAME "=" expr | "*" expr | "**" expr
 
 Parameter names are unique. Among the positional parameters, a required parameter cannot follow a parameter with a default. A single `*` introduces keyword-only parameters. A named `*args` also collects excess positional arguments. A `**kwargs` parameter comes last. Lambda parameters use the same ordering without annotations. See [argument binding](python-08-functions.en.md#section-2) for errors that depend on the actual arguments.
 
+Individual positional arguments precede ordinary keyword arguments. A generator expression needs its own parentheses if other arguments accompany it. OS 3.50 rejects a second `*expr` or a second `**expr` within a single call. See [Calls and argument binding](python-08-functions.en.md#section-2) for stars in definitions and calls.
+
 <a id="section-5"></a>
 
-## 11.5. Expressions
+## 10.5. Expressions
 
 ```text
 expressions ::= expr ("," expr)* [","]
@@ -144,7 +152,7 @@ The delimiters select the kind of display. Empty parentheses produce an empty tu
 
 <a id="section-6"></a>
 
-## 11.6. Reading a derivation
+## 10.6. Reading a derivation
 
 In `a[i + 1].f(x) ** -2` the primary consists of the atom `a` and three trailers. They select an item, retrieve its attribute and call that attribute. The power rule takes a factor on its right, so the minus belongs to the exponent. Putting the minus before `a` would apply it to the entire power.
 

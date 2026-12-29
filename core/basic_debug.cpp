@@ -167,44 +167,52 @@ struct ArrayView {
     u32 data_address;
     std::span<const u8> data;
 };
+std::optional<BasicArrayInfo> array_info(u8 type, const std::string& id,
+                                         std::span<const u8> payload) {
+    if ((type != 5 && type != 6) || payload.size() < 16)
+        return {};
+    const u32 rows = half(payload, 8);
+    u32 file = 0, columns = 1;
+    if (type == 5) {
+        // List files 1..6, list numbers 1..26. Do not infer an identity
+        // for Ans, custom/internal objects or unrecognized names.
+        if (id.size() < 6 || id.size() > 7 || id.front() < '1' || id.front() > '6' ||
+            id.substr(1, 4) != "LIST" || id[5] == '0' || !rows || rows > 999)
+            return {};
+        unsigned number = 0;
+        const auto parsed = std::from_chars(id.data() + 5, id.data() + id.size(), number);
+        if (parsed.ec != std::errc{} || parsed.ptr != id.data() + id.size() || number < 1 ||
+            number > 26)
+            return {};
+        file = u32(id.front() - '0');
+    } else {
+        if (id.size() != 5 || !id.starts_with("MAT_") || id.back() < 'A' || id.back() > 'Z' ||
+            !rows || rows > 255)
+            return {};
+        columns = half(payload, 10);
+        if (!columns || columns > 255)
+            return {};
+    }
+    const auto plane = std::size_t(rows) * columns * 12;
+    const auto data = payload.subspan(16);
+    if (data.size() != plane && data.size() != 2 * plane)
+        return {};
+    const bool complex = data.size() == 2 * plane;
+    return BasicArrayInfo{id, file, rows, columns, complex};
+}
+u8 array_type(u32 tag) {
+    return tag == 0x8a000002u ? 5 : tag == 0x8c000002u ? 6 : 0;
+}
 std::vector<ArrayView> arrays(std::span<const u8> ram, u32 base, std::size_t root) {
     std::vector<ArrayView> result;
     for (const auto& object : main_objects(ram, base, root)) {
-        const auto& id = object.id;
-        const auto tag = object.tag;
-        const auto payload = object.payload;
-        if ((tag != 0x8a000002u && tag != 0x8c000002u) || payload.size() < 16)
+        const auto type = array_type(object.tag);
+        const auto info = array_info(type, object.id, object.payload);
+        if (!info)
             continue;
-        const u32 rows = half(payload, 8);
-        u32 file = 0, columns = 1;
-        if (tag == 0x8a000002u) {
-            // List files 1..6, list numbers 1..26. Do not infer an identity
-            // for Ans, custom/internal objects or unrecognized names.
-            if (id.size() < 6 || id.size() > 7 || id.front() < '1' || id.front() > '6' ||
-                id.substr(1, 4) != "LIST" || id[5] == '0' || !rows || rows > 999)
-                continue;
-            unsigned number = 0;
-            const auto parsed = std::from_chars(id.data() + 5, id.data() + id.size(), number);
-            if (parsed.ec != std::errc{} || parsed.ptr != id.data() + id.size() || number < 1 ||
-                number > 26)
-                continue;
-            file = u32(id.front() - '0');
-        } else {
-            if (id.size() != 5 || !id.starts_with("MAT_") || id.back() < 'A' || id.back() > 'Z' ||
-                !rows || rows > 255)
-                continue;
-            columns = half(payload, 10);
-            if (!columns || columns > 255)
-                continue;
-        }
-        const auto plane = std::size_t(rows) * columns * 12;
-        const auto data = payload.subspan(16);
-        if (data.size() != plane && data.size() != 2 * plane)
-            continue;
-        const bool complex = data.size() == 2 * plane;
-        if (std::ranges::any_of(result, [&](const auto& item) { return item.info.id == id; }))
+        if (std::ranges::any_of(result, [&](const auto& item) { return item.info.id == info->id; }))
             return {};
-        result.push_back({{id, file, rows, columns, complex}, object.address + 16, data});
+        result.push_back({*info, object.address + 16, object.payload.subspan(16)});
     }
     return result;
 }
@@ -527,6 +535,28 @@ StorageFile detail::program_archive(const std::string& name, std::span<const u8>
     const auto* bytes = reinterpret_cast<const u8*>(name.data());
     return main_archive(name, "PROGRAM", "system", {bytes, name.size()}, 1, payload);
 }
+bool detail::valid_data_record(u8 type, const std::string& name, std::span<const u8> payload) {
+    if (type != 7)
+        return array_info(type, name, payload).has_value();
+    if (payload.size() != 2048 || !name.starts_with("PICT") || name.size() < 5 || name.size() > 6 ||
+        name[4] == '0')
+        return false;
+    unsigned slot = 0;
+    const auto parsed = std::from_chars(name.data() + 4, name.data() + name.size(), slot);
+    return parsed.ec == std::errc{} && parsed.ptr == name.data() + name.size() && slot >= 1 &&
+           slot <= 20;
+}
+
+StorageFile detail::data_archive(u8 type, const std::string& name, std::span<const u8> payload) {
+    if (!valid_data_record(type, name, payload))
+        throw Fault("Invalid G1M record");
+    const auto group = type == 5   ? "LIST " + name.substr(5)
+                       : type == 7 ? "PICTURE " + name.substr(4)
+                                   : std::string("MAT ") + name.back();
+    const auto* bytes = reinterpret_cast<const u8*>(name.data());
+    return main_archive(name + ".g1m", group, "main", {bytes, name.size()}, type, payload);
+}
+
 std::vector<StorageFile> Machine::main_memory_files() const {
     std::vector<StorageFile> result;
     const auto ram = std::span<const u8>(memory_.ram_);
@@ -579,6 +609,11 @@ std::vector<StorageFile> Machine::main_memory_files() const {
         if (object.id.empty() ||
             !std::ranges::all_of(object.id, [](unsigned char c) { return c >= 32 && c < 127; }))
             continue;
+        const auto type = object.tag == 0xce000002u ? u8{7} : array_type(object.tag);
+        if (detail::valid_data_record(type, object.id, object.payload)) {
+            result.push_back(detail::data_archive(type, object.id, object.payload));
+            continue;
+        }
         // Unknown record types are useful for inspection. Do not pass
         // their native RAM representation off as an interchange archive.
         result.push_back({object.id + ".bin", {object.payload.begin(), object.payload.end()}});
@@ -590,9 +625,9 @@ std::vector<StorageFile> Session::main_memory_files() const {
     return main_records(false);
 }
 
-// Prove that the RAM directories contain only the records we can serialize
-// losslessly. Protected programs, lists, matrices and other application data need
-// the firmware USB exporter. Never infer absence from a filtered file list.
+// The direct catalog covers only records with a one-to-one USB projection.
+// The OS also exports list aggregates and aliases, and chooses native FAT
+// names for other data. Use its full projection for those directories.
 std::optional<std::vector<StorageFile>> Session::direct_msc_records() const {
     auto files = main_records(true);
     if (files.size() < 2 || files.front().name != "ALPHAMEM.g1m" ||

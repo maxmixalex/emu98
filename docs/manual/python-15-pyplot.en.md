@@ -15,19 +15,28 @@ plt.show()
 
 The four points are `(0, 0)`, `(1, 1)`, `(2, 4)` and `(3, 9)`. The space between the extreme values and the limits keeps the endpoints visible. Run each complete example as a separate script. The imported plotting code, series and intermediate lists share the interpreter heap. Retaining several figures' worth of data can cause `MemoryError` during import or drawing.
 
+| Category | Entries |
+| --- | --- |
+| Data series | [plot](python-15-pyplot.en.md#api-matplotlib.pyplot.plot) · [scatter](python-15-pyplot.en.md#api-matplotlib.pyplot.scatter) · [bar](python-15-pyplot.en.md#api-matplotlib.pyplot.bar) · [hist](python-15-pyplot.en.md#api-matplotlib.pyplot.hist) · [boxplot](python-15-pyplot.en.md#api-matplotlib.pyplot.boxplot) |
+| Axes, annotations and display | [axis](python-15-pyplot.en.md#api-matplotlib.pyplot.axis) · [grid](python-15-pyplot.en.md#api-matplotlib.pyplot.grid) · [text](python-15-pyplot.en.md#api-matplotlib.pyplot.text) · [arrow](python-15-pyplot.en.md#api-matplotlib.pyplot.arrow) · [show](python-15-pyplot.en.md#api-matplotlib.pyplot.show) |
+
 <a id="section-1"></a>
 
 ## Data series
 
 <a id="api-matplotlib.pyplot.plot"></a>
 
-`matplotlib.pyplot.plot(y)`
+`matplotlib.pyplot.plot(y[, fmt])`
+
+Add a series using the indices of `y` as horizontal coordinates. `plot([3, 4])` uses the points `(0, 3)` and `(1, 4)`. An optional format string may follow, as in `plot([3, 4], "o")`. Return `None`.
 
 `matplotlib.pyplot.plot(x, y[, fmt])`
 
 Connect points in input order and return `None`. With only `y`, the x coordinates start at zero and increase by one. With separate coordinate lists their lengths must agree. A length mismatch raises `ValueError`. A format string such as `"o"` requests point markers. A single coordinate pair can also be given as two numbers.
 
 Sorting x alone would change the pairing. To draw a function from unordered pairs, sort complete pairs by their first component and only then build the coordinate lists. For a path traced in time, keep the original order even when x decreases.
+
+The format string `fmt` accepts `"-"` for lines and `"o"`, `"+"` or `"."` for different markers on OS 3.50. A color letter may precede the marker, as in `"ro"`. Distinguish series on the monochrome display by marker shape. The format `"x"` raises `ValueError` on this version.
 
 <a id="api-matplotlib.pyplot.scatter"></a>
 
@@ -84,13 +93,17 @@ Add a box plot summarizing the position and spread of a sample. Supply the obser
 
 `matplotlib.pyplot.axis()`
 
+Return the current axis limits as a list `[xmin, xmax, ymin, ymax]`. To compare several data series in the same calculation, save these values and later set the same window explicitly.
+
+The initial limits are `[0, 1, 0, 1]`. Calling `axis()` after `axis([0, 10, 0, 10])` returns `[0, 10, 0, 10]`.
+
 `matplotlib.pyplot.axis(limits)`
+
+Set the window with four numbers, lower endpoint first for each axis. Return the four limits actually used. The module expands a zero-width interval. On OS 3.50, for example, `axis([0, 0, 1, 2])` returns `[-0.05, 0.05, 1, 2]`.
 
 `matplotlib.pyplot.axis(mode)`
 
-With no arguments return the current limits as `[xmin, xmax, ymin, ymax]`. Before any data is added the initial limits are `[0, 1, 0, 1]`. To choose a window, supply four numbers in that order, with the smaller endpoint first on each axis. The return value gives the resulting bounds.
-
-The modes `"on"` and `"off"` control axis visibility and return `None`. The mode `"auto"` computes bounds from the series and returns the resulting list. For a comparison across experiments use the same explicit limits in each plot. Automatic scaling can make different amplitudes occupy the same screen height.
+Use `"on"` and `"off"` to control axis visibility. Both return `None`. Use `"auto"` to calculate limits from the series and return the resulting list. Set the same explicit limits on separate plots when comparing experiments. Automatic scaling can make different amplitudes occupy similar heights.
 
 <a id="api-matplotlib.pyplot.grid"></a>
 

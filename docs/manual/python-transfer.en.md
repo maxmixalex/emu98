@@ -45,3 +45,13 @@ Save each module and open the entry file in the program editor. F5 sends the ent
 Double-click a script in storage management to edit its calculator copy. Use Save As to keep a local copy. If the files have diverged, save them separately and compare before replacing either one.
 
 To identify a deployed version, put `revision = 2` at the top of `units.py`. Leave SHELL, return to the directory containing the entry script and start SHELL again. Enter `import units` followed by `units.revision`. An older value identifies a different copy. An `AttributeError` means the loaded module lacks that binding. Check the directory and the transferred contents before changing the calculation.
+
+**Project preview**　After pressing F5, choose a source file if several local files match one module. In the preview, review the source, size and action for the entry point and each dependency.
+
+| Status | Action on confirmation |
+| --- | --- |
+| New | Create a file on the calculator. |
+| Replace | Write the chosen version over the existing file. |
+| Unchanged | Reuse the identical file on the calculator. |
+
+The editor sends a single new file directly. Cancel the preview to leave every file in the batch unwritten.

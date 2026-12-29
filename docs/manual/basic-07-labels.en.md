@@ -41,5 +41,3 @@ N◢
 ```
 
 For SMALL, Goto 3 skips the assignment of 10.
-
-[Table of contents](basic.en.md)　[‹ Iteration](basic-06-loops.en.md)　[Subprograms and termination ›](basic-08-calls.en.md)

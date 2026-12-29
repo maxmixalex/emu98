@@ -916,11 +916,6 @@ void CalculatorWindow::manage_skins() {
                              4 * (metadata->fontMetrics().height() + 5) + 6);
     detail->addWidget(metadata);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    auto* scope = new QLabel(&dialog);
-    scope->setText((automatic_skin_ ? ui("Automatic (match ROM)") : ui("Manual skin")) +
-                   QStringLiteral("    ") + ui("File changes take effect immediately."));
-    scope->setWordWrap(true);
-    outer->addWidget(scope);
     outer->addWidget(buttons);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply skin"));
     buttons->button(QDialogButtonBox::Cancel)->setText(ui("Close"));
@@ -1421,7 +1416,6 @@ void CalculatorWindow::manage_layouts() {
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply"));
     buttons->button(QDialogButtonBox::Cancel)->setText(ui("Close"));
-    outer->addWidget(new QLabel(ui("File changes take effect immediately."), &dialog));
     outer->addWidget(buttons);
     const auto index = [&] { return selected_id(*choices).toInt(); };
     const auto update_preview = [&] {

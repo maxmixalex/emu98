@@ -1,4 +1,4 @@
-# 8. 函数定义与调用
+# 8.7. 函数定义与调用
 
 ```text
 funcdef     ::= "def" name "(" [parameters] ")" ["->" expression] ":" suite
@@ -9,7 +9,7 @@ lambda_expr ::= "lambda" [parameters_without_annotations] ":" expression
 
 <a id="section-1"></a>
 
-## 8.1. def
+## 8.7.1. def
 
 ```text
 def name(parameters):
@@ -40,7 +40,7 @@ print(f(square))  # 9
 
 <a id="section-2"></a>
 
-## 8.2. 调用与参数绑定
+## 8.7.2. 调用与参数绑定
 
 ```python
 def scale(x, factor=2):
@@ -78,9 +78,24 @@ other = adjust(values)
 print(values, other)  # [4, 7] [0]
 ```
 
+**仅限关键字的形参**　单独的星号不接收实参。它把右侧的普通形参标为仅限关键字。形参若有默认值，调用时仍可省略。形参若没有默认值，调用者必须提供相应的关键字。
+
+```python
+def calibrate(x, *, scale, offset=0):
+    return scale * x + offset
+
+options = {"scale": 2, "offset": 1}
+print(calibrate(3, scale=2))  # 6
+print(calibrate(3, **options))  # 7
+```
+
+`calibrate(3, 2)` 把 2 作为位置实参传入，不能绑定到 `scale`，因此引发 `TypeError`。`calibrate(3, scale=2, **options)` 则为 `scale` 提供了两个值，同样在调用时失败。
+
+**OS 3.50 的语法限制**　定义形参时不接受仅限位置标记 `/`。一次调用最多写一个 `*expr` 和一个 `**expr`。例如 `f(*a, *b)` 和 `f(**a, **b)` 在编译时引发 `SyntaxError`。前一种情形可以先把两组位置实参合并到同一个列表，再用星号展开这个列表。
+
 <a id="section-3"></a>
 
-## 8.3. return
+## 8.7.3. return
 
 `return [expression]`
 
@@ -98,7 +113,7 @@ print(minutes, seconds)  # 2 5
 
 <a id="section-4"></a>
 
-## 8.4. lambda
+## 8.7.4. lambda
 
 `lambda parameters: expression`
 
@@ -117,7 +132,7 @@ print(difference(lambda x: x*x, 2, 5))  # 21
 
 <a id="section-5"></a>
 
-## 8.5. 默认值与可变参数
+## 8.7.5. 默认值与可变参数
 
 执行定义时即对默认表达式求值。可变默认值由多次调用共享。`*args` 将多余的位置参数收集为元组，`**kwargs` 将剩余的关键字参数收集为字典。单独的 `*` 后面的参数只能按关键字传递。解释器不接受较新的 `/` 形参分隔符。
 
@@ -148,7 +163,7 @@ print(total(4, 2, 1, factor=3))       # 21
 
 <a id="section-6"></a>
 
-## 8.6. 生成器函数
+## 8.7.6. 生成器函数
 
 ```text
 yield_expr ::= "yield" [expression_list | "from" expression]
@@ -192,9 +207,11 @@ print(list(g))   # [2, 3, 4]
 
 循环每次将取值请求交给不同的行。内层遍历暂停时，外层栈帧仍保留对当前行的引用。内层遍历引发的异常在外层生成器的 `yield from` 表达式处继续传播。
 
+暂停处的 `yield` 表达式还可以接收一个值。`next` 等效于将 `None` 送入当前暂停点。主动发送一个数、在暂停处引发异常或关闭尚未耗尽的生成器，见[生成器迭代器](python-12-methods.zh_CN.md#section-12)。
+
 <a id="section-7"></a>
 
-## 8.7. 装饰器
+## 8.7.7. 装饰器
 
 装饰器表达式在定义函数时求值。用 `@f` 修饰 `g` 时，函数对象传给 `f`，其结果绑定到 `g`。多个装饰器从最靠近函数定义的一个开始应用。参数和返回值注解见[类型标注](python-16-types.zh_CN.md)。
 
@@ -214,3 +231,26 @@ print(step(4))  # 10
 这里的装饰相当于先定义 `step`，再执行 `step = twice(step)`。调用时 `apply` 通过闭包取得原来的函数，先求出 7，再把 7 传给同一函数得到 10。若遗漏 `return apply`，装饰后名称 `step` 将绑定到 `None`。
 
 叠加装饰器时，若 `@outer` 写在 `@inner` 上方，最终绑定的结果为 `outer(inner(function))`。传给 `outer` 的对象就是 `inner` 的返回值。如果一个装饰器负责记录调用，另一个负责重复调用，顺序就会影响计数。记录器在外层时只看到一次请求，在内层时能看到原函数体的两次调用。
+
+多层装饰器按从内向外的顺序应用。对于下例中的两个装饰器，函数创建后执行的绑定相当于 `reading = twice(increment(reading))`。原来的参数列表是否仍然适用，取决于最外层装饰器返回的对象。
+
+```python
+def twice(f):
+    def wrapped(n):
+        return 2 * f(n)
+    return wrapped
+
+def increment(f):
+    def wrapped(n):
+        return f(n) + 1
+    return wrapped
+
+@twice
+@increment
+def reading(n):
+    return n
+
+print(reading(3))  # 8
+```
+
+先给 3 加 1，再乘 2。交换两条装饰器行，结果变成 7。`twice` 与 `increment` 在定义函数时调用，两个 `wrapped` 则在调用 `reading` 时执行。

@@ -1,3 +1,4 @@
+#include <QSet>
 #include "faceplate.hpp"
 #include <QSvgRenderer>
 
@@ -138,13 +139,19 @@ void draw_sun(QPainter& p, const QRectF& box, const QColor& ink) {
     }
     p.restore();
 }
+QColor printed_ink(QColor ink, bool shaded) {
+    if (!shaded || !ink.isValid())
+        return ink;
+    const auto dim = [](int c) { return (c * (255 - overlay_shade.alpha()) + 127) / 255; };
+    return QColor(dim(ink.red()), dim(ink.green()), dim(ink.blue()), ink.alpha());
+}
 void draw_light_legend(QPainter& p, const QRectF& area, const QColor& shift, const QColor& ground,
-                       int pixels) {
+                       int pixels, bool shaded) {
     const qreal height = std::min(area.height(), qreal(pixels) + 2);
     const qreal width = std::min(area.width(), height * 3.75);
     const QRectF row(area.center().x() - width / 2, area.center().y() - height / 2, width, height);
     const QRectF icon(row.x(), row.y(), height, height);
-    draw_sun(p, icon, QColor(91, 191, 181));
+    draw_sun(p, icon, printed_ink(QColor(91, 191, 181), shaded));
     const QRectF block = row.adjusted(height + 1, height * 0.12, 0, -height * 0.12);
     p.save();
     p.fillRect(block, shift);
@@ -211,11 +218,11 @@ void draw_fraction_conversion(QPainter& p, const QRectF& area, const QColor& ink
     p.restore();
 }
 void draw_shift_legend(QPainter& p, const QRectF& area, const QString& text, const QColor& ink,
-                       const QColor& ground, int pixels, bool bold, int align) {
+                       const QColor& ground, int pixels, bool bold, int align, bool shaded) {
     if (text == QStringLiteral("A-LOCK"))
         draw_lock_legend(p, area, ink, pixels);
     else if (text == QStringLiteral("☼ LIGHT"))
-        draw_light_legend(p, area, ink, ground, pixels);
+        draw_light_legend(p, area, ink, ground, pixels, shaded);
     else if (text == QStringLiteral("■□/□"))
         draw_fraction_template(p, area, ink, true);
     else if (text == QStringLiteral("a b/c↔d/c") || text == QStringLiteral("a↔d/c"))
@@ -938,7 +945,7 @@ void draw_classic_housing(QPainter& p, const SkinDefinition& s) {
     draw_display_marking(p, QRectF(30, 226, 266, 20), s.display_marking, ink, 11);
     draw_round_replay(p, s);
 }
-void draw_slim_rocker(QPainter& p, const SkinDefinition& s) {
+void draw_slim_rocker(QPainter& p, const SkinDefinition& s, bool shaded) {
     const QRectF pad(s.replay_bounds);
     p.save();
     p.translate(pad.topLeft());
@@ -988,11 +995,11 @@ void draw_slim_rocker(QPainter& p, const SkinDefinition& s) {
         p.drawPath(cap.translated(0, 1.0));
         p.restore();
     }
-    text_at(p, QRectF(32, 29, 52, 14), QStringLiteral("REPLAY"), QColor(73, 71, 76), 8,
-            Qt::AlignCenter, true);
+    text_at(p, QRectF(32, 29, 52, 14), QStringLiteral("REPLAY"),
+            printed_ink(QColor(73, 71, 76), shaded), 8, Qt::AlignCenter, true);
     p.restore();
 }
-void draw_slim_housing(QPainter& p, const SkinDefinition& s) {
+void draw_slim_housing(QPainter& p, const SkinDefinition& s, bool shaded) {
     // The lid and keyboard are distinct satin silver mouldings, with a
     // visible violet base lip and a narrow cylindrical joint between them.
     QPainterPath base;
@@ -1035,8 +1042,9 @@ void draw_slim_housing(QPainter& p, const SkinDefinition& s) {
         p.setPen(QPen(s.hood.darker(141), 0.75));
         p.drawRoundedRect(part, 5, 5);
     }
-    draw_slim_rocker(p, s);
-    text_at(p, QRectF(128, 442, 37, 10), QStringLiteral("LIGHT"), ink, 8, Qt::AlignCenter, true);
+    draw_slim_rocker(p, s, shaded);
+    text_at(p, QRectF(128, 442, 37, 10), QStringLiteral("LIGHT"), printed_ink(ink, shaded), 8,
+            Qt::AlignCenter, true);
 }
 
 } // namespace
@@ -1247,22 +1255,6 @@ QPainterPath Faceplate::keypad_caps() const {
         if (!cap->isHidden())
             (cap->is_rocker() ? pad : path).addPath(cap->shade_path());
     }
-    // Legends are printed on the housing, outside the key widgets. Use the
-    // same logical coordinates as paint_body so rotation and split view agree.
-    const auto transform = drawing_transform();
-    const bool slim = skin_.housing == HousingStyle::slim;
-    QPainterPath legends;
-    legends.setFillRule(Qt::WindingFill);
-    for (const auto& group : skin_.groups) {
-        for (const auto& key : group.keys) {
-            if (key.shift_legend.isEmpty() && key.alpha_legend.isEmpty() && key.legend.isEmpty() &&
-                !(slim && key.key == QStringLiteral("LIGHT")))
-                continue;
-            const auto& r = key.bounds;
-            const int h = slim ? 11 : 14;
-            legends.addRoundedRect(QRectF(r.x() - 1, r.y() - h, r.width() + 2, h + 5), 2, 2);
-        }
-    }
     // The REPLAY disc has a stationary center. Shade it with the four
     // moving sectors, without seams or the dead zone of the hit mask.
     if (!pad.isEmpty()) {
@@ -1274,8 +1266,76 @@ QPainterPath Faceplate::keypad_caps() const {
         }
         path.addPath(pad);
     }
-    return path.united(transform.map(legends));
+    return path;
 }
+void Faceplate::shade_legends(bool enabled) {
+    if (shaded_ == enabled)
+        return;
+    shaded_ = enabled;
+    svg_cache_ = {};
+    update();
+}
+namespace {
+void shade_svg_print(QPainter& painter, const SkinDefinition& skin, QSize size) {
+    // Repaint the artwork with only the print inks changed. This preserves the
+    // actual SVG outlines, counters and anti-aliasing, including fractions.
+    auto svg = skin.svg;
+    QSet<QByteArray> done;
+    QList<QColor> inks{skin.shift_ink, skin.alpha_ink, skin.lower_shift_ink, skin.lower_alpha_ink,
+                       QColor(91, 191, 181)};
+    if (skin.housing == HousingStyle::slim)
+        inks.append({QColor(39, 42, 47), QColor(73, 71, 76)});
+    for (const auto& ink : std::as_const(inks)) {
+        const auto color = ink.name().toLatin1();
+        if (done.contains(color))
+            continue;
+        done.insert(color);
+        const auto toned = printed_ink(ink, true).name().toLatin1();
+        for (const auto* attr : {"fill=", "stroke="}) {
+            const auto prefix = QByteArray(attr) + '"';
+            svg.replace(prefix + color + '"', prefix + toned + '"');
+            svg.replace(prefix + color.toUpper() + '"', prefix + toned + '"');
+        }
+    }
+    QSvgRenderer shaded(svg);
+    if (!shaded.isValid())
+        return;
+    // Limit the substituted palette to legends. Some skins reuse these
+    // colours for keycaps or the model name.
+    QPainterPath bands;
+    bands.setFillRule(Qt::WindingFill);
+    if (skin.housing == HousingStyle::slim)
+        bands.addRect(QRectF(32, 29, 52, 14).translated(skin.replay_bounds.topLeft()));
+    for (const auto& group : skin.groups)
+        for (const auto& key : group.keys) {
+            if (key.shift_legend.isEmpty() && key.alpha_legend.isEmpty() && key.legend.isEmpty() &&
+                key.key != "LIGHT" && key.role != "soft")
+                continue;
+            auto rect = key.bounds;
+            if (key.role == "soft")
+                bands.addRect(QRectF(rect.x() - 6, rect.y() - 20, rect.width() + 12, 20));
+            else
+                bands.addRect(QRectF(rect.x() - 2, rect.y() - 15, rect.width() + 4, 15));
+        }
+    // Never draw the housing twice onto an antialiased clip edge.
+    // Both rasters start transparent so untouched pixels are identical.
+    QPixmap changed(size);
+    changed.fill(Qt::transparent);
+    QPainter other(&changed);
+    other.setRenderHint(QPainter::Antialiasing);
+    shaded.render(&other, QRectF(QPointF(), QSizeF(size)));
+    other.end();
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.setClipPath(QTransform::fromScale(qreal(size.width()) / skin.canvas.width(),
+                                              qreal(size.height()) / skin.canvas.height())
+                            .map(bands));
+    painter.drawPixmap(0, 0, changed);
+    painter.restore();
+}
+
+} // namespace
 void Faceplate::paint_body(QPainter& painter) {
     painter.setRenderHint(QPainter::Antialiasing);
     const auto transform = drawing_transform();
@@ -1297,6 +1357,8 @@ void Faceplate::paint_body(QPainter& painter) {
             QPainter cached(&svg_cache_);
             cached.setRenderHint(QPainter::Antialiasing);
             svg_->render(&cached, QRectF(QPointF(0, 0), QSizeF(bounded_size)));
+            if (shaded_)
+                shade_svg_print(cached, skin_, bounded_size);
             svg_cache_size_ = bounded_size;
         }
         painter.drawPixmap(QRectF(QPointF(0, 0), QSizeF(skin_.canvas)), svg_cache_,
@@ -1320,7 +1382,7 @@ void Faceplate::paint_body(QPainter& painter) {
     } else if (skin_.housing == HousingStyle::classic) {
         draw_classic_housing(painter, skin_);
     } else if (skin_.housing == HousingStyle::slim) {
-        draw_slim_housing(painter, skin_);
+        draw_slim_housing(painter, skin_, shaded_);
     } else if (skin_.refined) {
         draw_refined_housing(painter, skin_);
     } else {
@@ -1401,8 +1463,10 @@ void Faceplate::paint_body(QPainter& painter) {
                                              : skin_.housing == HousingStyle::compact ? 353
                                              : skin_.refined                          ? 378
                                                                                       : 398);
-            const QColor shift = upper ? skin_.shift_ink : skin_.lower_shift_ink;
-            const QColor alpha = upper ? skin_.alpha_ink : skin_.lower_alpha_ink;
+            const QColor shift =
+                printed_ink(upper ? skin_.shift_ink : skin_.lower_shift_ink, shaded_);
+            const QColor alpha =
+                printed_ink(upper ? skin_.alpha_ink : skin_.lower_alpha_ink, shaded_);
             const bool slim = skin_.housing == HousingStyle::slim;
             const int legend_pixels =
                 skin_.housing == HousingStyle::gii ? (skin_.refined ? 8 : 10) : (slim ? 7 : 9);
@@ -1415,7 +1479,7 @@ void Faceplate::paint_body(QPainter& painter) {
                 draw_shift_legend(painter, shift_area, key.shift_legend, shift,
                                   upper && skin_.housing == HousingStyle::gii ? skin_.panel
                                                                               : skin_.shell,
-                                  legend_pixels, bold, Qt::AlignLeft | Qt::AlignVCenter);
+                                  legend_pixels, bold, Qt::AlignLeft | Qt::AlignVCenter, shaded_);
                 text_at(painter, label.adjusted(label.width() - alpha_width, 0, 0, 0),
                         key.alpha_legend, alpha, legend_pixels, Qt::AlignRight | Qt::AlignVCenter,
                         bold);
@@ -1423,7 +1487,7 @@ void Faceplate::paint_body(QPainter& painter) {
                 draw_shift_legend(painter, label, key.shift_legend, shift,
                                   upper && skin_.housing == HousingStyle::gii ? skin_.panel
                                                                               : skin_.shell,
-                                  legend_pixels, bold, Qt::AlignCenter);
+                                  legend_pixels, bold, Qt::AlignCenter, shaded_);
             } else if (!key.alpha_legend.isEmpty()) {
                 text_at(painter, label, key.alpha_legend, alpha, legend_pixels,
                         Qt::AlignRight | Qt::AlignVCenter, bold);

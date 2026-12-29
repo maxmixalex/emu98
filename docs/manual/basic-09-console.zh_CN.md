@@ -12,7 +12,7 @@ key    ::= "Getkey"
 | --- | --- |
 | `"N"?→A` | 显示提示，等待输入数值或表达式，存入 A。 |
 | `"READY"` | 在文本屏上输出一行。 |
-| `A◢` | 显示 A，按 EXE 继续。 |
+| `A◢` | 显示 A，按 `EXE` 继续。 |
 | `ClrText` | 清空文本屏。 |
 | `Locate 3,2,A` | 在第 3 列第 2 行输出 A。 |
 
@@ -33,5 +33,3 @@ Locate 1,1,"KEY"
 Locate 5,1,K
 K◢
 ```
-
-[目录](basic.zh_CN.md)　[‹ 子程序与终止](basic-08-calls.zh_CN.md)　[列表与矩阵 ›](basic-10-arrays.zh_CN.md)

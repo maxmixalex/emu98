@@ -36,6 +36,4 @@ WAIT 0.2s
 TAP EXE
 ```
 
-以按下 RIGHT 为起点，在 300 ms 时释放，至 500 ms 才提交 EXE。若菜单还在切换，应在触发切换的指令之后增加等待。
-
-[目录](macro.zh_CN.md)　[‹ 按键语句](macro-02-keys.zh_CN.md)　[条件语句 ›](macro-04-branches.zh_CN.md)
+以按下 RIGHT 为起点，在 300 ms 时释放，至 500 ms 才提交 `EXE`。若菜单还在切换，应在触发切换的指令之后增加等待。

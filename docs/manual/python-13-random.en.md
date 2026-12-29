@@ -2,6 +2,12 @@
 
 The module functions share generator state. On the same implementation a fixed initial state and the same sequence of calls reproduce a sample. Start with `import random` and pass arguments by position. For a repeatable experiment, set the seed before drawing the first sample.
 
+| Category | Entries |
+| --- | --- |
+| Generator state | [seed](python-13-random.en.md#api-random.seed) · [getrandbits](python-13-random.en.md#api-random.getrandbits) |
+| Integers and sequences | [randrange](python-13-random.en.md#api-random.randrange) · [randint](python-13-random.en.md#api-random.randint) · [choice](python-13-random.en.md#api-random.choice) |
+| Real-valued distributions | [random](python-13-random.en.md#api-random.random) · [uniform](python-13-random.en.md#api-random.uniform) |
+
 <a id="section-1"></a>
 
 ## Generator state
@@ -43,9 +49,13 @@ A second module importing `random` draws from the same generator. A call made wh
 
 `random.randrange(stop)`
 
+Choose an integer from `range(stop)` at random. The upper bound is excluded. Supply a positive integer. A zero or negative stop raises `ValueError`. `randrange(6)` can return any value from 0 through 5.
+
 `random.randrange(start, stop[, step])`
 
 Choose an item from the corresponding nonempty `range`. The endpoint stop is excluded. Supply integer arguments. With one argument, start defaults to 0. The default step is 1. A positive step requires `start < stop`, and a negative step requires `start > stop`. See the built-in [range](python-11-builtins.en.md#api-range) type.
+
+An empty candidate sequence raises `ValueError`. Even an integral floating-point argument as in `random.randrange(1.0, 5)` raises `TypeError`.
 
 <a id="api-random.randint"></a>
 

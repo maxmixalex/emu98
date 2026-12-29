@@ -6,16 +6,17 @@
 #include <cstdint>
 
 namespace emu98::desktop::pixels {
-enum class Filter : std::uint8_t { area, nearest, linear, sharp };
+enum class Filter : std::uint8_t { area, nearest, linear, sharp, smooth, scale2x, scale3x };
 inline Filter& filter() {
-    static auto mode = Filter(
-        std::clamp(QSettings().value("display/pixelScaling", int(Filter::nearest)).toInt(), 0, 3));
+    static auto mode =
+        Filter(std::clamp(QSettings().value("display/pixelScaling", int(Filter::nearest)).toInt(),
+                          0, int(Filter::scale3x)));
     return mode;
 }
 
 // Compute coverage at the destination pixel boundary. Keep integer interiors
 // flat, including at fractional desktop DPI. All input channels are premultiplied.
-inline QImage coverage(const QImage& src, QSize size, bool sharp = false) {
+inline QImage coverage(const QImage& src, QSize size, bool sharp = false, bool smooth = false) {
     const int w = size.width(), h = size.height();
     const int sw = src.width(), sh = src.height();
     if (src.isNull() || size.isEmpty())
@@ -29,7 +30,11 @@ inline QImage coverage(const QImage& src, QSize size, bool sharp = false) {
     // disappears and the last row/column carry exactly the same weight.
     // Narrow the transition to one third of a destination pixel. Complementary
     // weights still sum to one, including at the last pixel of a rotated LCD.
-    const auto weight = [sharp](int span, int full, int target) {
+    const auto weight = [sharp, smooth](int span, int full, int target) {
+        if (smooth && target > full) {
+            const double t = double(span) / full;
+            return qRound(full * t * t * (3.0 - 2.0 * t));
+        }
         return sharp && target > full ? std::clamp(3 * span - full, 0, full) : span;
     };
     const int total = sw * sh;
@@ -58,6 +63,46 @@ inline QImage coverage(const QImage& src, QSize size, bool sharp = false) {
     }
     return result;
 }
+// Scale2x and Scale3x reconstruct diagonal corners from the eight
+// neighbours. Replicate the outermost pixels at the image boundary.
+inline QImage scale_art(const QImage& src, int factor) {
+    const int w = src.width(), h = src.height();
+    QImage output(w * factor, h * factor, QImage::Format_ARGB32_Premultiplied);
+    if (output.isNull())
+        return {};
+    const auto row = [&](int y) {
+        return reinterpret_cast<const QRgb*>(src.constScanLine(std::clamp(y, 0, h - 1)));
+    };
+    for (int y = 0; y < h; ++y) {
+        const auto* top = row(y - 1);
+        const auto* mid = row(y);
+        const auto* bottom = row(y + 1);
+        auto* upper = reinterpret_cast<QRgb*>(output.scanLine(y * factor));
+        auto* lower = reinterpret_cast<QRgb*>(output.scanLine(y * factor + factor - 1));
+        auto* centre = reinterpret_cast<QRgb*>(output.scanLine(y * factor + 1));
+        for (int x = 0; x < w; ++x) {
+            const int left = std::max(0, x - 1), right = std::min(x + 1, w - 1);
+            const auto n = top[x], e = mid[right], s = bottom[x], wst = mid[left], c = mid[x];
+            const bool split = n != s && wst != e;
+            const bool nw = split && n == wst, ne = split && n == e;
+            const bool sw = split && s == wst, se = split && s == e;
+            const int a = x * factor, b = a + factor - 1;
+            upper[a] = nw ? n : c;
+            upper[b] = ne ? n : c;
+            lower[a] = sw ? s : c;
+            lower[b] = se ? s : c;
+            if (factor == 3) {
+                upper[a + 1] = ((nw && c != top[right]) || (ne && c != top[left])) ? n : c;
+                lower[a + 1] = ((sw && c != bottom[right]) || (se && c != bottom[left])) ? s : c;
+                centre[a] = ((nw && c != bottom[left]) || (sw && c != top[left])) ? wst : c;
+                centre[a + 1] = c;
+                centre[b] = ((ne && c != bottom[right]) || (se && c != top[right])) ? e : c;
+            }
+        }
+    }
+    return output;
+}
+
 struct Cache {
     QImage bitmap;
     qint64 source = 0;
@@ -66,7 +111,8 @@ struct Cache {
 
 // LCD widgets rotate in quarter turns. Align both ends in physical pixels
 // before sampling so a high-DPI paint engine cannot resample a second time.
-inline void draw(QPainter& painter, QRectF target, const QImage& src, Cache* cache = nullptr) {
+inline void draw(QPainter& painter, QRectF target, const QImage& src, Cache* cache = nullptr,
+                 Filter mode = filter()) {
     if (src.isNull() || target.isEmpty())
         return;
     const auto matrix = painter.deviceTransform();
@@ -80,15 +126,18 @@ inline void draw(QPainter& painter, QRectF target, const QImage& src, Cache* cac
         (mapped.center() - QPointF(physical.width() / 2., physical.height() / 2.)).toPoint();
     target = matrix.inverted().mapRect(QRectF(aligned, physical));
     painter.save();
-    painter.setRenderHint(QPainter::SmoothPixmapTransform, filter() == Filter::linear);
-    if ((filter() == Filter::area || filter() == Filter::sharp) &&
-        (size.width() % src.width() || size.height() % src.height())) {
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, mode == Filter::linear);
+    const bool art = mode == Filter::scale2x || mode == Filter::scale3x;
+    if (art || ((mode == Filter::area || mode == Filter::sharp || mode == Filter::smooth) &&
+                (size.width() % src.width() || size.height() % src.height()))) {
         Cache local;
         auto& state = cache ? *cache : local;
-        if (state.source != src.cacheKey() || state.bitmap.size() != size ||
-            state.mode != filter()) {
-            state.mode = filter();
-            state.bitmap = coverage(src, size, state.mode == Filter::sharp);
+        if (state.source != src.cacheKey() || state.bitmap.size() != size || state.mode != mode) {
+            state.mode = mode;
+            if (art && size.width() > src.width() && size.height() > src.height())
+                state.bitmap = coverage(scale_art(src, mode == Filter::scale2x ? 2 : 3), size);
+            else
+                state.bitmap = coverage(src, size, mode == Filter::sharp, mode == Filter::smooth);
             state.source = src.cacheKey();
         }
         painter.drawImage(target, state.bitmap);

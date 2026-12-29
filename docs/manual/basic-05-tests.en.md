@@ -51,5 +51,3 @@ IfEnd
 **Execution**　Evaluate condition once. A nonzero value enters Then and zero enters Else. Omit Else together with its statements if only the true path has work. An IfEnd closes the innermost open If. Both paths continue after the matching IfEnd.
 
 **Boundary**　`A=0⇒1→A:2→B` always writes B. To make both assignments conditional, put them in one Then block. See [separators](basic-04-statements.en.md).
-
-[Table of contents](basic.en.md)　[‹ Statements and evaluation order](basic-04-statements.en.md)　[Iteration ›](basic-06-loops.en.md)

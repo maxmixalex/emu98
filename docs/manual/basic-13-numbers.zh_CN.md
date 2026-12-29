@@ -33,5 +33,3 @@ Sum List 1◢
 ```
 
 覆盖 List 1，显示两次掷骰点数之和，可能的结果为 2 至 12。
-
-[目录](basic.zh_CN.md)　[‹ 绘图与坐标系](basic-12-graphics.zh_CN.md)　[统计与矩阵运算 ›](basic-14-transform.zh_CN.md)

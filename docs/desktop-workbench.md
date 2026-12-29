@@ -355,19 +355,19 @@ calculator. The debugger reports its file, line, stack and values.
 On GII, refresh **Main memory** in the storage manager to read the RAM directory.
 Expand **PROGRAM** for BASIC programs and **SYSTEM** for system records such
 as REPLAY and RUN2D. Other categories appear when their data is available.
-Select a file to export it. Normal BASIC programs and ALPHAMEM use G1M.
+Select a file to export it. Normal BASIC programs, lists, matrices, pictures and ALPHAMEM use G1M.
 SETUP, SYSTEM and add-in records such as @RDSTAR/RD.CFG use G2M. Other
 named records retain their native binary format (.bin). Empty categories
 have no files to export.
 
 On GII SH4A and GIII, drop G1M archives on the calculator window. The
-preview lists each program and its size. **Main memory** is selected by
-default. Select **Storage memory** to keep the archives as files instead,
-including archives with mixed object types. A main memory import accepts
-up to 16 archives (128 KiB total) of unprotected normal BASIC programs.
+preview lists the individual records. Select **Main memory** to unpack
+programs, lists, matrices and pictures, including a mix of these in one archive.
+A batch can contain up to 16 archives (128 KiB total). Select **Storage memory**
+to keep the original files. This option also accepts archives containing
+records the main memory importer cannot unpack.
 After you confirm the preview, Emu98 checks for conflicts with the destination
-and within the batch. It compares individual program names in main memory,
-including programs in the same archive. In storage memory, it compares file
+and within the batch. It compares program names and native data slots, including the file number of each list. In storage memory, it compares file
 names in the selected folder. **Skip** keeps the existing item or the first
 incoming copy. **Replace** uses the last incoming copy. **Create copies**
 keeps every version with unique names. Choose **Let me decide for each item**
@@ -380,8 +380,10 @@ be restored in place or skipped. To copy a folder, select it, press Ctrl+C,
 select the destination and press Ctrl+V. Leave the source folder selected to
 make a sibling copy. **Merge the folders** keeps unrelated files and asks
 about duplicate names inside the folder. A folder can never replace a file
-or vice versa. Copy includes empty folders, requires the whole selection to
-be visible and accepts up to 64 entries. G/GII internal storage allows only
+or vice versa. Selecting a folder includes its complete contents for copying and export,
+even if a filter hides some children. Copy includes empty folders and accepts
+up to 64 entries. On an SD card, select several files or a folder to export
+the corresponding directory tree. G/GII internal storage allows only
 one directory level. FAT storage supports nested folders.
 
 In the storage manager, select **Main memory** on GII SH4A or **@MainMem** on
@@ -401,7 +403,7 @@ programs so you can restore them even after deletion.
   preserve your RAM between sessions.
 
 The CLI command `main-import "A.g1m" "B.g1m"` rejects duplicate names.
-GII SH4A uses USB Protocol 7. GIII transfers individual program archives
+GII SH4A uses USB Protocol 7. GIII transfers native archives
 through its native USB disk. Both perform the operation on a copy of the
 session and verify the resulting RAM directory before applying changes.
 
@@ -497,6 +499,15 @@ guest or its ROM. Host-held keys are released when changing layouts.
 
 On Windows the desktop executable uses the GUI subsystem, so opening it does
 not start a console window. Use `emu98-cli.exe` for console and scripted use.
+
+### Scaling
+
+In **Preferences → Scaling**, compare the current LCD and character glyphs
+before applying a filter. Nearest neighbor is the default. Pixel coverage,
+Sharp pixels and Smoothstep vary how a pixel boundary blends at fractional
+scales. Bilinear interpolates between pixel centers. Scale2x and Scale3x
+reconstruct diagonals before fitting the same LCD rectangle. Screenshots and
+recordings keep the original pixel data.
 
 ### LCD colors and backlight
 

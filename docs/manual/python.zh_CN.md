@@ -1,18 +1,8 @@
 # CASIO Python 文档
 
-本手册适用于 fx-9750GIII、fx-9860GIII 和 Graph 35+E II 的 PYTHON 模式。计算器使用经过裁剪的 MicroPython。选择机型时，先查阅[模块索引](python-modules.zh_CN.md)。
+本手册介绍 fx-9750GIII、fx-9860GIII 和 Graph 35+E II 的 PYTHON 模式。三个机型使用 MicroPython 解释器。可用的模块取决于机型和系统版本。
 
-程序是扩展名为 `.py` 的纯文本文件。SHELL 可以直接计算一个表达式，存储的程序则依次执行文件内的语句。以下示例使用三个机型都支持的整数除法、循环和输出操作。
-
-```python
-for seconds in [59, 60, 367]:
-    minutes, rest = divmod(seconds, 60)
-    print("{}:{:02d}".format(minutes, rest))
-```
-
-三行输出依次为 `0:59`、`1:00` 和 `6:07`。前两个读数跨过整分钟边界，最后一个读数演示如何把一位数的余秒补齐到两位。脚本需要用 `print` 等操作显式输出结果。若只想在 SHELL 中检验运算，可输入 `divmod(367, 60)` 并按 EXE。
-
-`divmod` 和 `print` 是内置名称，可直接使用。`format` 是点号左边那个字符串的方法。使用 `math` 等模块中的函数时要先导入。参考手册据此按内置名称、方法所属类型和模块分别列出定义。
+要在计算器上试一条表达式，请在 PYTHON 文件列表按 [[key:F4]] (SHELL)。在 `>>>` 后输入 `divmod(367, 60)` 并按 [[key:EXE]]。结果 `(6, 7)` 表示 367 秒中有 6 个整分钟，余 7 秒。要将这段计算保存为程序，参见[首次运行](python-intro.zh_CN.md)。
 
 <a id="section-1"></a>
 

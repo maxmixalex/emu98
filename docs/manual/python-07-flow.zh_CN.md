@@ -1,4 +1,4 @@
-# 7. 复合语句
+# 8. 复合语句
 
 复合语句由一个或多个子句组成。同一复合语句的子句头具有相同的缩进量。冒号后的语句组可以是同一行内的简单语句序列，也可以是下一行开始的缩进块。只有缩进块可以再嵌套复合语句。
 
@@ -13,7 +13,7 @@ item       ::= expression ["as" target]
 
 <a id="section-1"></a>
 
-## 7.1. if、elif 与 else
+## 8.1. if、elif 与 else
 
 从 if 开始依次测试，只有第一个真分支执行。elif 可重复，最后的 else 可省略。暂时留空的块可写 pass。
 
@@ -33,9 +33,11 @@ print(first([]), first([0]))
 
 输入为空时，全程不会做下标运算。若交换前两个判断的顺序，空序列也会执行 `values[0]`，从而引发 `IndexError`。
 
+同一行内，分号分隔的全部简单语句属于同一语句组。在 `if ready: read(); store()` 中，只有 `ready` 为真时才会执行两个调用。若 `store()` 无论如何都要执行，将它另写一行并与 `if` 对齐。
+
 <a id="section-2"></a>
 
-## 7.2. 迭代和提前结束
+## 8.2. 迭代和提前结束
 
 | 形式 | 规则 |
 | --- | --- |
@@ -58,9 +60,24 @@ print(total)  # 25
 
 进入 `for` 循环时，可迭代表达式只求值一次。每次成功取出一项，先给目标赋值，再进入语句组。在组内给循环变量重新赋值不会改变迭代器的位置。`while` 则在每次进入循环体前重新检查条件。`continue` 会直接返回条件判断处，推进循环所需的更新必须在跳转前完成。
 
+**循环目标**　`for` 先求出 `in` 右侧表达式的值，取得一个迭代器，再把每次取到的项赋给目标。目标的赋值遵循[解包规则](python-06-statements.zh_CN.md#section-9)。在循环体内给同名变量赋新值不会使迭代器跳项。
+
+```python
+rows = [(1, 1010), (2, 945)]
+used = []
+for number, ms in rows:
+    used.append(number)
+    number = -1
+print(used, number)  # [1, 2] -1
+```
+
+第二轮开始时 `number` 接收整数 2。迭代器耗尽后不会再向循环目标赋值，因而结束时仍保留最后一次在循环体内写入的 −1。
+
+**条件循环**　`while` 在进入语句组之前求条件。即使在语句组中修改了条件所依赖的值，本轮剩余的语句也会继续执行，直到抵达组尾或发生控制转移。`continue` 立即回到条件判断，`break` 则结束循环并跳过 `else`。
+
 <a id="section-3"></a>
 
-## 7.3. 循环的 else 子句
+## 8.3. 循环的 else 子句
 
 当 `while` 的条件为假或 `for` 耗尽迭代器时执行 `else`，即使一次也未进入循环体。通过 `break` 离开时跳过该子句。
 
@@ -78,7 +95,7 @@ else:
 
 <a id="section-4"></a>
 
-## 7.4. with 语句
+## 8.4. with 语句
 
 上下文表达式只求值一次。若指定了目标，则将 `__enter__` 的返回值绑定到该目标。进入成功后，即使因返回或异常离开语句体，解释器也会调用 `__exit__`。退出方法返回真值时，异常被抑制。
 
@@ -100,9 +117,33 @@ with Mark() as n:
 
 依次输出 `begin`、`16` 和 `end True`。目标 `n` 接收的是 `__enter__` 的返回值 4。多个管理器从左向右依次进入，退出顺序相反。
 
+多项 `with` 的效果相当于嵌套使用管理器。若第二个管理器在进入时失败，第一个管理器已经成功进入，仍须退出。以下程序记录每一步。
+
+```python
+events = []
+class Stage:
+    def __init__(self, n):
+        self.n = n
+    def __enter__(self):
+        events.append(self.n)
+        if self.n == 2:
+            raise ValueError
+    def __exit__(self, kind, value, trace):
+        events.append(-self.n)
+        return False
+
+try:
+    with Stage(1), Stage(2):
+        events.append(0)
+except ValueError:
+    print(events)  # [1, 2, -1]
+```
+
+结果中没有 0，因为语句组没有执行。第二次进入未完成，故也没有 −2。第一个管理器的退出方法返回假值，异常传播到外层 `except`。
+
 <a id="section-5"></a>
 
-## 7.5. 类定义
+## 8.5. 类定义
 
 ```text
 classdef ::= "class" identifier ["(" [bases] ")"] ":" suite
@@ -110,9 +151,27 @@ classdef ::= "class" identifier ["(" [bases] ")"] ":" suite
 
 执行类体时会创建一个新的局部命名空间。类体执行完毕后，以其中的绑定构造类对象，并将类名绑定到这个对象。实例通过类查找共享的方法。
 
+基类表达式先求值，再执行类体。类体中的赋值创建类属性，`def` 绑定函数。读取实例方法时，属性查找会把实例和函数结合成绑定方法。已取得的绑定方法仍引用原实例，即使保存该实例的名称随后发生改变。
+
+```python
+class Meter:
+    def __init__(self, x):
+        self.x = x
+    def read(self):
+        return self.x
+
+m = Meter(7)
+f = m.read
+m.x = 9
+m = Meter(2)
+print(f(), m.read())  # 9 2
+```
+
+`f` 保存的实例既没有在提取方法时复制，也没有被后来的 `m = Meter(2)` 替换。给原实例的 `x` 赋值后，调用 `f` 取得更新后的值。
+
 <a id="section-6"></a>
 
-## 7.6. 类与实例
+## 8.6. 类与实例
 
 `class Name(Base):` 可指定基类。实例方法通过第一个参数接收实例，通常命名为 self。初始化方法 `__init__` 在新实例上设置属性。
 

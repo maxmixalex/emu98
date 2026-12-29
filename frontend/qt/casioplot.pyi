@@ -13,6 +13,6 @@ def set_pixel(x: int, y: int, color: tuple[int, int, int] | list[int] = ...) -> 
 def get_pixel(x: int, y: int) -> tuple[int, int, int] | None:
     """Return the RGB triple or None outside the drawing area."""
     ...
-def draw_string(x: int, y: int, text: str, color: tuple[int, int, int] | list[int] = ..., size: _Literal["medium", "large"] = "medium") -> None:
+def draw_string(x: int, y: int, text: str, color: tuple[int, int, int] | list[int] = ..., size: _Literal["small", "medium", "large"] = "medium") -> None:
     """Draw ASCII text at (x, y). The default size is medium."""
     ...

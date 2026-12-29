@@ -7,11 +7,13 @@
 
 class QWidget;
 class QPushButton;
+class QTreeWidget;
 class QVBoxLayout;
 
 namespace emu98::desktop {
 QPushButton* choice_link(QVBoxLayout* actions, const QString& id, QStyle::StandardPixmap icon,
                          const QString& text, const QString& description = {});
+QTreeWidget* choice_files(QWidget* parent, bool show_status = false);
 struct CopyName {
     QString name, origin;
     u64 bytes;
@@ -28,6 +30,7 @@ enum class NameRules : u8 { native, fat, fixed };
 std::optional<std::vector<CopyChoice>> resolve_copy_names(QWidget& owner, NameRules rules,
                                                           std::span<const CopyName> incoming,
                                                           std::span<const CopyName> existing);
+QString g1m_label(u8 type, const std::string& name);
 struct ImportPlan {
     std::vector<StorageFile> files;
     std::vector<std::string> replace;

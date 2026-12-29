@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from emu98_agent import AgentError, Calculator
-from emu98_agent.client import object_record
+from emu98_agent.client import METHODS, object_record
 
 
 def require(value: bool, message: str) -> None:
@@ -19,6 +19,37 @@ def require(value: bool, message: str) -> None:
 def verify(exe: Path, rom: Path) -> None:
     with Calculator(rom, executable=exe) as calc:
         initial = calc.status()
+        description = object_record(calc.call("protocol.describe", {}))
+        require(
+            description["methods"] == METHODS and len(set(METHODS)) == len(METHODS),
+            "Public method catalog",
+        )
+        # Exercise the public dispatcher without modifying guest state. A missing
+        # handler would fall through to Unknown method instead of rejecting fields.
+        for method in METHODS:
+            try:
+                calc.call(method, {"unexpected": True})
+            except AgentError as exc:
+                require(
+                    str(exc) == f"Invalid parameters for {method}",
+                    f"Dispatcher mismatch for {method}",
+                )
+            else:
+                raise RuntimeError(f"Accepted unexpected parameter for {method}")
+        calc.call("keyboard.down", {"key": "SHIFT"})
+        calc.call("keyboard.up", {"key": "SHIFT"})
+        calc.call("keyboard.release_all", {})
+        point = {"address": 0x88001000, "size": 4, "access": "write"}
+        calc.call("debug.watchpoint.add", point)
+        require(
+            calc.call("debug.watchpoint.list", {}) == {"watchpoints": [point]}, "Watchpoint list"
+        )
+        calc.call("debug.watchpoint.remove", {"index": 0})
+        calc.call("debug.watchpoint.add", point)
+        calc.call("debug.watchpoint.clear", {})
+        calc.call("debug.watchpoint.resume", {})
+        require(calc.call("debug.watchpoint.list", {}) == {"watchpoints": []}, "Watchpoint clear")
+        require(calc.status() == initial, "Configuring watchpoints must not run the machine")
         require(calc.info()["id"] == "gii-sh4a-experimental", "Profile")
         calc.call(
             "debug.breakpoint.condition.add", {"address": 0xA0000000, "expression": "R0 != 0"}
@@ -92,6 +123,11 @@ def verify(exe: Path, rom: Path) -> None:
             calc.call("debug.breakpoint.list", {}) == {"addresses": [0xA0000000, 0xA0000004]},
             "Breakpoint set",
         )
+        calc.call("debug.breakpoint.remove", {"address": 0xA0000000})
+        require(
+            calc.call("debug.breakpoint.list", {}) == {"addresses": [0xA0000004]},
+            "Remove one breakpoint",
+        )
         calc.call("debug.callstack.capture", {"enabled": True})
         require(
             calc.call("debug.callstack.list", {})
@@ -124,7 +160,7 @@ def verify(exe: Path, rom: Path) -> None:
         calc.save_state(snapshot)
         calc.call("debug.breakpoint.clear", {})
         calc.run(10)
-        calc.load_state(snapshot)
+        calc.call("snapshot.load", {"path": str(snapshot)})
         require(calc.status()["cycles"] == 2, "Restore")
         require(
             calc.call("memory.read", {"address": 0xA0000000, "count": 4}) == {"hex": "e0027003"},
@@ -314,7 +350,14 @@ def verify_giii(exe: Path, directory: Path) -> None:
             desc["research_giii"] is True
             and isinstance(methods, list)
             and "snapshot.save" in methods
-            and "storage.list" in methods
+            and {
+                "storage.list",
+                "storage.list_main",
+                "storage.import_main",
+                "storage.export_main",
+                "debug.watchpoint.add",
+            }
+            <= set(methods)
             and "debug.basic.programs" in methods
             and "sd.insert" not in methods,
             "GIII capability discovery",
@@ -424,6 +467,35 @@ def verify_giii(exe: Path, directory: Path) -> None:
     require(rom.read_bytes() == image, "GIII original input preserved")
 
 
+def verify_watchpoint(exe: Path, folder: Path, image: bytearray) -> None:
+    rom = folder / "watch.bin"
+    memory = image.copy()
+    # Load a RAM address, write 7, read it back, loop.
+    memory[:16] = bytes.fromhex("d102 e007 2102 6212 affe 0009 88001000")
+    rom.write_bytes(memory)
+    with Calculator(rom, executable=exe) as calc:
+        for mode in ("write", "read"):
+            calc.call("debug.watchpoint.add", {"address": 0x88001001, "size": 1, "access": mode})
+        for tick, mode in ((3, "write"), (4, "read")):
+            status = calc.run(50)
+            require(
+                status["cycles"] == tick
+                and status["watchpoint_hit"]
+                == {
+                    "pc": 0xA0000000 + 2 * (tick - 1),
+                    "address": 0x88001000,
+                    "value": 7,
+                    "width": 4,
+                    "access": mode,
+                },
+                "Stop at the first overlapping guest access",
+            )
+            require(calc.run(1) == status, "A hit stays latched")
+            calc.call("debug.watchpoint.resume", {})
+            require(calc.status()["watchpoint_hit"] is None, "Acknowledge watchpoint")
+        require(calc.run(2)["cycles"] == 6, "Resume from the next instruction")
+
+
 def main() -> None:
     exe = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="emu98-agent-test-") as directory:
@@ -433,6 +505,7 @@ def main() -> None:
         image[0x10000:0x10008] = b"CASIOWIN"
         rom.write_bytes(image)
         verify(exe, rom)
+        verify_watchpoint(exe, rom.parent, image)
         verify_sd(exe, rom)
         verify_offline_sd(exe, rom.parent)
         verify_giii(exe, rom.parent)

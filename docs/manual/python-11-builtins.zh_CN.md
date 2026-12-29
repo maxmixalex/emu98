@@ -1,8 +1,21 @@
 # 内置函数
 
-解释器在内置命名空间中提供以下函数和类型。按字母顺序排列。方括号括起可以省略的实参。可变长度的实参列表用星号表示。容器的方法另见[内置类型](python-12-methods.zh_CN.md)。
+解释器在内置命名空间中提供以下函数和类型。按字母顺序排列。签名中的方括号标出可省略的实参。`*args` 接收任意个位置实参，`**kwargs` 接收关键字实参。单独的 `*` 标明其后的形参只接受关键字实参。`=...` 表示该形参可以省略，省略时的行为见条目正文。容器的方法另见[内置类型](python-12-methods.zh_CN.md)。
 
 查找名称时，局部名和全局名优先于同名的内置对象。执行 `sum = 4` 之后，`sum([1, 2])` 尝试调用整数 4。此时仍可在 `import builtins` 后调用 `builtins.sum([1, 2])`。详见[名称解析](python-04-scope.zh_CN.md#section-3)。
+
+| [`__import__`](python-11-builtins.zh_CN.md#api-__import__) | [dict](python-11-builtins.zh_CN.md#api-dict) | [id](python-11-builtins.zh_CN.md#api-id) | [min](python-11-builtins.zh_CN.md#api-min) | [set](python-11-builtins.zh_CN.md#api-set) |
+| --- | --- | --- | --- | --- |
+| [abs](python-11-builtins.zh_CN.md#api-abs) | [dir](python-11-builtins.zh_CN.md#api-dir) | [input](python-11-builtins.zh_CN.md#api-input) | [next](python-11-builtins.zh_CN.md#api-next) | [setattr](python-11-builtins.zh_CN.md#api-setattr) |
+| [all](python-11-builtins.zh_CN.md#api-all) | [divmod](python-11-builtins.zh_CN.md#api-divmod) | [int](python-11-builtins.zh_CN.md#api-int) | [object](python-11-builtins.zh_CN.md#api-object) | [slice](python-11-builtins.zh_CN.md#api-slice) |
+| [any](python-11-builtins.zh_CN.md#api-any) | [eval](python-11-builtins.zh_CN.md#api-eval) | [isinstance](python-11-builtins.zh_CN.md#api-isinstance) | [oct](python-11-builtins.zh_CN.md#api-oct) | [sorted](python-11-builtins.zh_CN.md#api-sorted) |
+| [bin](python-11-builtins.zh_CN.md#api-bin) | [exec](python-11-builtins.zh_CN.md#api-exec) | [issubclass](python-11-builtins.zh_CN.md#api-issubclass) | [open](python-11-builtins.zh_CN.md#api-open) | [staticmethod](python-11-builtins.zh_CN.md#api-staticmethod) |
+| [bool](python-11-builtins.zh_CN.md#api-bool) | [float](python-11-builtins.zh_CN.md#api-float) | [iter](python-11-builtins.zh_CN.md#api-iter) | [ord](python-11-builtins.zh_CN.md#api-ord) | [str](python-11-builtins.zh_CN.md#api-str) |
+| [bytes](python-11-builtins.zh_CN.md#api-bytes) | [getattr](python-11-builtins.zh_CN.md#api-getattr) | [len](python-11-builtins.zh_CN.md#api-len) | [pow](python-11-builtins.zh_CN.md#api-pow) | [sum](python-11-builtins.zh_CN.md#api-sum) |
+| [callable](python-11-builtins.zh_CN.md#api-callable) | [globals](python-11-builtins.zh_CN.md#api-globals) | [list](python-11-builtins.zh_CN.md#api-list) | [print](python-11-builtins.zh_CN.md#api-print) | [super](python-11-builtins.zh_CN.md#api-super) |
+| [chr](python-11-builtins.zh_CN.md#api-chr) | [hasattr](python-11-builtins.zh_CN.md#api-hasattr) | [locals](python-11-builtins.zh_CN.md#api-locals) | [range](python-11-builtins.zh_CN.md#api-range) | [tuple](python-11-builtins.zh_CN.md#api-tuple) |
+| [classmethod](python-11-builtins.zh_CN.md#api-classmethod) | [hash](python-11-builtins.zh_CN.md#api-hash) | [map](python-11-builtins.zh_CN.md#api-map) | [repr](python-11-builtins.zh_CN.md#api-repr) | [type](python-11-builtins.zh_CN.md#api-type) |
+| [complex](python-11-builtins.zh_CN.md#api-complex) | [hex](python-11-builtins.zh_CN.md#api-hex) | [max](python-11-builtins.zh_CN.md#api-max) | [round](python-11-builtins.zh_CN.md#api-round) | [zip](python-11-builtins.zh_CN.md#api-zip) |
 
 <a id="section-1"></a>
 
@@ -58,6 +71,8 @@ print(all([]), any([]))   # True False
 
 `bytes()`
 
+返回空字节串 `b""`。`len(bytes())` 为零。
+
 `bytes(source)`
 
 从字节值序列构造不可变字节串。整数参数指定零字节的数量。
@@ -112,6 +127,12 @@ print(Interval.seconds(90).minutes)  # 1.5
 
 `complex()`
 
+返回复数零。`complex() == 0j` 为真。
+
+`complex(string)`
+
+解析复数字符串。`complex("3j")` 的实部为 `0.0`，虚部为 `3.0`。若给出了字串，不能再指定虚部。
+
 `complex(real[, imag])`
 
 由实部和虚部构造复数。省略的虚部为零。
@@ -120,7 +141,9 @@ print(Interval.seconds(90).minutes)  # 1.5
 
 <a id="api-dict"></a>
 
-`dict([source])`
+`dict([source], **kwargs)`
+
+也可用关键字指定条目。关键字的名称作为字符串键，按位置传入的条目先写入。`dict([("x", 1)], x=2, y=3)` 包含 `"x"` 和 `"y"`，分别对应 2 和 3。
 
 从映射或键值对序列建立字典。键重复时保留最后一个值。
 
@@ -140,25 +163,23 @@ print(Interval.seconds(90).minutes)  # 1.5
 
 对整数返回 `(a // b, a % b)`。除数为零时引发 `ZeroDivisionError`。
 
-<a id="api-Ellipsis"></a>
-
-`Ellipsis`
-
-字面值 `...` 指向这个对象。单独一行省略号属于表达式语句，不会执行具体算法。在[存根](python-16-types.zh_CN.md#section-4)中，它标记另有实现的函数体。普通函数体若只有 `...`，调用就会直接到达函数末尾，返回 `None`。
-
 执行 `q, r = divmod(a, b)` 后，满足 `a == b*q + r`。当 `b > 0` 时，余数非负且小于 `b`。例如 `divmod(-1, 60)` 得到 `(-1, 59)`，表示零点前一秒位于前一分钟的第 59 秒。
+
+实数参数可以包含浮点数。`divmod(3.5, 1.5)` 的商为 2，余数为 0.5。复数参数引发 `TypeError`。
 
 <a id="api-eval"></a>
 
-`eval(expression)`
+`eval(expression[, globals[, locals]])`
 
 解析表达式字符串并返回求值结果。语句应使用 `exec`。
 
 输入按 Python 源码处理，算术、名称查找和函数调用均按通常规则执行。`eval("2 + 3")` 返回 5。`"x = 3"` 是赋值语句，在这里引发 `SyntaxError`。读取数值时，`int` 和 `float` 可解析数字文本，不会执行任意表达式。
 
+给出 `globals` 时，用该字典解析全局名称。省略 `locals` 时，局部查找也在同一字典中进行。若两个字典都给出，先查 `locals`。例如 `eval("v+1", {"v": 4}, {"v": 7})` 返回 8。参数的作用域只对这次求值有效。参见[表达式输入](python-toplevel.zh_CN.md#section-4)。
+
 <a id="api-exec"></a>
 
-`exec(source)`
+`exec(source[, globals[, locals]])`
 
 执行字符串中的语句，返回 `None`。代码在计算器上执行。
 
@@ -172,9 +193,13 @@ except SyntaxError:
     print("statement")
 ```
 
+可选的两个字典与 `eval` 的参数含义相同。模块级赋值写入局部字典。在同一字典里定义函数和它引用的全局变量时，将这个字典作为唯一的命名空间参数传入。
+
 <a id="api-float"></a>
 
 `float()`
+
+返回浮点数 `0.0`。
 
 `float(x)`
 
@@ -240,13 +265,15 @@ except SyntaxError:
 
 先输出可选提示符，再读一行，返回去掉行尾换行符的字符串。要读整数可用 `int(input())`。
 
-未输入字符就提交时返回 `""`。用空行结束数据输入时，在转换前先判断这个值。字符串 `"0"` 非空，输入后按 EXE，转换即得到一个正常的零读数。
+未输入字符就提交时返回 `""`。用空行结束数据输入时，在转换前先判断这个值。字符串 `"0"` 非空，输入后按 [[key:EXE]]，转换即得到一个正常的零读数。
 
 在 fx-9860GIII 3.50 的提示框中，长度不超过 16 个字符的提示能完整显示。更长的提示只保留前 15 个字符并加上 `~`。用简短提示注明单位，把更长的说明放到前一条 `print` 中。
 
 <a id="api-int"></a>
 
 `int()`
+
+返回整数 `0`。
 
 `int(x[, base])`
 
@@ -283,6 +310,8 @@ print(int(-2.9))          # -2
 取得迭代器。对迭代器本身调用不使其回到起点。
 
 对同一个列表分别调用会得到相互独立的迭代器。对生成器调用则共享生成器当前的位置。只取一项用 `next`，收集全部剩余项可把迭代器传给 `list`。
+
+调用形式 `iter(callable, sentinel)` 在本机引发 `TypeError`。需读到某个终止值为止时，用循环逐次调用，遇到该值时执行 `break`。
 
 <a id="api-len"></a>
 
@@ -327,11 +356,13 @@ except ValueError:
 
 `max(iterable)`
 
-`max(a, b, *others)`
+返回可迭代对象中的最大项。迭代器会被耗尽。若出现多个相等的最大值，返回首先遇到的那一项。输入为空且未提供 `default` 时引发 `ValueError`。
 
-返回最大项。单独传入空序列时引发 `ValueError`。
+`max(a, b, *others, key=...)`
 
-`max(iterable, *, key, default)`
+直接比较两个或更多个位置实参。`max(3, 8, 4)` 返回 8。用 `key` 指定比较前对各项调用的函数，例如 `max(-8, 4, key=abs)` 返回 −8。
+
+`max(iterable, *, key=..., default=...)`
 
 `key` 和 `default` 均为可选关键字实参。`key` 对每个元素产生用于比较的值，返回的仍是原元素。`default` 指定空输入的返回值。多个位置实参表示多个候选项时，可用 `key` 选择比较规则。
 
@@ -340,13 +371,19 @@ print(max([-8, 2, 5], key=abs))  # -8
 print(max([], default=0))        # 0
 ```
 
+空输入的默认值直接返回，不传给 `key`。例如 `max([], key=abs, default=-3)` 为 −3。在 OS 3.50 上，`max([1, 2], key=None)` 会尝试调用 `None` 并引发 `TypeError`。按元素本身比较时，省略 `key`。
+
 <a id="api-min"></a>
 
 `min(iterable)`
 
-`min(iterable, *, key, default)`
+返回可迭代对象中的最小项。若最小值出现多次，返回第一次遇到的项。输入为空时，引发 `ValueError`。
 
-`min(a, b, *others)`
+`min(iterable, *, key=..., default=...)`
+
+这两个关键字均可省略。`key` 接受一个元素并返回比较值。指定 `default` 后，输入为空时直接返回该值。`min([], default=None)` 因而能区分空序列和最小值为零的数值序列。
+
+`min(a, b, *others, key=...)`
 
 返回最小项。比较规则与 `max` 相同。
 
@@ -395,7 +432,7 @@ print(d.get("y", missing) is missing)  # True
 
 <a id="api-open"></a>
 
-`open(name)`
+`open(name[, mode])`
 
 在计算器上，`open("missing.txt")` 返回 `None`，没有可供读写的流对象。直接在该结果上调用 `read` 或 `write` 会引发 `AttributeError`。使用 [import](python-10-modules.zh_CN.md) 加载同目录的源模块。对于固定数据集，可在该模块中给列表或元组命名，导入后按名称取值。
 
@@ -406,6 +443,8 @@ print(d.get("y", missing) is missing)  # True
 返回单字符字符串的整数编码，与 `chr` 相反。
 
 例如 `ord("A")` 等于 65。遍历字节串时，各项已经是整数。若要取得 `b"AB"` 第一个字节的数值，直接用 `b"AB"[0]`。
+
+也接受长度为 1 的字节串，如 `ord(b"A")` 为 65。
 
 <a id="api-pow"></a>
 
@@ -434,6 +473,8 @@ print("runs")
 
 `range(stop)`
 
+构造从 0 开始、每次增加 1 的整数序列。`stop` 不包含在内。`stop <= 0` 时序列为空。对象只保存确定序列的参数，逐项访问时计算对应值。
+
 `range(start, stop[, step])`
 
 返回整数范围。默认起点为 0，默认步长为 1。正步长时只含小于 stop 的值，负步长时只含大于 stop 的值。零步长引发 `ValueError`。
@@ -442,6 +483,8 @@ print("runs")
 print(list(range(5, 0, -2)))  # [5, 3, 1]
 print(list(range(5, 0)))      # []
 ```
+
+`range` 对象支持长度、下标和切片，切片结果仍是 `range`。参见[整数序列](python-12-methods.zh_CN.md#section-10)。
 
 <a id="api-repr"></a>
 
@@ -518,6 +561,8 @@ print(Reading.ok(950), Reading().ok(949))
 
 `str()`
 
+返回空字符串 `""`。
+
 `str(obj)`
 
 返回对象的字符串表示。`str(42)` 为 `"42"`。
@@ -571,6 +616,18 @@ print(Adjusted().value())  # 5
 返回 obj 的运行时类型。需要接受子类时使用 `isinstance`。
 
 例如 `type(7) is int` 为真，`type(7 / 1) is float` 也为真。仅看显示的数值，有时难以区分大小相同的整数和浮点结果。
+
+`type(name, bases, namespace)`
+
+用字符串 `name`、基类元组 `bases` 和属性字典 `namespace` 创建类。常规的 [class 语句](python-07-flow.zh_CN.md#section-5)在执行类体时构造这个字典。例中的 `Point` 与它的实例分别作为 `type` 的单个实参。
+
+```python
+Point = type("Point", (), {"x": 0})
+p = Point()
+print(type(p) is Point)   # True
+print(type(Point) is type)  # True
+print(p.x)                 # 0
+```
 
 <a id="api-zip"></a>
 

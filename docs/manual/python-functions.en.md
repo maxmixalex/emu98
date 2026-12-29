@@ -26,6 +26,18 @@ print(mean(values, 1, 10))
 
 The calls produce 1,000, 970 and `None`. The second supplies just the upper bound, retaining the default lower bound. Each call starts with fresh `total` and `count` variables.
 
+**Checking boundary cases**　The caller distinguishes three outcomes. No accepted reading gives `None`, one accepted reading gives that reading and multiple readings give their arithmetic mean. Substitute each input below for `values` and run `print(mean(values))`.
+
+| `values` | Return value | Property checked |
+| --- | --- | --- |
+| `[]` | `None` | Empty input |
+| `[949, 1051]` | `None` | All readings rejected |
+| `[949, 950]` | `950.0` | Lower endpoint included |
+| `[1050, 1051]` | `1050.0` | Upper endpoint included |
+| `[970, 970, 1030]` | `990.0` | Equal measurements count separately |
+
+The last mean is `(970 + 970 + 1030) / 3`. A set of durations would merge the first two readings and produce 1000 instead. To detect duplicate experiments, check identifiers and retain distinct runs of equal duration.
+
 <a id="section-2"></a>
 
 ## 5.2. Import the calculation
@@ -42,6 +54,10 @@ if answer is not None:
 Run the caller from the file list. For `ImportError`, check the files are together and omit the extension in the import. If an old result persists, leave the shell, save both files and start the caller again.
 
 `import stats1` binds the module itself. The call then reads `stats1.mean(values)`. This form keeps the source of each function visible and lets two modules export the same name. With `from stats1 import mean`, assigning a number to `mean` replaces the imported reference in the caller. A later `mean(values)` then raises `TypeError`.
+
+Import runs the statements at module level. Saving the `print(mean(...))` tests in `stats1.py` too would display their results alongside the caller’s output on first import. When the module contains only the definition, importing it creates the function without processing any measurements.
+
+When testing several versions, `import stats1` and `stats1.mean(values)` keep the function’s origin visible. Leave the shell, save the changed module and rerun the caller. For different copies on the computer and calculator, check the source in the [project preview](python-transfer.en.md#section-3).
 
 <a id="section-3"></a>
 

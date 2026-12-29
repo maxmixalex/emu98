@@ -32,6 +32,10 @@ Sequences are indexed by position. Strings, bytes, tuples and ranges are immutab
 | `{0: "a"}` | Test keys | `"a"` |
 | `{4, 5}` | Test set membership | `TypeError` |
 
+**Callable objects**　Functions, classes, bound methods and instances defining `__call__` can all be called. If a function body contains `yield`, a call first creates a generator. Execution of the body is deferred until iteration starts. Calling a class normally creates and initializes an instance.
+
+**Modules**　Each module has its own global namespace. Passing a module to a function binds the parameter to the same module object. `module.name` reads an attribute of the module. See [The import system](python-10-modules.en.md).
+
 <a id="section-3"></a>
 
 ## 3.3. Containers and references
@@ -82,6 +86,41 @@ print(len(row), row[1])  # 2 9
 
 Reading `row.data` retrieves the attribute assigned by the initializer. Reading `row.__getitem__` instead retrieves a bound method. Saving that method preserves the receiver, so `get = row.__getitem__` followed by `get(1)` still operates on `row`. An attribute lookup that finds no matching instance or class attribute normally raises `AttributeError`.
 
+Special methods associate built-in syntax with operations defined by a type. In this table `obj` stands for an instance. A call may take any number of arguments. The `key` in a subscription can be an integer or another kind of mapping key.
+
+| Operation | Method on the class | Result or effect |
+| --- | --- | --- |
+| `str(obj)` | `__str__(self)` | String for display |
+| `repr(obj)` | `__repr__(self)` | Representation of the object |
+| `bool(obj)` | `__bool__(self)` | Truth value |
+| `len(obj)` | `__len__(self)` | Nonnegative length |
+| `obj[key]` | `__getitem__(self, key)` | Value for a key |
+| `x in obj` | `__contains__(self, x)` | Membership |
+| `obj(x)` | `__call__(self, x)` | Result of a call |
+| `obj == x` | `__eq__(self, x)` | Equality comparison |
+| `obj < x` | `__lt__(self, x)` | Ordering comparison |
+| `obj + x` | `__add__(self, x)` | Sum |
+
+```python
+class Band:
+    def __init__(self, lo, hi):
+        self.lo = lo
+        self.hi = hi
+    def __contains__(self, x):
+        return self.lo <= x <= self.hi
+    def __call__(self, x):
+        return min(self.hi, max(self.lo, x))
+    def __repr__(self):
+        return "Band({}, {})".format(self.lo, self.hi)
+
+b = Band(950, 1050)
+print(repr(b))         # Band(950, 1050)
+print(945 in b)        # False
+print(b(945), b(980))  # 950 980
+```
+
+Both operations share the same bounds. Membership tests a reading, whereas a call returns the nearest value inside the interval. In `b(945)` the interpreter supplies `self` and the caller supplies only `x`.
+
 <a id="section-5"></a>
 
 ## 3.5. Hashable objects
@@ -117,3 +156,53 @@ A consumer may stop before exhaustion. For example, `any(it)` returns as soon as
 ## 3.7. Object lifetime
 
 The statement `del x` removes a binding. An object held by a list, dictionary, local variable or closure remains reachable. Losing the last reference does not guarantee immediate memory reclamation. See [reducing peak memory](python-memory.en.md) for allocation failures.
+
+<a id="section-8"></a>
+
+## 3.8. User-defined iterators
+
+An iterable supplies an iterator through `__iter__`. An iterator’s own `__iter__` returns itself. Each call to `__next__` either returns the next item or raises `StopIteration`. Once exhaustion has been reported, further requests should also report exhaustion.
+
+```python
+class Countdown:
+    def __init__(self, n):
+        self.n = n
+    def __iter__(self):
+        return self
+    def __next__(self):
+        if self.n <= 0:
+            raise StopIteration
+        n = self.n
+        self.n -= 1
+        return n
+
+it = Countdown(3)
+print(iter(it) is it)  # True
+print(next(it))        # 3
+print(list(it))        # [2, 1]
+print(list(it))        # []
+```
+
+For a fresh count at the start of every `for` loop, store the initial value on a separate object whose `__iter__` constructs a new `Countdown` each time. Two loops can also make independent calls to one [generator function](python-08-functions.en.md#section-6) to obtain distinct iterators.
+
+<a id="section-9"></a>
+
+## 3.9. Operand order in numeric operations
+
+In `__add__` the instance is the left operand and the second argument receives the right operand. The method determines the result type. The example treats an integer as an increment in milliseconds and returns a new instant, leaving the original unchanged.
+
+```python
+class Instant:
+    def __init__(self, ms):
+        self.ms = ms
+    def __add__(self, delta):
+        return Instant(self.ms + delta)
+    def __radd__(self, delta):
+        return self + delta
+
+start = Instant(900)
+end = start + 25
+print(start.ms, end.ms)  # 900 925
+```
+
+On the fx-9860GIII with OS 3.50 the reversed expression `25 + start` raises `TypeError`. This operation does not fall back to the right operand’s `__radd__`. Place the instant on the left to use the addition provided by this type.

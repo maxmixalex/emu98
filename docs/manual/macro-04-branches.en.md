@@ -71,5 +71,3 @@ SELECT CASE Calc.Rom.Series
         END IF
 END SELECT
 ```
-
-[Table of contents](macro.en.md)　[‹ Time and delays](macro-03-time.en.md)　[Procedure definitions and calls ›](macro-05-calls.en.md)

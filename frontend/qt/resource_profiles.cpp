@@ -1,6 +1,7 @@
 #include "manual.hpp"
 #include "resource_profiles.hpp"
 #include "program_language.hpp"
+#include "macro_editor.hpp"
 #include "keybindings.hpp"
 #include "localization.hpp"
 #include "resource_library.hpp"
@@ -454,32 +455,52 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
     syntax->setCurrentIndex(language == "casio-basic" ? 1 : language == "e98macro" ? 2 : 0);
     syntax->setToolTip(ui("Preview"));
     layout->addWidget(syntax);
-    auto* preview = new QLabel(page);
-    preview->setObjectName("editor-theme-preview");
-    preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    preview->setTextFormat(Qt::RichText);
-    preview->setAutoFillBackground(true);
-    preview->setFrameShape(QFrame::StyledPanel);
-    preview->setMargin(6);
-    layout->addWidget(preview);
-    // Use the editor's own highlighter, glyph grid and bitmap painter. A scoped
-    // family still overrides the ROM, including in a partially edited scheme.
-    auto* basic = new CodeEditor(page);
-    basic->setObjectName("editor-theme-basic-preview");
-    basic->setReadOnly(true);
-    basic->setFocusPolicy(Qt::NoFocus);
-    basic->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    basic->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // A preview is a real, read-only editor. Keep the language server offline
+    // and resolve all colors and fonts against the unsaved profile.
     auto resolved_fonts = std::make_shared<FontStyles>(local_fonts(profile.fonts));
-    CodeLanguage sample;
-    sample.id = "casio-basic";
-    sample.glyphs = glyphs;
-    sample.preview_color = [&profile](Ink role) { return profile.colors[int(role)]; };
-    sample.preview_style = [resolved_fonts](Ink role) { return resolved_fonts->at(int(role)); };
-    basic->configure(std::move(sample));
-    new programs::Highlight(basic);
-    basic->setPlainText(QStringLiteral("For 1→I To 10\nLocate 1,1,I\nNext"));
-    layout->addWidget(basic);
+    const auto sample = [&](const QString& id, const char* name, const QString& source) {
+        auto* code = new CodeEditor(page);
+        code->setObjectName(QString::fromLatin1(name));
+        code->setReadOnly(true);
+        code->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        code->setFocusPolicy(Qt::StrongFocus);
+        code->setTabChangesFocus(true);
+        CodeLanguage syntax_sample;
+        syntax_sample.id = id;
+        if (syntax_sample.id == "casio-basic")
+            syntax_sample.glyphs = glyphs;
+        syntax_sample.preview_color = [&profile](Ink role) { return profile.colors[int(role)]; };
+        syntax_sample.preview_style = [resolved_fonts](Ink role) {
+            return resolved_fonts->at(int(role));
+        };
+        code->configure(std::move(syntax_sample));
+        if (id == "e98macro")
+            new macros::Highlighter(code);
+        else
+            (new programs::Highlight(code))->set_python(id == "casio-python");
+        code->setPlainText(source);
+        layout->addWidget(code);
+        return code;
+    };
+    auto* python = sample("casio-python", "editor-theme-preview",
+                          QStringLiteral("def add(x: int, y: int):\n    return x + y\ntotal = "
+                                         "add(1, 2)  # 3\nprint(\"sum\", total)"));
+    python->set_annotations({{0,
+                              {{4, 3, Ink::function},
+                               {8, 1, Ink::parameter},
+                               {11, 3, Ink::type},
+                               {16, 1, Ink::parameter},
+                               {19, 3, Ink::type}}},
+                             {1, {{11, 1, Ink::parameter}, {15, 1, Ink::parameter}}},
+                             {2, {{0, 5, Ink::variable}, {8, 3, Ink::function}}},
+                             {3, {{13, 5, Ink::variable}}}},
+                            {{0, {{23, QStringLiteral("→ int")}}}});
+    auto* basic = sample("casio-basic", "editor-theme-basic-preview",
+                         QStringLiteral("For 1→I To 10\nLocate 1,1,I\nNext"));
+    auto* macro =
+        sample("e98macro", "editor-theme-macro-preview",
+               QStringLiteral("IF Calc.IsOn THEN\n    TAP SHIFT\n    WAIT 600ms\nEND IF"));
+    const std::array samples{python, basic, macro};
     auto* table = new QTableWidget(int(Ink::count), 4, page);
     table->setObjectName("editor-colors");
     table->setHorizontalHeaderLabels({ui("Name"), ui("Color"), ui("Font"), ui("Font style")});
@@ -494,48 +515,17 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
     layout->addWidget(table, 1);
     auto& colors = profile.colors;
     auto& fonts = profile.fonts;
-    const auto refresh = [&colors, &fonts, table, preview, syntax, basic, resolved_fonts] {
-        const auto resolved = local_fonts(fonts);
-        auto face = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-        resolved[int(Ink::text)].apply(face);
-        preview->setFont(face);
-        auto palette = preview->palette();
-        palette.setColor(QPalette::Window, colors[int(Ink::background)]);
-        palette.setColor(QPalette::WindowText, colors[int(Ink::text)]);
-        preview->setPalette(palette);
-        const auto fragment = [&colors, &resolved](Ink role, const QString& src) {
-            return QStringLiteral("<span style=\"color:%1;%2\">%3</span>")
-                .arg(colors[int(role)].name(), resolved[int(role)].css(), src.toHtmlEscaped());
-        };
-        const bool is_basic = syntax->currentIndex() == 1;
-        preview->setVisible(!is_basic);
-        basic->setVisible(is_basic);
-        if (is_basic) {
-            *resolved_fonts = resolved;
-            basic->refresh_colors();
-            basic->setFixedHeight(basic->fontMetrics().lineSpacing() * 4 + 12);
-        } else if (syntax->currentIndex() == 2) {
-            preview->setText(fragment(Ink::keyword, "IF ") + fragment(Ink::module, "Calc") +
-                             fragment(Ink::property, ".IsOn ") + fragment(Ink::keyword, "THEN") +
-                             "<br>&nbsp;&nbsp;&nbsp;&nbsp;" + fragment(Ink::keyword, "TAP ") +
-                             fragment(Ink::constant, "SHIFT") + "<br>&nbsp;&nbsp;&nbsp;&nbsp;" +
-                             fragment(Ink::keyword, "WAIT ") + fragment(Ink::number, "600ms") +
-                             "<br>" + fragment(Ink::keyword, "END IF"));
-        } else
-            preview->setText(
-                fragment(Ink::keyword, "def ") + fragment(Ink::function, "add") + "(" +
-                fragment(Ink::parameter, "x") + ": " + fragment(Ink::type, "int") + ", " +
-                fragment(Ink::parameter, "y") + ": " + fragment(Ink::type, "int") + ")" +
-                QStringLiteral("<span style='background-color:%1'>%2</span>")
-                    .arg(colors[int(Ink::inlay_background)].name(),
-                         fragment(Ink::inlay_type, " → int")) +
-                ":<br>&nbsp;&nbsp;&nbsp;&nbsp;" + fragment(Ink::keyword, "return ") +
-                fragment(Ink::parameter, "x") + fragment(Ink::op, " + ") +
-                fragment(Ink::parameter, "y") + "<br>" + fragment(Ink::variable, "total") + " = " +
-                fragment(Ink::function, "add") + "(" + fragment(Ink::number, "1") + ", " +
-                fragment(Ink::number, "2") + ")&nbsp; " + fragment(Ink::comment, "# 3") + "<br>" +
-                fragment(Ink::builtin, "print") + "(" + fragment(Ink::string, "\"sum\"") + ", " +
-                fragment(Ink::variable, "total") + ")");
+    const auto refresh = [&colors, &fonts, table, samples, syntax, resolved_fonts] {
+        *resolved_fonts = local_fonts(fonts);
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            auto* code = samples[i];
+            const bool current = int(i) == syntax->currentIndex();
+            code->setVisible(current);
+            if (current) {
+                code->refresh_colors();
+                code->setFixedHeight(code->fontMetrics().lineSpacing() * 4 + 16);
+            }
+        }
         for (int row = 0; row < table->rowCount(); ++row) {
             auto* button = qobject_cast<QPushButton*>(table->cellWidget(row, 1));
             const auto color = colors[row];

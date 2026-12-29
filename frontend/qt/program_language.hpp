@@ -88,23 +88,26 @@ inline CodeHint describe(const QString& text, bool python) {
 }
 // The last non-space character must be a colon outside a string or comment.
 // Keep triple-quoted strings and backslash continuations across physical lines.
-inline bool python_header(const QString& text, QString& quote) {
+struct PythonLine {
+    bool header, in_code;
+};
+inline PythonLine scan_python_line(QStringView text, QString& quote) {
     bool colon = false;
     for (qsizetype i = 0; i < text.size(); ++i) {
         const auto c = text.at(i);
         if (!quote.isEmpty()) {
             if (c == '\\') {
                 if (++i == text.size())
-                    return false;
-            } else if (c == quote.front() && QStringView(text).mid(i).startsWith(quote)) {
+                    return {false, false};
+            } else if (c == quote.front() && text.mid(i).startsWith(quote)) {
                 i += quote.size() - 1;
                 quote.clear();
             }
         } else if (c == '#')
-            break;
+            return {colon, false};
         else if (c == '"' || c == '\'') {
-            quote = text.mid(i, 1);
-            if (QStringView(text).mid(i).startsWith(quote.repeated(3))) {
+            quote = text.mid(i, 1).toString();
+            if (text.mid(i).startsWith(quote.repeated(3))) {
                 quote = quote.repeated(3);
                 i += 2;
             }
@@ -112,9 +115,25 @@ inline bool python_header(const QString& text, QString& quote) {
         } else if (!c.isSpace())
             colon = c == ':';
     }
+    const bool in_code = quote.isEmpty();
     if (quote.size() == 1)
         quote.clear();
-    return colon;
+    return {colon, in_code};
+}
+inline bool python_header(const QString& text, QString& quote) {
+    return scan_python_line(text, quote).header;
+}
+inline bool python_code_at(QStringView source, int line, int column) {
+    QString quote;
+    for (int i = 0; i < line; ++i) {
+        const auto end = source.indexOf('\n');
+        if (end < 0)
+            return false;
+        scan_python_line(source.left(end), quote);
+        source = source.sliced(end + 1);
+    }
+    return column >= 0 && column <= source.size() &&
+           scan_python_line(source.left(column), quote).in_code;
 }
 
 inline QVector<int> fold_ranges(const QStringList& rows, bool python) {

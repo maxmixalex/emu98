@@ -35,5 +35,3 @@ Use exactly two or four hexadecimal digits as in `\x{99}` and `\x{F700}`. The fi
 ## Token identity
 
 A printed character, an encoded command and a display cell are distinct units. `IfEnd` occupies one token. The theta variable is stored as `0xCE` and drawn from cell `0xE647`. The cube-root token `0x96` draws a superscript three and a radical in two cells. Editing either cell replaces the entire token.
-
-[Table of contents](basic.en.md)　[‹ Programs and archives](basic-01-program.en.md)　[Expressions and assignment ›](basic-03-values.en.md)

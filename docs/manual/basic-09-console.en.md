@@ -12,7 +12,7 @@ key    ::= "Getkey"
 | --- | --- |
 | `"N"?→A` | Prompt, wait for a number or expression, then store the value in A. |
 | `"READY"` | Print a line on the text screen. |
-| `A◢` | Display A and wait for EXE. |
+| `A◢` | Display A and wait for `EXE`. |
 | `ClrText` | Clear the text screen. |
 | `Locate 3,2,A` | Show A at column 3, row 2. |
 
@@ -33,5 +33,3 @@ Locate 1,1,"KEY"
 Locate 5,1,K
 K◢
 ```
-
-[Table of contents](basic.en.md)　[‹ Subprograms and termination](basic-08-calls.en.md)　[Lists and matrices ›](basic-10-arrays.en.md)

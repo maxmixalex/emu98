@@ -1,5 +1,20 @@
 # 内置类型
 
+数值、序列、映射和集合的构造函数见[内置函数](python-11-builtins.zh_CN.md)。下文用所属类型标明实例方法。例如 `list.append(x)` 表示在列表 `a` 上调用 `a.append(x)`。除非另有说明，原地修改容器的方法返回 `None`。
+
+| 分类 | 条目 |
+| --- | --- |
+| 序列类型 | [list.count](python-12-methods.zh_CN.md#api-list.count) · [tuple.count](python-12-methods.zh_CN.md#api-tuple.count) · [list.index](python-12-methods.zh_CN.md#api-list.index) · [tuple.index](python-12-methods.zh_CN.md#api-tuple.index) |
+| 列表 | [append](python-12-methods.zh_CN.md#api-list.append) · [extend](python-12-methods.zh_CN.md#api-list.extend) · [insert](python-12-methods.zh_CN.md#api-list.insert) · [remove](python-12-methods.zh_CN.md#api-list.remove) · [pop](python-12-methods.zh_CN.md#api-list.pop) · [clear](python-12-methods.zh_CN.md#api-list.clear) · [copy](python-12-methods.zh_CN.md#api-list.copy) · [reverse](python-12-methods.zh_CN.md#api-list.reverse) · [sort](python-12-methods.zh_CN.md#api-list.sort) |
+| 映射类型 | [get](python-12-methods.zh_CN.md#api-dict.get) · [setdefault](python-12-methods.zh_CN.md#api-dict.setdefault) · [pop](python-12-methods.zh_CN.md#api-dict.pop) · [popitem](python-12-methods.zh_CN.md#api-dict.popitem) · [keys](python-12-methods.zh_CN.md#api-dict.keys) · [values](python-12-methods.zh_CN.md#api-dict.values) · [items](python-12-methods.zh_CN.md#api-dict.items) · [fromkeys](python-12-methods.zh_CN.md#api-dict.fromkeys) · [update](python-12-methods.zh_CN.md#api-dict.update) · [copy](python-12-methods.zh_CN.md#api-dict.copy) · [clear](python-12-methods.zh_CN.md#api-dict.clear) |
+| 集合类型 | [add](python-12-methods.zh_CN.md#api-set.add) · [discard](python-12-methods.zh_CN.md#api-set.discard) · [remove](python-12-methods.zh_CN.md#api-set.remove) · [pop](python-12-methods.zh_CN.md#api-set.pop) · [isdisjoint](python-12-methods.zh_CN.md#api-set.isdisjoint) · [issubset](python-12-methods.zh_CN.md#api-set.issubset) · [issuperset](python-12-methods.zh_CN.md#api-set.issuperset) · [union](python-12-methods.zh_CN.md#api-set.union) · [intersection](python-12-methods.zh_CN.md#api-set.intersection) · [difference](python-12-methods.zh_CN.md#api-set.difference) · [symmetric_difference](python-12-methods.zh_CN.md#api-set.symmetric_difference) · [update](python-12-methods.zh_CN.md#api-set.update) · [intersection_update](python-12-methods.zh_CN.md#api-set.intersection_update) · [difference_update](python-12-methods.zh_CN.md#api-set.difference_update) · [symmetric_difference_update](python-12-methods.zh_CN.md#api-set.symmetric_difference_update) · [copy](python-12-methods.zh_CN.md#api-set.copy) · [clear](python-12-methods.zh_CN.md#api-set.clear) |
+| 文本序列类型 | [find](python-12-methods.zh_CN.md#api-str.find) · [rfind](python-12-methods.zh_CN.md#api-str.rfind) · [index](python-12-methods.zh_CN.md#api-str.index) · [rindex](python-12-methods.zh_CN.md#api-str.rindex) · [count](python-12-methods.zh_CN.md#api-str.count) · [startswith](python-12-methods.zh_CN.md#api-str.startswith) · [endswith](python-12-methods.zh_CN.md#api-str.endswith) · [split](python-12-methods.zh_CN.md#api-str.split) · [rsplit](python-12-methods.zh_CN.md#api-str.rsplit) · [join](python-12-methods.zh_CN.md#api-str.join) · [strip](python-12-methods.zh_CN.md#api-str.strip) · [lstrip](python-12-methods.zh_CN.md#api-str.lstrip) · [rstrip](python-12-methods.zh_CN.md#api-str.rstrip) · [replace](python-12-methods.zh_CN.md#api-str.replace) · [lower](python-12-methods.zh_CN.md#api-str.lower) · [upper](python-12-methods.zh_CN.md#api-str.upper) · [isalpha](python-12-methods.zh_CN.md#api-str.isalpha) · [isdigit](python-12-methods.zh_CN.md#api-str.isdigit) · [isspace](python-12-methods.zh_CN.md#api-str.isspace) · [islower](python-12-methods.zh_CN.md#api-str.islower) · [isupper](python-12-methods.zh_CN.md#api-str.isupper) · [format](python-12-methods.zh_CN.md#api-str.format) |
+| 字节与整数 | [from_bytes](python-12-methods.zh_CN.md#api-int.from_bytes) · [to_bytes](python-12-methods.zh_CN.md#api-int.to_bytes) |
+| 字节串方法 | [find](python-12-methods.zh_CN.md#api-bytes.find) · [rfind](python-12-methods.zh_CN.md#api-bytes.rfind) · [index](python-12-methods.zh_CN.md#api-bytes.index) · [rindex](python-12-methods.zh_CN.md#api-bytes.rindex) · [count](python-12-methods.zh_CN.md#api-bytes.count) · [startswith](python-12-methods.zh_CN.md#api-bytes.startswith) · [endswith](python-12-methods.zh_CN.md#api-bytes.endswith) · [split](python-12-methods.zh_CN.md#api-bytes.split) · [rsplit](python-12-methods.zh_CN.md#api-bytes.rsplit) · [join](python-12-methods.zh_CN.md#api-bytes.join) · [strip](python-12-methods.zh_CN.md#api-bytes.strip) · [lstrip](python-12-methods.zh_CN.md#api-bytes.lstrip) · [rstrip](python-12-methods.zh_CN.md#api-bytes.rstrip) · [replace](python-12-methods.zh_CN.md#api-bytes.replace) · [lower](python-12-methods.zh_CN.md#api-bytes.lower) · [upper](python-12-methods.zh_CN.md#api-bytes.upper) · [isalpha](python-12-methods.zh_CN.md#api-bytes.isalpha) · [isdigit](python-12-methods.zh_CN.md#api-bytes.isdigit) · [isspace](python-12-methods.zh_CN.md#api-bytes.isspace) · [islower](python-12-methods.zh_CN.md#api-bytes.islower) · [isupper](python-12-methods.zh_CN.md#api-bytes.isupper) · [format](python-12-methods.zh_CN.md#api-bytes.format) |
+| 整数序列 range | [start](python-12-methods.zh_CN.md#api-range.start) · [stop](python-12-methods.zh_CN.md#api-range.stop) · [step](python-12-methods.zh_CN.md#api-range.step) |
+| 数字类型 int、float 与 complex | [real](python-12-methods.zh_CN.md#api-complex.real) · [imag](python-12-methods.zh_CN.md#api-complex.imag) |
+| 生成器迭代器 | [send](python-12-methods.zh_CN.md#api-generator.send) · [throw](python-12-methods.zh_CN.md#api-generator.throw) · [close](python-12-methods.zh_CN.md#api-generator.close) |
+
 <a id="section-1"></a>
 
 ## 逻辑值检测
@@ -17,6 +32,8 @@
 
 遍历映射得到的是键。若要检查是否有真值的记录，写成 `any(d.values())`。键为零时该键的真值为假，即使它对应的值非零。
 
+`bool` 只有 `False` 和 `True` 两个值。参与整数运算时，两者分别按 0 和 1 处理。`True + True` 为 2。整数键 `1` 和布尔键 `True` 指向同一个字典条目。OS 3.50 将 `bool` 与 `int` 视作两个独立类型，`issubclass(bool, int)` 和 `isinstance(True, int)` 均为假。
+
 <a id="section-2"></a>
 
 ## 序列类型
@@ -32,39 +49,33 @@
 | `b"abcd"` | `b"bc"` | `NotImplementedError` | `NotImplementedError` |
 | `(0, 1, 2, 3)` | `(1, 2)` | `NotImplementedError` | `NotImplementedError` |
 
-以下两项操作的 `s` 代表列表或元组。参与比较的每一项本身也可以是序列。比较只针对外层元素，因此 `[1, [1], 1].count(1)` 返回 2。
-
-<a id="api-s.count"></a>
-
-`s.count(x)`
-
-返回列表或元组中等于 x 的项数。
+列表和元组都提供 `count` 与 `index`。参与比较的每一项本身也可以是序列。比较只针对外层元素，因此 `[1, [1], 1].count(1)` 返回 2。
 
 <a id="api-list.count"></a>
 
 `list.count(x)`
 
+返回列表中等于 `x` 的元素个数。重复出现的引用分别计数。`[[1], [1]].count([1])` 为 2。
+
 <a id="api-tuple.count"></a>
 
 `tuple.count(x)`
 
+返回元组中等于 `x` 的元素个数。`(1, 0, 1).count(1)` 为 2。
+
 值不存在时返回零。成员检测可以在首次匹配时结束，若无须知道次数可使用 `x in s`。
-
-<a id="api-s.index"></a>
-
-`s.index(x)`
-
-返回第一项等于 x 的下标。找不到时引发 `ValueError`。
 
 <a id="api-list.index"></a>
 
 `list.index(x[, start[, end]])`
 
+返回列表中第一项等于 `x` 的下标。只搜索切片 `a[start:end]` 对应的部分。结果相对于列表开头，找不到时引发 `ValueError`。
+
 <a id="api-tuple.index"></a>
 
 `tuple.index(x[, start[, end]])`
 
-从 `start` 开始搜索，到 `end` 之前结束。返回值仍是原序列中的位置。例如 `[4, 2, 4].index(4, 1)` 返回 2。若把搜索范围缩到只含第 1 号位置，两项匹配都会被排除，引发 `ValueError`。
+返回元组中第一项等于 `x` 的下标。搜索从 `start` 开始，在 `end` 之前结束。`(4, 2, 4).index(4, 1)` 为 2。将搜索范围限制到下标 1 时，两处匹配都被排除，`(4, 2, 4).index(4, 1, 2)` 引发 `ValueError`。
 
 <a id="section-3"></a>
 
@@ -142,7 +153,7 @@ while stack:
 
 <a id="api-list.sort"></a>
 
-`list.sort(key=None, reverse=False)`
+`list.sort(*, key=None, reverse=False)`
 
 就地排序，返回 `None`。若要保留原列表，请使用 [sorted](python-11-builtins.zh_CN.md)。
 
@@ -204,17 +215,19 @@ print(groups["r"])  # ['red', 'rose']
 
 `dict.keys()`
 
+返回键的视图。视图保留对原字典的引用，随后插入或删除键都会影响下一次迭代的结果。只需要依次处理键时可直接遍历字典。
+
 <a id="api-dict.values"></a>
 
 `dict.values()`
+
+返回值的视图。多个键可以有相同的值，这些值在迭代时会重复出现。`sum(d.values())` 累加所有条目的值。
 
 <a id="api-dict.items"></a>
 
 `dict.items()`
 
-分别返回键、值和键值对的视图。遍历期间不要增删键。
-
-用 `for key, value in d.items():` 可同时解包键和值。需要按值删除条目时，遍历 `list(d)` 可以独立保留起始时的键列表。
+返回 `(key, value)` 对的视图。`for key, value in d.items():` 在每次迭代中解包一对。遍历视图时不要增删键。要在循环中删除条目，可先用 `list(d)` 保存循环开始时的键。
 
 ```python
 d = {"a": 0, "b": 2}
@@ -223,6 +236,8 @@ for k in list(d):
         del d[k]
 print(list(d.items()))  # [('b', 2)]
 ```
+
+OS 3.50 的视图不提供长度。`len(d.keys())` 引发 `TypeError`，`bool({}.keys())` 为真。检测空字典用 `if not d:`，统计条目用 `len(d)`。
 
 <a id="api-dict.fromkeys"></a>
 
@@ -234,27 +249,34 @@ print(list(d.items()))  # [('b', 2)]
 
 <a id="api-dict.update"></a>
 
-`dict.update(other)`
+`dict.update([other], **kwargs)`
 
 写入其他映射或键值对序列的各项，覆盖同名键。
 
 返回 `None`。原有键若未出现在更新数据中，其值保持不变。键值对序列可多次提供同一键，最后一个值保留在字典中。
 
+也可按关键字更新。例如 `d.update(x=1, y=2)` 把字符串键 `"x"` 和 `"y"` 分别关联到 1 和 2。
+
 <a id="api-dict.copy"></a>
 
 `dict.copy()`
+
+返回字典的浅副本。两份字典各自维护其条目，键和值仍然共享。
 
 <a id="api-dict.clear"></a>
 
 `dict.clear()`
 
-分别返回浅副本和移除所有项。
+移除所有条目。已有视图也随之变空。
 
 ```python
 counts = {}
 for c in "abba":
     counts[c] = counts.get(c, 0) + 1
+keys = counts.keys()
 print(counts["a"])  # 2
+counts.clear()
+print(list(keys))   # []
 ```
 
 <a id="section-5"></a>
@@ -267,17 +289,19 @@ print(counts["a"])  # 2
 
 `set.add(x)`
 
+把 `x` 加入集合。若有相等的元素，集合的长度不变。不可哈希的元素引发 `TypeError`。
+
 <a id="api-set.discard"></a>
 
 `set.discard(x)`
+
+若存在 `x` 则将其移除。连续两次丢弃同一个值，第二次操作不改变集合。
 
 <a id="api-set.remove"></a>
 
 `set.remove(x)`
 
-`add` 插入元素。`discard` 和 `remove` 删除元素，只有后者在缺少 x 时引发 `KeyError`。
-
-添加已有的值不会改变长度。排除名单中有些值原本就不在集合内时，可逐项调用 `discard`。如果缺少待删除元素意味着程序前提不成立，使用 `remove` 可以发现这种情况。
+移除 `x`。若集合中没有 `x`，引发 `KeyError`。例如从待处理集合移除刚处理完的编号时，此异常能发现编号重复。
 
 <a id="api-set.pop"></a>
 
@@ -289,35 +313,45 @@ print(counts["a"])  # 2
 
 `set.isdisjoint(other)`
 
+两者没有公共元素时返回 `True`。空集与任一集合都不相交，包括它自身。
+
 <a id="api-set.issubset"></a>
 
 `set.issubset(other)`
+
+若集合的每一项都出现在 `other` 中，返回 `True`。对集合操作数，相应运算符是 `<=`，真子集测试用 `<`。
 
 <a id="api-set.issuperset"></a>
 
 `set.issuperset(other)`
 
-分别检测交集是否为空、本集合是否为子集、是否为超集。
-
-集合既是自身的子集又是自身的超集。空集是任何集合的子集，与任何集合的交集都为空。若需判断真子集，同时检查包含关系和元素数严格较少。
+若 `other` 的每一项都在集合中，返回 `True`。集合是自身的超集。集合间的 `>` 要求左侧还含有右侧没有的项。
 
 <a id="api-set.union"></a>
 
 `set.union(other)`
 
+返回并集，包含至少在一方出现的元素。方法接受一个可迭代对象，因此 `{1}.union([2, 2])` 得到 `{1, 2}`。中缀并集运算符要求两边都是集合。
+
 <a id="api-set.intersection"></a>
 
 `set.intersection(other)`
 
+返回交集，只含双方共有的元素。`a.intersection(b)` 接受一个可迭代对象。若 `b` 是集合，也可写成 `a & b`。
+
 <a id="api-set.difference"></a>
 
-`set.difference(other)`
+`set.difference(*others)`
+
+返回差集，包含当前集合中没有出现在其余任何输入中的元素。`{1, 2, 3}.difference([1], [3])` 的结果是 `{2}`。
 
 <a id="api-set.symmetric_difference"></a>
 
 `set.symmetric_difference(other)`
 
-返回新集合，分别包含任一集合中的项、共有的项、仅本集合中的项、恰在一个集合中的项。
+返回对称差集，只保留恰在一方出现的元素。若 `b` 为集合，`a.symmetric_difference(b)` 等价于 `a ^ b`。
+
+以下示例对同一对集合分别求并集、交集、差集和对称差集。
 
 ```python
 a = {1, 2, 3}
@@ -332,19 +366,27 @@ print(sorted(a.symmetric_difference(b)))  # [1, 3, 4]
 
 <a id="api-set.update"></a>
 
-`set.update(other)`
+`set.update(*others)`
+
+将各输入中的元素加入本集合。可传多个可迭代对象。`a.update([1], [2])` 与依次调用 `a.add(1)`、`a.add(2)` 的效果相同。
 
 <a id="api-set.intersection_update"></a>
 
 `set.intersection_update(other)`
 
+只保留也出现在 `other` 中的项。此方法接收一个可迭代对象。对三个集合取交集可依次调用两次。
+
 <a id="api-set.difference_update"></a>
 
-`set.difference_update(other)`
+`set.difference_update(*others)`
+
+从本集合中删去在任一输入中出现的元素。可传多个可迭代对象。输入中重复的值只会使集合中的相应项删去一次。
 
 <a id="api-set.symmetric_difference_update"></a>
 
 `set.symmetric_difference_update(other)`
+
+用对称差集替换当前内容。`a` 和 `b` 为集合时，调用一次 `a.symmetric_difference_update(b)` 会反转 `b` 中每一项在 `a` 中的成员资格。
 
 用相应的并、交、差或对称差的结果就地修改集合。
 
@@ -354,11 +396,13 @@ print(sorted(a.symmetric_difference(b)))  # [1, 3, 4]
 
 `set.copy()`
 
+返回集合的浅副本。添加和移除元素只改变各自的集合。
+
 <a id="api-set.clear"></a>
 
 `set.clear()`
 
-分别返回浅副本和移除所有元素。
+移除所有元素。`s.clear()` 之后 `len(s)` 为 0，`s` 仍是同一个集合。
 
 <a id="section-6"></a>
 
@@ -369,6 +413,8 @@ print(sorted(a.symmetric_difference(b)))  # [1, 3, 4]
 <a id="api-str.find"></a>
 
 `str.find(sub[, start[, end]])`
+
+返回 `sub` 在指定区间内最左一次匹配的起始下标。区间边界按切片规则处理。找不到时返回 −1。如果只需判断是否包含子串，使用 `sub in s`。
 
 <a id="api-str.rfind"></a>
 
@@ -389,11 +435,13 @@ print(name.find("x"))                   # -1
 
 `str.index(sub[, start[, end]])`
 
+返回最左一次匹配的起始下标。找不到时引发 `ValueError`。在要求每一行都含有分隔符的文本中，`line.index("=")` 可同时检查分隔符并给出位置。
+
 <a id="api-str.rindex"></a>
 
 `str.rindex(sub[, start[, end]])`
 
-与 `find`、`rfind` 相似，找不到时引发 `ValueError`。
+返回最右一次匹配的起始下标。与 `rfind` 不同，找不到时引发 `ValueError`。`"a.b.py".rindex(".")` 为 3。
 
 <a id="api-str.count"></a>
 
@@ -407,19 +455,23 @@ print(name.find("x"))                   # -1
 
 `str.startswith(prefix[, start])`
 
+检测从 `start` 开始的文本是否以 `prefix` 开头。省略 `start` 时从下标 0 开始。`prefix` 必须是字符串。本机不接受前缀元组，可用 `any(s.startswith(p) for p in prefixes)` 测试多个前缀。
+
 <a id="api-str.endswith"></a>
 
 `str.endswith(suffix)`
 
-检测开头或末尾是否匹配。
+字符串以 `suffix` 结尾时返回 `True`。匹配区分大小写。对 ASCII 文件后缀，`name.lower().endswith(".py")` 可同时接受大写字母。
 
-OS 3.50 上，`"abc".startswith("b", 1)` 返回 `True`，`"abc".endswith("c", 1)` 则引发 `NotImplementedError`。给这两个方法同时传入起止边界会引发 `TypeError`。先取切片的写法对两种判断均适用。
-
-若要在选定的子串上执行这两种判断，可先取切片。例如 `"run.py"[1:].startswith("un")` 为真。匹配区分大小写。对 ASCII 文件后缀，写成 `name.lower().endswith(".py")` 即可同时接受大写字母。
+OS 3.50 上 `"abc".endswith("c", 1)` 引发 `NotImplementedError`。给 `startswith` 或 `endswith` 同时传入起止边界会引发 `TypeError`。对限定区间的检测可以先切片，例如 `"run.py"[1:3].endswith("n")` 为真。
 
 <a id="api-str.split"></a>
 
 `str.split([sep[, maxsplit]])`
+
+从左向右分割字符串，返回子串列表。省略 `sep` 或指定 `None` 时，连续的空白算作一个分隔符，忽略首尾空白。空字符串或全空白字符串在这种情况下得到空列表。
+
+指定非空分隔符时，`"".split(",")` 为 `[""]`。`"a,b,c".split(",", 1)` 只在第一个逗号处分割，得到 `["a", "b,c"]`。
 
 <a id="api-str.rsplit"></a>
 
@@ -435,6 +487,8 @@ print("a,,b,".split(","))        # ['a', '', 'b', '']
 print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
 ```
 
+按空白分割且不限次数时可直接用 `rsplit()`。在 OS 3.50 上，`rsplit(None, 1)` 引发 `NotImplementedError`。需要限制从右边开始的分割次数时，请显式给出分隔符。
+
 <a id="api-str.join"></a>
 
 `str.join(iterable)`
@@ -447,9 +501,13 @@ print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
 
 `str.strip([chars])`
 
+从两端移除指定集合中的字符。省略参数时移除空白。只含待移除字符时返回空串。例如 `"000".strip("0")` 为 `""`。
+
 <a id="api-str.lstrip"></a>
 
 `str.lstrip([chars])`
+
+从左端移除指定集合中的字符。遇到第一个不属于该集合的字符即停止。`"  x  ".lstrip()` 保留末尾两个空格。
 
 <a id="api-str.rstrip"></a>
 
@@ -471,41 +529,49 @@ print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
 
 `str.lower()`
 
+返回将大写 ASCII 字母改为小写的字符串。`"A1.PY".lower()` 为 `"a1.py"`。
+
 <a id="api-str.upper"></a>
 
 `str.upper()`
 
-分别返回小写或大写副本。
+返回将小写 ASCII 字母改为大写的字符串。`"a-1".upper()` 为 `"A-1"`。
 
 <a id="api-str.isalpha"></a>
 
 `str.isalpha()`
 
+对非空 ASCII 字符串，所有字符均为英文字母时返回 `True`。下划线不属于字母，`"a_b".isalpha()` 为假。
+
 <a id="api-str.isdigit"></a>
 
 `str.isdigit()`
+
+对非空 ASCII 字符串，所有字符均在 `"0"` 至 `"9"` 之间时返回 `True`。`"003".isdigit()` 为真。
 
 <a id="api-str.isspace"></a>
 
 `str.isspace()`
 
-判断字符串是否非空且所有字符分别为字母、数字或空白。
-
-对于 ASCII 文本，符号或小数点都会使纯数字判断失败，即使 `"-12"` 和 `"1.5"` 都是有效的数值写法。若允许整数带符号，直接做转换并处理 `ValueError`。
+字符串非空且每个字符都是空白时返回 `True`。空格、制表符和换行符都是空白。`" \n".isspace()` 为真，`"".isspace()` 为假。
 
 <a id="api-str.islower"></a>
 
 `str.islower()`
 
+至少含一个小写字母且没有大写字母时返回 `True`。`"a2".islower()` 为真，`"2".islower()` 为假。
+
 <a id="api-str.isupper"></a>
 
 `str.isupper()`
 
-测试有大小写的字符是否全部为小写或大写。至少要有一个此类字符。
+至少含一个大写字母且没有小写字母时返回 `True`。`"A2".isupper()` 为真，`"Aa".isupper()` 为假。
 
 <a id="api-str.format"></a>
 
-`str.format(*args)`
+`str.format(*args, **kwargs)`
+
+返回由格式字符串和实参产生的文本。可以按位置和按关键字提供实参。字段语法、格式代码和异常见[替换字段](python-12-methods.zh_CN.md#section-8)。
 
 将替换字段换为相应实参的表示。双写花括号产生字面花括号。
 
@@ -527,6 +593,8 @@ print("n={}".format(len(fields)))  # n=3
 
 将字节串解释为非负整数。`"big"` 表示高位字节在前，`"little"` 表示低位字节在前。`int.from_bytes(b"AB", "big")` 的结果是 `65 * 256 + 66`，即 `16706`。
 
+最高位不表示符号。`int.from_bytes(b"\xff", "big")` 为 255。若按八位补码解释这一个字节，可在结果大于等于 128 时减去 256。OS 3.50 不接受 `signed=True` 关键字实参。
+
 <a id="api-int.to_bytes"></a>
 
 `int.to_bytes(length, byteorder)`
@@ -541,26 +609,56 @@ if 0 <= n < 65536:
     print(int.from_bytes(data, "big")) # 258
 ```
 
+负数按低位补码写出。`list((-3).to_bytes(2, "big"))` 为 `[255, 253]`。因此按无符号方式读回同一段数据得到 65533。
+
 <a id="section-8"></a>
 
-## 格式字段与分隔符
+## 替换字段与格式说明
 
-`str.format` 中的 `{}` 按顺序取参数。数字指定位置，从 `0` 起计。冒号后的格式说明控制显示宽度和精度。`"{:03d}".format(7)` 用前导零填充到三位。`"{:.2f}".format(1.234)` 保留两位小数。
+[字符串的 format 方法](python-12-methods.zh_CN.md#api-str.format)按从左向右的次序处理替换字段。字段外的 `{{` 和 `}}` 分别产生单个左、右花括号。
+
+```text
+field  ::= "{" [name] ["!" conversion] [":" spec] "}"
+name   ::= integer | identifier
+conversion ::= "s" | "r"
+```
+
+省略名称时按 0、1、2 的顺序取位置实参。显式编号可以重复使用。自动编号与显式位置编号混用会引发 `ValueError`。缺少位置实参时引发 `IndexError`，找不到命名实参时引发 `KeyError`。`!s` 先调用 `str`，`!r` 先调用 `repr`。
 
 ```python
 print("{1}, {0}".format(2, 5))    # 5, 2
-print("x={:03d}".format(7))       # x=007
-print("a b c".rsplit(" ", 1))     # ['a b', 'c']
+print("{{{0}}}={0}".format(7))   # {7}=7
+print("{n!r}".format(n="x"))     # 'x'
 ```
 
-按空白从右拆分时，`rsplit()` 可省略分隔符。OS 3.50 对 `rsplit(None, 1)` 引发 `NotImplementedError`。需要限制拆分次数时，给出明确的分隔符。
+本机在替换字段中查找属性和下标会引发 `NotImplementedError`。例如，改用 `"{0}".format(row[0])` 即可显示第一列的值，`"{0[0]}".format(row)` 则无法完成替换。
 
-若要在替换字段外显示一对花括号，将外层花括号双写。显式位置可以多次使用。字段宽度为短值补齐空位，较长的结果仍会完整输出。精度限制显示的小数位数，不会修改传入 `format` 的值。
+**格式说明**　宽度决定字段至少占多少个字符。`<` 靠左，`>` 靠右，`^` 居中。写在对齐符之前的字符用于填充。宽度不足以容纳结果时，输出仍会保留整个结果。
+
+| 字段 | 值 | 结果 | 含义 |
+| --- | --- | --- | --- |
+| `{:*^6}` | `"A"` | `"**A***"` | 居中，补星号 |
+| `{:05d}` | `-3` | `"-0003"` | 符号之后补零 |
+| `{:+d}` | `15` | `"+15"` | 保留正号 |
+| `{:#x}` | `15` | `"0xf"` | 十六进制，保留前缀 |
+| `{:.2f}` | `2.5` | `"2.50"` | 小数点后两位 |
+| `{:.3s}` | `"abcde"` | `"abc"` | 至多三个字符 |
+
+整数可选用二进制 `b`、八进制 `o`、十进制 `d` 或十六进制 `x`、`X`。`c` 按字符编码输出。实数的 `f` 使用定点形式，`e` 使用科学记数法，`g` 在两者中选择，`%` 先乘 100 再附上百分号。`f` 和 `e` 的精度指定小数位数，`g` 的精度指定有效数字位数。格式化不改变数值本身。
+
+格式说明可以从另一个实参取得宽度。下例让三行的个位对齐。最宽的编号为三位，额外的一列留给符号。
 
 ```python
-print("{{{0}}}={0}".format(7))   # {7}=7
-print("{:03d}".format(1234))     # 1234
-print("{:.2f}".format(1.237))    # 1.24
+for n in (7, -11, 125):
+    print("[{0:>{1}}]".format(n, 4))
+```
+
+左右方括号标出字段的边界。
+
+```text
+[   7]
+[ -11]
+[ 125]
 ```
 
 <a id="section-9"></a>
@@ -573,6 +671,8 @@ print("{:.2f}".format(1.237))    # 1.24
 
 `bytes.find(sub[, start[, end]])`
 
+返回区间中第一次匹配 `sub` 的字节偏移，找不到时返回 −1。即使查找一个字节也要用 `b"A"` 等字节串，整数参数会引发 `TypeError`。
+
 <a id="api-bytes.rfind"></a>
 
 `bytes.rfind(sub[, start[, end]])`
@@ -583,11 +683,13 @@ print("{:.2f}".format(1.237))    # 1.24
 
 `bytes.index(sub[, start[, end]])`
 
+返回区间中第一次匹配的字节偏移。找不到时引发 `ValueError`。`b"A\x00B".index(b"\x00")` 得到 1。
+
 <a id="api-bytes.rindex"></a>
 
 `bytes.rindex(sub[, start[, end]])`
 
-偏移量的含义与 `find` 和 `rfind` 相同。找不到子序列时引发 `ValueError`。记录中必须存在分隔符时，可用这两个方法。
+返回区间内最右一次匹配的字节偏移。找不到时引发 `ValueError`。
 
 <a id="api-bytes.count"></a>
 
@@ -597,17 +699,21 @@ print("{:.2f}".format(1.237))    # 1.24
 
 <a id="api-bytes.startswith"></a>
 
-`bytes.startswith(prefix)`
+`bytes.startswith(prefix[, start])`
+
+从给定的起始偏移检查前缀，省略偏移时从头开始。`b"AB".startswith(b"B", 1)` 为真。
 
 <a id="api-bytes.endswith"></a>
 
 `bytes.endswith(suffix)`
 
-返回布尔值，表示前缀或后缀是否匹配。参数使用 `b"ID="` 这样的字节串。整个记录无须转换为文本。
+检测末尾是否匹配 `suffix`。`b"A\x00".endswith(b"\x00")` 为真。OS 3.50 上再传入起始偏移会引发 `NotImplementedError`。
 
 <a id="api-bytes.split"></a>
 
 `bytes.split([sep[, maxsplit]])`
+
+按最左侧的分隔位置拆分成字节串列表。`b"a,b,c".split(b",", 1)` 得到 `[b"a", b"b,c"]`。省略分隔符时按 ASCII 空白分割。
 
 <a id="api-bytes.rsplit"></a>
 
@@ -625,9 +731,13 @@ print("{:.2f}".format(1.237))    # 1.24
 
 `bytes.strip([chars])`
 
+移除两端属于 `chars` 的字节。省略参数时移除 ASCII 空白，零字节保留。
+
 <a id="api-bytes.lstrip"></a>
 
 `bytes.lstrip([chars])`
+
+只移除开头匹配的字节。`b"\x00A\x00".lstrip(b"\x00")` 留下 `b"A\x00"`。
 
 <a id="api-bytes.rstrip"></a>
 
@@ -653,38 +763,159 @@ print(b":".join([key, clean]))     # b'ID:AB'
 
 `bytes.lower()`
 
+返回将 ASCII 大写字母变为小写的字节串。`b"A1".lower()` 得到 `b"a1"`。
+
 <a id="api-bytes.upper"></a>
 
 `bytes.upper()`
 
-分别将 ASCII 字母转换为小写或大写，返回字节串。非字母字节保持原值。例如 `b"A1".lower()` 得到 `b"a1"`。
+返回将 ASCII 小写字母变为大写的字节串。其他字节的值不变。
 
 <a id="api-bytes.isalpha"></a>
 
 `bytes.isalpha()`
 
+每个字节都是 ASCII 字母且序列非空时返回 `True`。`b"A1".isalpha()` 为假。
+
 <a id="api-bytes.isdigit"></a>
 
 `bytes.isdigit()`
+
+每个字节都是 ASCII 数字且序列非空时返回 `True`。`b"0".isdigit()` 为真，`b"\x00".isdigit()` 为假。
 
 <a id="api-bytes.isspace"></a>
 
 `bytes.isspace()`
 
-输入非空且每个字节都是 ASCII 字母、数字或空白字符时，相应方法返回 `True`。零字节不属于这三类中的任何一类。
+字节串非空且每个字节都是 ASCII 空白时返回 `True`。零字节不属于空白。
 
 <a id="api-bytes.islower"></a>
 
 `bytes.islower()`
 
+至少含一个小写 ASCII 字母且没有大写字母时返回 `True`。`b"r2".islower()` 为真。
+
 <a id="api-bytes.isupper"></a>
 
 `bytes.isupper()`
 
-检查字母的大小写，至少要有一个字母。因此 `b"r2".islower()` 为真，`b"2".islower()` 为假。
+至少含一个大写 ASCII 字母且没有小写字母时返回 `True`。`b"A2".isupper()` 为真。
 
 <a id="api-bytes.format"></a>
 
-`bytes.format(*args)`
+`bytes.format(*args, **kwargs)`
 
 计算器上的字节串也提供替换字段。在 OS 3.50 上，`b"a{}".format(7)` 返回文本字符串 `"a7"`。若要构造包含格式化数值的二进制记录，先格式化文本，再用 `bytes(text, "utf-8")` 显式转换结果。
+
+<a id="section-10"></a>
+
+## 整数序列 range
+
+[range](python-11-builtins.zh_CN.md#api-range) 表示等差整数序列。对非负下标 `i`，第 `i` 项的值为 `start + i * step`。步长为正时，序列在首个大于或等于 `stop` 的值之前结束。步长为负时，在首个小于或等于 `stop` 的值之前结束。序列可以为空。
+
+<a id="api-range.start"></a>
+
+`range.start`
+
+第一个候选值，默认为 0。空序列有起点，但不存在下标 0。
+
+<a id="api-range.stop"></a>
+
+`range.stop`
+
+不包含在序列中的界限。`range(2, 10, 3)` 的上界为 10，最后一项为 8。
+
+<a id="api-range.step"></a>
+
+`range.step`
+
+相邻两项的差，默认为 1。构造时传入零引发 `ValueError`。对子序列再取步长为 `k` 的切片，相应步长乘以 `k`。
+
+```python
+r = range(2, 10, 3)
+print(r.start, r.stop, r.step)  # 2 10 3
+print(len(r), r[-1])            # 3 8
+print(list(r[::-1]))            # [8, 5, 2]
+print(list(r[::2]))             # [2, 8]
+```
+
+若只访问其中一项，直接使用下标即可。`r.count(x)` 在 OS 3.50 上引发 `AttributeError`。由于非零步长保证每个整数至多出现一次，`int(x in r)` 可用来统计次数。
+
+<a id="section-11"></a>
+
+## 数字类型 int、float 与 complex
+
+同为整数的操作数相加、相减、相乘或整除得到整数。`2 ** 80` 仍能精确表示。用 `/` 相除会转为浮点运算，即使能整除，`6 / 2` 的结果也是 `3.0`。需要整数下标时用整除或 [int](python-11-builtins.zh_CN.md#api-int) 转换，注意二者对负值的方向不同。
+
+| 表达式 | 结果 | 规则 |
+| --- | --- | --- |
+| `-7 // 3` | `-3` | 向下取整 |
+| `int(-7 / 3)` | `-2` | 向零截断 |
+| `-7 % 3` | `2` | 非零余数与除数同号 |
+| `round(12.5)` | `12` | 恰在中点时取偶数 |
+
+混合实数和复数的算术运算将实数视为虚部为零的复数。复数支持相等比较，不能用顺序比较、整除或取模。对复数取绝对值得到模。
+
+<a id="api-complex.real"></a>
+
+`complex.real`
+
+以浮点数表示的实部。`(3+4j).real` 为 `3.0`。
+
+<a id="api-complex.imag"></a>
+
+`complex.imag`
+
+以浮点数表示的虚部。`(3+4j).imag` 为 `4.0`。OS 3.50 的复数没有 `conjugate` 方法。可以用两个分量直接构造共轭复数。
+
+```python
+z = 3 + 4j
+w = complex(z.real, -z.imag)
+print(abs(z))        # 5.0
+print(z*w == 25)     # True
+```
+
+<a id="section-12"></a>
+
+## 生成器迭代器
+
+含 `yield` 的函数在调用时返回生成器。每次执行到 `yield`，解释器保存局部绑定、当前执行的位置以及尚未退出的异常处理器。`next(g)` 或下列方法可恢复执行。
+
+<a id="api-generator.send"></a>
+
+`generator.send(value)`
+
+让当前暂停的 `yield` 表达式求得 `value`。继续执行到下一次 `yield`，返回它产出的值。若生成器结束则引发 `StopIteration`。首次启动只能使用 `next(g)` 或 `g.send(None)`，提前传入其他值会引发 `TypeError`。
+
+<a id="api-generator.throw"></a>
+
+`generator.throw(exception)`
+
+在暂停处引发指定异常。生成器捕获后若继续产出值，方法返回这个值。未处理的异常传播到调用者。
+
+<a id="api-generator.close"></a>
+
+`generator.close()`
+
+要求生成器结束。暂停处收到 `GeneratorExit`，执行相应的 `finally` 子句。正常关闭时返回 `None`。关闭后调用 `next` 引发 `StopIteration`。
+
+```python
+def total():
+    value = 0
+    while True:
+        try:
+            delta = yield value
+        except ValueError:
+            value = 0
+        else:
+            value += delta
+
+g = total()
+print(next(g))              # 0
+print(g.send(7))            # 7
+print(g.send(-2))           # 5
+print(g.throw(ValueError))  # 0
+g.close()
+```
+
+第一次暂停时尚未给 `delta` 赋值。`send(7)` 让赋值完成，然后在下次暂停时取得更新后的和。`throw` 在赋值之前转入异常处理器，故这次不会再加上先前的增量。

@@ -8,6 +8,7 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QSet>
+#include <functional>
 
 namespace emu98::desktop::python_project {
 constexpr std::size_t max_source = 1024 * 1024;
@@ -141,19 +142,23 @@ struct Document {
     QString path; // Empty for calculator storage.
 };
 using Project = QMap<QString, Document>;
+using ModulePicker = std::function<QString(const QString&, const QStringList&)>;
+inline constexpr qsizetype max_project_files = 512;
 
 // Resolve the transitive closure in one directory. A calculator-only module
 // cannot pull arbitrary host files into an upload. FAT names are case-insensitive.
-inline Project collect(const StorageFile& entry, const QString& path, const Files& flash) {
+// An empty result means the caller cancelled a module choice.
+inline Project collect(const StorageFile& entry, const QString& path, const Files& flash,
+                       const ModulePicker& pick = {}) {
     const auto root = QString::fromStdString(entry.name).toCaseFolded();
     Project project;
     project.insert(root, {entry, text(entry.data), path});
-    QMap<QString, QString> siblings;
+    QMap<QString, QStringList> siblings;
     if (!path.isEmpty()) {
         const auto dir = QFileInfo(path).absoluteDir();
         for (const auto& name : dir.entryList({"*.py"}, QDir::Files | QDir::NoSymLinks)) {
             if (module_name(name))
-                siblings.insert(name.toCaseFolded(), dir.filePath(name));
+                siblings[name.toCaseFolded()].append(dir.filePath(name));
         }
     }
     QStringList queue{root};
@@ -167,17 +172,35 @@ inline Project collect(const StorageFile& entry, const QString& path, const File
                 name == "casioplot.py")
                 continue;
             seen.insert(key);
-            const auto local = parent->path.isEmpty() ? QString{} : siblings.value(key);
+            const auto matches = parent->path.isEmpty() ? QStringList{} : siblings.value(key);
+            if (matches.isEmpty() && !flash.contains(key))
+                continue; // Firmware modules and unresolved imports belong to the guest.
+            if (project.size() >= max_project_files)
+                throw Fault(ui("%1 would bring the project to %2 files (limit %3).")
+                                .arg(name)
+                                .arg(project.size() + 1)
+                                .arg(max_project_files)
+                                .toStdString());
+            auto local = matches.value(0);
+            if (matches.size() > 1) {
+                if (!pick)
+                    throw Fault(ui("Multiple files match %1.").arg(name).toStdString());
+                local = pick(name, matches);
+                if (local.isEmpty())
+                    return {};
+            }
             StorageFile file;
             if (!local.isEmpty())
                 file = read_local(local);
-            else if (flash.contains(key))
-                file = flash.value(key);
             else
-                continue; // Firmware modules and unresolved imports belong to the guest.
+                file = flash.value(key);
             total += file.data.size();
-            if (total > Session::export_byte_limit || project.size() >= 512)
-                throw Fault(ui("Program file is too large.").toStdString());
+            if (total > Session::export_byte_limit)
+                throw Fault(ui("%1 would bring the project to %2 bytes (limit %3).")
+                                .arg(name)
+                                .arg(total)
+                                .arg(Session::export_byte_limit)
+                                .toStdString());
             auto source = text(file.data);
             project.insert(key, {std::move(file), std::move(source), local});
             queue << key;

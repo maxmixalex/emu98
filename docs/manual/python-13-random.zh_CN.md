@@ -2,6 +2,12 @@
 
 本模块的函数共享一个生成器状态。在同一实现上，设定同一初始状态并按相同顺序调用各函数，可以重现一组样本。先执行 `import random`。本页所列函数按位置接收参数。需要重复试验时，先选定种子，再进行抽样。
 
+| 分类 | 条目 |
+| --- | --- |
+| 生成器状态 | [seed](python-13-random.zh_CN.md#api-random.seed) · [getrandbits](python-13-random.zh_CN.md#api-random.getrandbits) |
+| 整数和序列 | [randrange](python-13-random.zh_CN.md#api-random.randrange) · [randint](python-13-random.zh_CN.md#api-random.randint) · [choice](python-13-random.zh_CN.md#api-random.choice) |
+| 实值分布 | [random](python-13-random.zh_CN.md#api-random.random) · [uniform](python-13-random.zh_CN.md#api-random.uniform) |
+
 <a id="section-1"></a>
 
 ## 生成器状态
@@ -43,9 +49,13 @@ print([n >> i & 1 for i in range(3)])
 
 `random.randrange(stop)`
 
+从整数序列 `range(stop)` 中随机选取一项。上界不计入候选。`stop` 必须是正整数，零或负值引发 `ValueError`。`randrange(6)` 可能返回 0 至 5 中的任一值。
+
 `random.randrange(start, stop[, step])`
 
 从对应的 `range` 中选一项。stop 不在取值范围内，且范围不得为空。各参数均为整数。只给一个参数时，起点为 0。默认步长为 1。步长为正时必须有 `start < stop`，步长为负时必须有 `start > stop`。参见内置类型 [range](python-11-builtins.zh_CN.md#api-range)。
+
+如果候选序列为空，引发 `ValueError`。即使浮点数恰好有整数值，`random.randrange(1.0, 5)` 也会引发 `TypeError`。
 
 <a id="api-random.randint"></a>
 

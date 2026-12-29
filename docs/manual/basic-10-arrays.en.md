@@ -37,5 +37,3 @@ S◢
 | `Fill(0,Mat B)` | Set all entries to zero |
 
 **Data loss**　`ClrList 1` clears the first list and `ClrMat A` clears matrix A. Omitting the target can erase the entire group. Some models lack matrix commands.
-
-[Table of contents](basic.en.md)　[‹ Text input and output](basic-09-console.en.md)　[String operations ›](basic-11-strings.en.md)

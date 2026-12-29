@@ -24,5 +24,3 @@ The line runs from (−4, −2) to (4, 2). The final statement marks (0, 2) on t
 ## Screen coordinates
 
 `PxlOn row,col`, `PxlOff row,col` and `PxlChg row,col` address pixels directly, row first. `PxlTest(row,col)` tests a pixel. `Text row,col,item` displays text or a number on the graph. Reverse the coordinate order for [Locate](basic-09-console.en.md) on the text screen.
-
-[Table of contents](basic.en.md)　[‹ String operations](basic-11-strings.en.md)　[Numeric functions ›](basic-13-numbers.en.md)

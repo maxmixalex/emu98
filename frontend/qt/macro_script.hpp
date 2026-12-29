@@ -419,7 +419,10 @@ inline Program compile(const QString& script, const Context& context,
             program.steps.push_back(std::move(*step));
         }
         program.factory = cursor.factory;
-        program.truncated = program.steps.size() == max_events;
+        // A full preview can still be complete. Inspect one more action
+        // without adding a time or visit to the previewed lines.
+        program.truncated =
+            program.steps.size() == max_events && cursor.next(program, context).has_value();
     }
     return program;
 }

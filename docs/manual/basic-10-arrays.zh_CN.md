@@ -37,5 +37,3 @@ S◢
 | `Fill(0,Mat B)` | 将所有元素置零 |
 
 **数据删除**　`ClrList 1` 清除第一个列表，`ClrMat A` 清除矩阵 A。省略目标可能清空整组数据。部分机型没有矩阵命令。
-
-[目录](basic.zh_CN.md)　[‹ 文本输入与输出](basic-09-console.zh_CN.md)　[字符串操作 ›](basic-11-strings.zh_CN.md)

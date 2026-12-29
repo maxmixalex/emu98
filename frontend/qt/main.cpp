@@ -9,6 +9,7 @@
 #include "macro_script.hpp"
 #include "macro_editor.hpp"
 #include "signature_help.hpp"
+#include "character_picker.hpp"
 #include <QWheelEvent>
 #include "faceplate.hpp"
 #include "pixel_scaling.hpp"
@@ -138,7 +139,8 @@ void skin_test(CalculatorWindow& window) {
         const auto previous = pixels::filter();
         pixels::Cache cache;
         for (const auto mode : {pixels::Filter::area, pixels::Filter::sharp, pixels::Filter::linear,
-                                pixels::Filter::nearest}) {
+                                pixels::Filter::nearest, pixels::Filter::smooth,
+                                pixels::Filter::scale2x, pixels::Filter::scale3x}) {
             pixels::filter() = mode;
             QImage result(8, 6, QImage::Format_ARGB32_Premultiplied);
             result.fill(Qt::transparent);
@@ -937,6 +939,13 @@ void auto_skin_test() {
                     macros::compile("HOLD OPTN, EXP, AC/ON FOR 1s\nTAP F1\nTAP 9\nTAP 3", awake)
                         .factory,
                 "Series guard, case selection, source mapping and destructive self-test detection");
+        for (const int total : {4095, 4096, 4097}) {
+            const auto bounded =
+                macros::compile(QStringLiteral("WAIT 1ms\n").repeated(total), awake);
+            require(bounded.steps.size() == std::size_t(std::min(total, 4096)) &&
+                        bounded.truncated == (total > 4096),
+                    "Truncate the preview only if another step exists");
+        }
         const auto calls = macros::compile(
             "' A repeated call\nCALL Pair\nCALL pair\nSUB Pair\nCALL Stroke\nEND SUB\n"
             "SUB Stroke\nTAP ,\nWAIT 12ms\nEND SUB",
@@ -1277,10 +1286,36 @@ void auto_skin_test() {
                         const auto editor_image =
                             qEnvironmentVariable("EMU98_QT_TEST_MACRO_EDITOR");
                         auto* group = preview->topLevelItem(1);
-                        if (!preview_image.isEmpty() && group && group->childCount() > 1) {
-                            preview->setCurrentItem(group->child(1));
+                        if (group && group->childCount() > 1) {
+                            auto* child = group->child(1);
+                            auto* macro_viewport = preview->viewport();
+                            const auto rowRect = preview->visualItemRect(child);
+                            const QPoint spot(preview->columnViewportPosition(2) + 12,
+                                              rowRect.center().y());
                             preview->setFocus();
-                            dialog->grab().save(preview_image);
+                            preview->clearSelection();
+                            QMouseEvent hover(QEvent::MouseMove, QPointF(spot),
+                                              QPointF(macro_viewport->mapToGlobal(spot)),
+                                              Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                            QApplication::sendEvent(macro_viewport, &hover);
+                            const auto uniform_row = [&] {
+                                const auto frame = macro_viewport->grab().toImage();
+                                const auto ratio = frame.devicePixelRatio();
+                                const auto y = qRound(spot.y() * ratio);
+                                if (!macro_viewport->rect().contains(spot) || frame.isNull())
+                                    return false;
+                                const auto caption =
+                                    frame.pixel(qRound((macro_viewport->width() - 16) * ratio), y);
+                                const auto indent = frame.pixel(qRound(spot.x() * ratio), y);
+                                // Allow small gradients in the system's full-row highlight.
+                                return std::abs(qGray(caption) - qGray(indent)) < 28;
+                            };
+                            inspected = inspected && preview->indentation() == 0 && uniform_row();
+                            preview->setCurrentItem(child);
+                            child->setSelected(true);
+                            inspected = inspected && uniform_row();
+                            if (!preview_image.isEmpty())
+                                dialog->grab().save(preview_image);
                         }
                         inspected = inspected && group && group->childCount() == 5 &&
                                     group->isExpanded() &&
@@ -1601,6 +1636,24 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                         theme_failure = "Open the selected Python scheme and sample";
                         manager->reject();
                         return;
+                    }
+                    for (const int index : {0, 2, 1}) {
+                        syntax->setCurrentIndex(index);
+                        const auto id = index == 0   ? "editor-theme-preview"
+                                        : index == 1 ? "editor-theme-basic-preview"
+                                                     : "editor-theme-macro-preview";
+                        auto* preview = manager->findChild<QPlainTextEdit*>(id);
+                        auto* lines =
+                            preview ? preview->findChild<QWidget*>("code-line-numbers") : nullptr;
+                        if (preview)
+                            preview->selectAll();
+                        if (!preview || !lines || !lines->isVisibleTo(manager) ||
+                            !preview->isReadOnly() || preview->blockCount() < 3 ||
+                            !preview->textCursor().hasSelection()) {
+                            theme_failure = "Line numbers and text selection in each scheme sample";
+                            manager->reject();
+                            return;
+                        }
                     }
                     const int original_row = schemes->currentRow();
                     syntax->setCurrentIndex(1);
@@ -1972,6 +2025,43 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                     hint->grab().save(QDir(capture_dir).filePath("signature.png")),
                 "Capture the second calculator pow argument");
         QApplication::sendEvent(code, &escape);
+    }
+    {
+        bool literal = false;
+        QTimer::singleShot(0, form, [&] {
+            auto* picker = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!picker)
+                return;
+            auto* query = picker->findChild<QLineEdit*>("character-search");
+            auto* grid = picker->findChild<QListWidget*>("character-grid");
+            if (query && grid) {
+                query->setText("x");
+                literal = grid->currentItem() &&
+                          grid->currentItem()->toolTip().startsWith("0x78 ") &&
+                          grid->item(0)->isHidden();
+                query->setText("0x41");
+            }
+            picker->accept();
+        });
+        require(pick_character(form, ProgramFont{}) == "A" && literal,
+                "Search literal x and explicit character codes");
+        const auto pending = folder.filePath("pending.py");
+        write_resource(pending, QByteArray("n = 1\n"));
+        offline.open_program_editor(pending);
+        const auto copy = folder.filePath("pending-copy.py");
+        python_editor->watch_external(copy, code->toPlainText());
+        write_resource(copy, QByteArray("n = 2\n"));
+        QTimer::singleShot(0, form, [] {
+            if (auto* prompt = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                if (auto* button = prompt->button(QMessageBox::Cancel))
+                    button->click();
+        });
+        require(!form->close() && form->isWindowModified() && code->toPlainText() == "n = 2\n",
+                "Catch an external write before the polling timer on close");
+        write_resource(copy, QByteArray("n = 3\n"));
+        save->trigger();
+        require(read_resource(pending, 100) == QByteArray("n = 3\n"),
+                "Read an external edit before saving");
     }
     require(form->close(), "Close program editor");
     if (!capture_dir.isEmpty())
@@ -3383,8 +3473,19 @@ void rom_wizard_test() {
                 terms->findItems(QStringLiteral("存和恢复进度"), Qt::MatchExactly).isEmpty(),
             "An anchor or fallback font must not split a Chinese heading");
     contents->setCurrentItem(contents->topLevelItem(0));
+    const auto duplicates = terms->findItems(QStringLiteral("标记约定"), Qt::MatchExactly);
+    require(duplicates.size() >= 2 && duplicates.at(0)->toolTip() != duplicates.at(1)->toolTip(),
+            "Same index heading in different books");
     capture_dialog(book, "EMU98_QT_TEST_MANUAL_CAPTURE");
     reader->anchorClicked(QUrl(QStringLiteral("python.zh_CN.html")));
+    require(!exe_key().isNull() &&
+                reader->toPlainText().contains(QChar::ObjectReplacementCharacter) &&
+                !reader->toPlainText().contains("[[key:"),
+            "Python instructions use physical key images");
+    reader->anchorClicked(QUrl(QStringLiteral("basic-01-program.zh_CN.html")));
+    require(!exe_key().isNull() &&
+                reader->toPlainText().contains(QChar::ObjectReplacementCharacter),
+            "BASIC instructions use physical key images");
     reader->anchorClicked(QUrl(QStringLiteral("python-02-lexical.zh_CN.html#section-2")));
     require(reader->textCursor().block().text().contains(QStringLiteral("标识符")),
             "Reference subsection anchor");
@@ -3436,6 +3537,9 @@ void rom_wizard_test() {
                 hits->item(4)->data(Qt::AccessibleTextRole).toString().contains("ValueError"),
             "Search result includes the book and matching passage");
     hits->setCurrentRow(4);
+    contents->itemActivated(contents->topLevelItem(0), 0);
+    hits->itemClicked(hits->currentItem());
+    require(reader->textCursor().selectedText() == "ValueError", "Revisit selected search result");
     const auto hit_number = match_count->text();
     const auto hit_start = reader->textCursor().selectionStart();
     enlarge->trigger();
@@ -3785,7 +3889,43 @@ void python_modules_ui_test(QApplication& app, Session session) {
         });
     };
     require(wait_for([&] { return run->isEnabled(); }), "Start Python project");
-    run->trigger();
+    const bool ambiguous = !QFileInfo::exists(directory.filePath("Arith.py"));
+    if (ambiguous)
+        script("Arith.py", "def twice(n): return 0\n");
+    for (bool send : {false, true}) {
+        bool picked = false, reviewed = false;
+        QTimer watch;
+        QObject::connect(&watch, &QTimer::timeout, &view, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto* list = dialog->findChild<QTreeWidget*>();
+            auto* apply = dialog->findChild<QPushButton*>("python-accept");
+            if (dialog->objectName() == "python-module-picker") {
+                picked = list && list->topLevelItemCount() == 2 && list->currentItem() &&
+                         list->currentItem()->text(0) == "arith.py";
+                if (picked && apply) {
+                    apply->click();
+                    return;
+                }
+            } else if (dialog->objectName() == "python-transfer") {
+                reviewed = list && list->topLevelItemCount() == 3 &&
+                           list->topLevelItem(0)->text(0) == "main.py" &&
+                           list->findItems("arith.py", Qt::MatchExactly).size() == 1 &&
+                           list->findItems("num.py", Qt::MatchExactly).size() == 1;
+                if (reviewed && send && apply) {
+                    apply->click();
+                    return;
+                }
+            }
+            dialog->reject();
+        });
+        watch.start(20);
+        run->trigger();
+        watch.stop();
+        require(picked == ambiguous && reviewed,
+                "Choose a matching module and review the complete transfer before F5");
+    }
     require(stopped(2, "arith.py", 3) && source->toPlainText().contains("def twice") &&
                 stack->item(1, 2)->text() == "main.py",
             "F5 transfers dependencies and honors a module-only breakpoint");
@@ -5344,6 +5484,46 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 require(bytes == std::vector<u8>({'N', 'E', 'X', 'T'}),
                         "Drop onto a file imports into its parent directory");
             });
+            // A direct file and an explicit parent directory should visit
+            // every child exactly once, including those hidden by filtering.
+            edit_tree->clearSelection();
+            destination = root_sd()->child(0);
+            destination->child(0)->setSelected(true);
+            require(edit_import->toolTip() ==
+                        ui("Import into %1").arg(ui("SD card") + QStringLiteral("/TARGET")),
+                    "Import uses the selected SD file's parent");
+            destination->child(1)->setSelected(true);
+            auto* batch_export =
+                edit_dock->findChild<QPushButton*>(QStringLiteral("storage-export"));
+            require(batch_export && batch_export->isEnabled(), "SD file multi-selection exports");
+            edit_tree->clearSelection();
+            destination->setSelected(true);
+            destination->child(0)->setSelected(true);
+            destination->child(1)->setHidden(true);
+            require(batch_export->isEnabled(), "SD directory exports");
+            const QTemporaryDir batch;
+            require(batch.isValid(), "SD batch destination");
+            QTimer batch_picker;
+            QObject::connect(&batch_picker, &QTimer::timeout, &events, [&] {
+                if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                    picker->selectFile(batch.path());
+                    static_cast<QDialog*>(picker)->accept();
+                }
+            });
+            batch_picker.start(5);
+            batch_export->click();
+            batch_picker.stop();
+            wait_edit();
+            const auto exports = QDir(batch.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+            require(exports.size() == 1, "One batch directory");
+            const QDir exported_sd(batch.filePath(exports.front() + QStringLiteral("/TARGET")));
+            QFile first_export(exported_sd.filePath(QStringLiteral("EDIT.TXT")));
+            QFile next_export(exported_sd.filePath(QStringLiteral("SECOND.TXT")));
+            require(first_export.open(QIODevice::ReadOnly) && first_export.readAll() == "EDIT" &&
+                        next_export.open(QIODevice::ReadOnly) && next_export.readAll() == "NEXT" &&
+                        exported_sd.entryList(QDir::Files).size() == 3,
+                    "SD directory export preserves contents and paths");
+            destination->child(1)->setHidden(false);
             auto* copy_sd = edit_dock->findChild<QAction*>(QStringLiteral("storage-copy"));
             auto* paste_sd = edit_dock->findChild<QAction*>(QStringLiteral("storage-paste"));
             edit_tree->clearSelection();
@@ -5448,11 +5628,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         filter->setText(QStringLiteral("data"));
         require(selected_storage_rows(*tree, 2) == std::vector<std::size_t>{0},
                 "Hidden selection is excluded from export");
-        filter->clear();
         tree->clearSelection();
         root->setSelected(true);
         require(selected_storage_rows(*tree, 2) == std::vector<std::size_t>{0, 1},
-                "Root selection includes all visible files");
+                "An explicit root selection includes hidden descendants");
+        filter->clear();
         tree->clear();
         const std::array<UsbEntry, 3> entries{
             {{"EMPTY", "", 0}, {"DATA", "", 0}, {"DATA", "ONE.G1L", 777}}};
@@ -5729,7 +5909,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 auto* nav =
                     dialog->findChild<QListWidget*>(QStringLiteral("preferences-navigation"));
                 auto* pages = dialog->findChild<QStackedWidget*>();
-                require(nav && pages && nav->count() == 9 && pages->count() == 9 &&
+                require(nav && pages && nav->count() == 10 && pages->count() == 10 &&
                             !dialog->findChild<QTableWidget*>("bindings-table"),
                         "All preferences pages");
                 const auto capture_directory =
@@ -5739,8 +5919,24 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     QApplication::processEvents();
                     require(pages->currentIndex() == i, "Preference navigation");
                     auto* order = dialog->findChild<QListWidget*>(QStringLiteral("status-order"));
-                    require(order && order->isVisible() == (i == 1),
+                    require(order && order->isVisible() == (i == 2),
                             "Status order belongs to its own page");
+                    auto* filter_picker = dialog->findChild<QComboBox*>("pixel-scaling");
+                    auto* preview_lcd_view = dialog->findChild<QWidget*>("scaling-lcd");
+                    auto* glyphs = dialog->findChild<QWidget*>("scaling-glyphs");
+                    require(filter_picker && filter_picker->count() == 7 && preview_lcd_view &&
+                                glyphs && preview_lcd_view->isVisible() == (i == 1) &&
+                                glyphs->isVisible() == (i == 1),
+                            "Dedicated scaling previews");
+                    if (i == 1) {
+                        const auto saved = pixels::filter();
+                        filter_picker->setCurrentIndex(int(pixels::Filter::nearest));
+                        const auto raw = glyphs->grab().toImage();
+                        filter_picker->setCurrentIndex(int(pixels::Filter::linear));
+                        require(raw != glyphs->grab().toImage() && pixels::filter() == saved,
+                                "Staged glyph filter preview");
+                        filter_picker->setCurrentIndex(int(saved));
+                    }
                     if (order->isVisible() && order->count()) {
                         auto* item = order->item(0);
                         auto* field =

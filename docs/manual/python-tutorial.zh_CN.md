@@ -21,7 +21,7 @@
 
 - [4. 组织数据](python-data.zh_CN.md)
   - [4.1. 列表与元组](python-data.zh_CN.md#section-1)
-  - [4.2. 按键累计频数](python-data.zh_CN.md#section-2)
+  - [4.2. 用字典统计各组频数](python-data.zh_CN.md#section-2)
   - [4.3. 练习](python-data.zh_CN.md#section-3)
 
 - [5. 函数和模块](python-functions.zh_CN.md)
@@ -33,6 +33,8 @@
   - [6.1. 选择比例尺](python-draw.zh_CN.md#section-1)
   - [6.2. 检查显示范围](python-draw.zh_CN.md#section-2)
   - [6.3. 练习](python-draw.zh_CN.md#section-3)
+
+**示例中的输入与输出**　在交互记录中，只输入 `>>>` 右侧的内容，按 [[key:EXE]] 执行。没有提示符的行是计算器给出的结果。程序中的 `#` 引出注释。示例用注释标出期望值时，可以省去注释。
 
 <a id="section-1"></a>
 

@@ -1,8 +1,8 @@
-# 5. Expressions
+# 6. Expressions
 
 <a id="section-1"></a>
 
-## 5.1. Atoms and displays
+## 6.1. Atoms and displays
 
 ```text
 atom    ::= identifier | literal | "(" [expression_list] ")"
@@ -20,9 +20,31 @@ pairs = [(x, y) for x in range(3) for y in range(x)]
 print(pairs)  # [(1, 0), (2, 0), (2, 1)]
 ```
 
+Braces delimit both set and dictionary displays. Empty braces always create an empty dictionary.
+
+```text
+set_display  ::= "{" (expression_list | comprehension) "}"
+dict_display ::= "{" [pairs | dict_comp] "}"
+pairs        ::= pair ("," pair)* [","]
+pair         ::= expression ":" expression
+dict_comp    ::= pair comp_for
+```
+
+A dictionary display separates key and value with a colon. Entries for the same key are applied successively, retaining the last value. A set display retains distinct elements. Lists retain all items in their original order.
+
+```python
+values = [2, 3, 2]
+print([n*n for n in values])       # [4, 9, 4]
+print(sorted({n*n for n in values}))  # [4, 9]
+last = {values[i]: i for i in range(len(values))}
+print(last[2], last[3])            # 2 1
+```
+
+OS 3.50 rejects `[*seq]` and `{**d}` in container displays. Use `list(seq)` or `dict(d)` to copy a container. To merge several dictionaries, copy the first and call [update](python-12-methods.en.md#api-dict.update) on the copy for each remaining mapping.
+
 <a id="section-2"></a>
 
-## 5.2. Primaries
+## 6.2. Primaries
 
 ```text
 primary      ::= atom | attributeref | subscription | slicing | call
@@ -54,15 +76,17 @@ print(s[-8:9:2])   # [10, 30]
 
 <a id="section-3"></a>
 
-## 5.3. Arithmetic and shifts
+## 6.3. Arithmetic and shifts
 
 `/` performs true division. `//` rounds the quotient down. A nonzero remainder from `%` has the sign of the divisor. For integers, `x == (x // y) * y + x % y`. A left shift by n multiplies by `2**n` and a right shift uses floor division by that power. A negative shift raises `ValueError`.
 
 For positive `y` the integer remainder is in `0 <= r < y`. For negative `y` it is in `y < r <= 0`. Thus `divmod(7, -3)` gives `(-3, -2)`. A zero divisor raises `ZeroDivisionError`. The floating-point operation [math.fmod](python-13-math.en.md#api-math.fmod) uses a different sign rule.
 
+**Power and unary operations**　On the left of `**`, exponentiation binds more tightly than unary minus. On the right a signed factor is allowed. `-2**2` gives −4, `(-2)**2` gives 4 and `2**-2` gives 0.25. Powers group from right to left, so `2**3**2` means `2**(3**2)`. Grouping determines the expression structure. The operands themselves are still evaluated from left to right.
+
 <a id="section-4"></a>
 
-## 5.4. Comparisons and Boolean operations
+## 6.4. Comparisons and Boolean operations
 
 Comparisons chain. `a < b <= c` evaluates `b` once and evaluates `c` only if the first comparison succeeds. `in` tests membership. For dictionaries it tests keys.
 
@@ -83,9 +107,15 @@ print(0 < next(it) < 10)  # True
 print(next(it))           # 8
 ```
 
+**Equality, ordering and identity**　Numbers compare by value, so `1 == 1.0` is true. Lists and tuples are different sequence types. `[1] == (1,)` is false despite the equal items. Ordering this pair with `<` raises `TypeError`. Lists compare lexicographically. The first unequal pair determines the order. A proper prefix comes first.
+
+For sets `<` means proper inclusion. Two distinct sets can be incomparable, making `a < b`, `a == b` and `a > b` all false. To order sets by cardinality use `sorted(groups, key=len)`.
+
+`is` and `is not` compare identities only. Use `==` or `!=` to compare the values of numbers and strings independently of any object reuse.
+
 <a id="section-5"></a>
 
-## 5.5. Operators from high to low precedence
+## 6.5. Operators from high to low precedence
 
 | Form | Meaning |
 | --- | --- |
@@ -102,17 +132,32 @@ print(next(it))           # 8
 
 Bitwise AND, XOR and OR use `&`, `^` and `|`.
 
+A `lambda` expression has lower precedence than a conditional expression. `lambda x: x if x > 0 else 0` yields a function that tests its argument when called. To select one of two functions immediately, use `f if enabled else g`.
+
 <a id="section-6"></a>
 
-## 5.6. Evaluation order
+## 6.6. Evaluation order
 
 The operands of a binary operator are evaluated from left to right. Precedence determines which operands an operator combines. Exponentiation associates to the right. A unary minus on its left is applied after the power. Thus `-2**2` is `-4` and `2**-2` is `0.25`.
 
 A call evaluates the callable before the arguments. For example, `f(g(), h())` looks up `f`, calls `g` and `h` in order and finally calls `f`. Assignment evaluates its right-hand side before writing to any [targets](python-06-statements.en.md#section-1).
 
+The three calls below run in source order. The inner exponentiation cannot start until all three operands have been produced. Left-to-right evaluation therefore coexists with right grouping.
+
+```python
+seen = []
+def term(x):
+    seen.append(x)
+    return x
+
+answer = term(2) ** term(3) ** term(1)
+print(seen)    # [2, 3, 1]
+print(answer)  # 8
+```
+
 <a id="section-7"></a>
 
-## 5.7. Comprehensions and generator expressions
+## 6.7. Comprehensions and generator expressions
 
 A list comprehension collects all its results. A generator expression in parentheses yields results on demand. Successive `for` clauses nest from left to right. Each `if` filters combinations produced by the preceding clauses.
 
@@ -127,7 +172,7 @@ The call to `sum` exhausts the iterator. Recreate the generator or retain a list
 
 <a id="section-8"></a>
 
-## 5.8. Bitwise operations
+## 6.8. Bitwise operations
 
 For integers, `x & mask` selects the bits set in the mask, `x | mask` sets them, and `x ^ mask` toggles them. Bitwise inversion satisfies `~x == -x - 1`. To keep just the low eight bits, apply `& 0xff` after inversion.
 
@@ -139,4 +184,24 @@ mask = 7 << 2
 value = (value & ~mask) | (2 << 2)
 print(hex(value))         # 0xeb
 print((value >> 2) & 7)   # 2
+```
+
+<a id="section-9"></a>
+
+## 6.9. Expression lists
+
+```text
+expression_list ::= expression ("," expression)* [","]
+```
+
+Commas and parentheses determine the number of arguments. `f(1, 2)` passes two integers, `f((1, 2))` passes one pair and `f((1,))` passes a one-item tuple. In `f(1,)` the comma terminates the argument list and the argument is still an integer.
+
+A comma in a subscription groups expressions into a single key. A dictionary keyed by integer pairs can use this syntax for a sparse table. A list requires an integer or slice. Index a nested list with two successive subscriptions.
+
+```python
+cells = {(0, 1): 7, (2, 3): 5}
+print(cells[0, 1])          # 7
+print(cells.get((1, 0), 0))  # 0
+rows = [[3, 7], [4, 5]]
+print(rows[0][1])           # 7
 ```

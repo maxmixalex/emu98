@@ -1,3 +1,4 @@
+#include "main_archive.hpp"
 #include "emu98/program_source.hpp"
 #include "emu98/program_font.hpp"
 #include "emu98/program_archive.hpp"
@@ -212,6 +213,38 @@ std::size_t archive_roundtrip(const StorageFile& file) {
     }
     return before.size();
 }
+void mixed_archives() {
+    const auto bundle = main_archive_tests::mixed();
+    const auto records = inspect_g1m_records(bundle.data);
+    check(records.size() == 6 && records[0].type == 1 && records[1].name == "1LIST1" &&
+              records[2].type == 5 && records[2].name == "1LIST2" && records[3].name == "2LIST1" &&
+              records[4].type == 6 && records[4].size == 28 && records[5].type == 7 &&
+              records[5].name == "PICT1" && records[5].size == 2048,
+          "Mixed G1M group and native record identities");
+    // A BASIC editor must not silently discard other records on save.
+    invalid([&] { (void)open_basic_archive(bundle.data); });
+    const auto choose = [&](const std::array<ProgramSelection, 2>& items) {
+        return select_program_archive(std::span(&bundle, 1), items);
+    };
+    const auto subset = choose({{{0, 4, "MAT_A"}, {0, 0, "MAT_A"}}});
+    const auto names = inspect_g1m_records(subset.data);
+    check(names.size() == 2 && names[0].type == 6 && names[1].type == 1 &&
+              names[0].name == names[1].name,
+          "Independent program and matrix namespaces");
+    invalid([&] { choose({{{0, 4, "MAT_B"}, {0, 1, "1LIST1"}}}); });
+    invalid([&] { choose({{{0, 1, "1LIST1"}, {0, 1, "1LIST1"}}}); });
+    auto bad = subset.data;
+    bad[76 + 11] = 2;
+    invalid([&] { inspect_g1m_records(bad); });
+    bad = subset.data;
+    bad[36] = 'B';
+    invalid([&] { inspect_g1m_records(bad); });
+    bad = bundle.data;
+    bad.back() = 42;
+    check(inspect_g1m_records(bad).size() == 6, "Preserve opaque picture bytes");
+    bad.pop_back();
+    invalid([&] { inspect_g1m_records(bad); });
+}
 void bundles() {
     auto first = make_basic_program("A−1", "12");
     first.data.back() = 0xde; // A nonzero OS alignment byte after the terminator.
@@ -245,6 +278,7 @@ int main(int argc, char** argv) try {
     tokens();
     errors();
     bundles();
+    mixed_archives();
     if (argc > 2 && std::string_view(argv[1]) == "--fonts") {
         for (int i = 2; i < argc; ++i) {
             std::ifstream f(argv[i], std::ios::binary);

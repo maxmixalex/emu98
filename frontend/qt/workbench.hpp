@@ -129,6 +129,7 @@ class CalculatorWindow final : public QMainWindow {
     std::shared_ptr<SerialRuntimeLink> serial_link_;
     // GUI-thread observer; reciprocal detach runs before either runtime is destroyed.
     CalculatorWindow* serial_peer_ = nullptr;
+    bool serial_left_ = false;
     QAction* serial_connect_action_ = nullptr;
     QAction* host_serial_action_ = nullptr;
     QAction* serial_disconnect_action_ = nullptr;
@@ -231,6 +232,7 @@ class CalculatorWindow final : public QMainWindow {
     void edit_battery();
     QAction* exit_exam_action_ = nullptr;
     bool shown_exam_ = false;
+    bool shown_sd_busy_ = false;
     void exit_examination_mode();
     QAction* import_action_ = nullptr;
     QAction* sd_import_action_ = nullptr;

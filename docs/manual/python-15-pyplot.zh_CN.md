@@ -15,19 +15,28 @@ plt.show()
 
 四个点分别为 `(0, 0)`、`(1, 1)`、`(2, 4)` 和 `(3, 9)`。最大值、最小值与坐标轴边界之间预留空间，使端点清晰可见。每个完整示例应分别运行。绘图库代码、数据系列和中间列表共用解释器堆，同时保留多幅图的数据会增加导入或绘图时发生 `MemoryError` 的风险。
 
+| 分类 | 条目 |
+| --- | --- |
+| 数据系列 | [plot](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.plot) · [scatter](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.scatter) · [bar](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.bar) · [hist](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.hist) · [boxplot](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.boxplot) |
+| 坐标轴、标注与显示 | [axis](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.axis) · [grid](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.grid) · [text](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.text) · [arrow](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.arrow) · [show](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.show) |
+
 <a id="section-1"></a>
 
 ## 数据系列
 
 <a id="api-matplotlib.pyplot.plot"></a>
 
-`matplotlib.pyplot.plot(y)`
+`matplotlib.pyplot.plot(y[, fmt])`
+
+以 `y` 的各个下标为横坐标，添加一个数据系列。`plot([3, 4])` 使用点 `(0, 3)` 和 `(1, 4)`。可以再传一个格式字符串，例如 `plot([3, 4], "o")`。返回 `None`。
 
 `matplotlib.pyplot.plot(x, y[, fmt])`
 
 按输入次序连接各点，返回 `None`。只提供 `y` 时，横坐标从零开始逐项加一。分别提供两个坐标列表时，长度必须相等，否则引发 `ValueError`。传入 `"o"` 等格式字符串可以指定点标记。单个坐标对也可用两个数给出。
 
 只对横坐标排序会破坏配对关系。若要用无序坐标对画函数图，应先按第一分量对完整坐标对排序，再提取两列坐标。若绘制随时间变化的轨迹，即使横坐标递减也要保留原始顺序。
+
+`fmt` 为格式字符串。OS 3.50 接受 `"-"` 表示连线，`"o"`、`"+"` 和 `"."` 指定不同的点标记。颜色字母可放在标记之前，例如 `"ro"`。黑白屏上可用标记形状区分数据系列。格式 `"x"` 在此版本引发 `ValueError`。
 
 <a id="api-matplotlib.pyplot.scatter"></a>
 
@@ -84,11 +93,15 @@ plt.show()
 
 `matplotlib.pyplot.axis()`
 
+返回当前坐标范围列表 `[xmin, xmax, ymin, ymax]`。在同一计算中比较多个数据系列时，可先保存这一组数，再显式指定相同的显示窗口。
+
+初始范围是 `[0, 1, 0, 1]`。以 `axis([0, 10, 0, 10])` 设定窗口后再调用 `axis()`，得到 `[0, 10, 0, 10]`。
+
 `matplotlib.pyplot.axis(limits)`
 
-`matplotlib.pyplot.axis(mode)`
+用四个数设置范围。横轴和纵轴都按下界在前、上界在后的顺序给出，函数返回实际采用的四个边界。两端相等时，绘图模块会把区间展开。例如 OS 3.50 上 `axis([0, 0, 1, 2])` 返回 `[-0.05, 0.05, 1, 2]`。
 
-不带参数时返回当前范围 `[xmin, xmax, ymin, ymax]`。尚未添加数据时，初始范围为 `[0, 1, 0, 1]`。手动选择窗口时，按上述顺序给出四个数，每条轴的小值在前。返回值给出调整后的范围。
+`matplotlib.pyplot.axis(mode)`
 
 `"on"` 和 `"off"` 控制坐标轴是否可见，返回 `None`。`"auto"` 按数据系列计算范围并返回相应列表。比较多次实验时，为各幅图明确指定同一组边界。自动缩放会使不同的振幅占据相近的屏幕高度。
 

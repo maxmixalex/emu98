@@ -33,5 +33,3 @@ Reaching the end of a subprogram also returns. All calls share variables. Reusin
 ## Effects of a call
 
 `Prog` saves the position following the call. The callee shares scalar variables, lists, matrices and display settings with the caller. `Return` restores the saved position. `Stop` discards the whole chain of calls. The end of a subprogram has the effect of returning to its caller.
-
-[Table of contents](basic.en.md)　[‹ Labels and transfers of control](basic-07-labels.en.md)　[Text input and output ›](basic-09-console.en.md)

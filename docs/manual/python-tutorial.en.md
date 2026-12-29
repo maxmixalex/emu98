@@ -21,7 +21,7 @@ The tutorial follows a set of measurements through arithmetic, branching, collec
 
 - [4. Structuring data](python-data.en.md)
   - [4.1. Lists and tuples](python-data.en.md#section-1)
-  - [4.2. Count occurrences by key](python-data.en.md#section-2)
+  - [4.2. Counting by group with a dictionary](python-data.en.md#section-2)
   - [4.3. Exercise](python-data.en.md#section-3)
 
 - [5. Functions and modules](python-functions.en.md)
@@ -33,6 +33,8 @@ The tutorial follows a set of measurements through arithmetic, branching, collec
   - [6.1. Choose a scale](python-draw.en.md#section-1)
   - [6.2. Check the display range](python-draw.en.md#section-2)
   - [6.3. Exercise](python-draw.en.md#section-3)
+
+**Input and output in examples**　In an interactive transcript, enter only the text to the right of `>>>` and press [[key:EXE]]. Lines without a prompt show the calculator’s response. A `#` starts a comment in a program. Comments giving expected results may be omitted.
 
 <a id="section-1"></a>
 

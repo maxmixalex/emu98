@@ -11,6 +11,8 @@ class Machine;
 } // namespace emu98
 namespace emu98::detail {
 StorageFile program_archive(const std::string& name, std::span<const u8> payload);
+bool valid_data_record(u8 type, const std::string& name, std::span<const u8> payload);
+StorageFile data_archive(u8 type, const std::string& name, std::span<const u8> payload);
 void write_msc_programs(const Machine& source, Machine& guest,
                         std::span<const StorageFile> removals, std::span<const StorageFile> writes,
                         const std::function<bool()>& cancelled);

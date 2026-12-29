@@ -1,4 +1,4 @@
-# 8. Function definitions and calls
+# 8.7. Function definitions and calls
 
 ```text
 funcdef     ::= "def" name "(" [parameters] ")" ["->" expression] ":" suite
@@ -9,7 +9,7 @@ lambda_expr ::= "lambda" [parameters_without_annotations] ":" expression
 
 <a id="section-1"></a>
 
-## 8.1. def
+## 8.7.1. def
 
 ```text
 def name(parameters):
@@ -40,7 +40,7 @@ Replacing `f(square)` with `square(3)` raises `TypeError` because `square` now h
 
 <a id="section-2"></a>
 
-## 8.2. Calls and argument binding
+## 8.7.2. Calls and argument binding
 
 ```python
 def scale(x, factor=2):
@@ -78,9 +78,24 @@ other = adjust(values)
 print(values, other)  # [4, 7] [0]
 ```
 
+**Keyword-only parameters**　A bare star takes no argument. It marks the ordinary parameters to its right as keyword-only. A default still permits omission. For a parameter with no default, the caller must supply the corresponding keyword.
+
+```python
+def calibrate(x, *, scale, offset=0):
+    return scale * x + offset
+
+options = {"scale": 2, "offset": 1}
+print(calibrate(3, scale=2))  # 6
+print(calibrate(3, **options))  # 7
+```
+
+`calibrate(3, 2)` passes 2 positionally. It cannot bind `scale` and raises `TypeError`. `calibrate(3, scale=2, **options)` supplies two values for `scale` and also fails at call time.
+
+**OS 3.50 syntax restrictions**　Function definitions reject the positional-only marker `/`. A call can contain at most one `*expr` and one `**expr`. Both `f(*a, *b)` and `f(**a, **b)` raise `SyntaxError` at compilation. For the first case, combine the positional arguments into one list and unpack that list.
+
 <a id="section-3"></a>
 
-## 8.3. return
+## 8.7.3. return
 
 `return [expression]`
 
@@ -98,7 +113,7 @@ print(minutes, seconds)  # 2 5
 
 <a id="section-4"></a>
 
-## 8.4. lambda
+## 8.7.4. lambda
 
 `lambda parameters: expression`
 
@@ -117,7 +132,7 @@ A conditional expression is allowed. For a body containing assignments, loops or
 
 <a id="section-5"></a>
 
-## 8.5. Default values and variable argument lists
+## 8.7.5. Default values and variable argument lists
 
 Default expressions are evaluated when the definition is executed. A mutable default is shared between calls. `*args` collects excess positional arguments into a tuple. `**kwargs` collects the remaining named arguments into a dictionary. Parameters following a lone `*` require a keyword. The newer `/` parameter separator is rejected.
 
@@ -148,7 +163,7 @@ The first call binds `rest` to an empty tuple and `options` to an empty dictiona
 
 <a id="section-6"></a>
 
-## 8.6. Generator functions
+## 8.7.6. Generator functions
 
 ```text
 yield_expr ::= "yield" [expression_list | "from" expression]
@@ -192,9 +207,11 @@ print(list(g))   # [2, 3, 4]
 
 Each pass through the loop delegates to a different row. The outer frame still retains the current row while the inner traversal is suspended. A failure in an inner traversal propagates to the outer generator at the `yield from` expression.
 
+A suspended `yield` expression can also receive a value. `next` resumes the suspension with `None`. To send a number, raise an exception at a suspension point or close a generator before exhaustion, see [Generator iterators](python-12-methods.en.md#section-12).
+
 <a id="section-7"></a>
 
-## 8.7. Decorators
+## 8.7.7. Decorators
 
 Decorator expressions are evaluated at definition time. With `@f` on `g`, the function object is passed to `f` and its result bound to `g`. Multiple decorators apply from the one nearest the definition outwards. See [Annotations](python-16-types.en.md).
 
@@ -214,3 +231,26 @@ print(step(4))  # 10
 The decoration has the effect of defining `step` and then executing `step = twice(step)`. On each call, `apply` retrieves the original function from its closure. The first call yields 7 and the second yields 10. Omitting `return apply` would bind the decorated name `step` to `None`.
 
 For stacked decorators `@outer` above `@inner`, the binding becomes `outer(inner(function))`. The value passed to `outer` is whatever `inner` returns. This ordering matters when one decorator records calls and the other repeats them. Recording outside the repetition sees one request. Recording inside it sees both calls to the original body.
+
+Stacked decorators apply from the inside out. The binding in this example is equivalent to `reading = twice(increment(reading))` after the function is created. The object returned by the outermost decorator determines which arguments the resulting callable accepts.
+
+```python
+def twice(f):
+    def wrapped(n):
+        return 2 * f(n)
+    return wrapped
+
+def increment(f):
+    def wrapped(n):
+        return f(n) + 1
+    return wrapped
+
+@twice
+@increment
+def reading(n):
+    return n
+
+print(reading(3))  # 8
+```
+
+The call adds one to 3 and then doubles the result. Swapping the decorator lines would give 7. `twice` and `increment` run at definition time. Both `wrapped` functions run when `reading` is called.

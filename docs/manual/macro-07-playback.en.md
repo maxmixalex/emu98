@@ -22,5 +22,3 @@ The built-in OS ERROR macro requires a cold start. Self-tests and resets can era
 | Unknown procedure | Use F12 to navigate and verify spelling and declaration scope. |
 
 All branches are checked. Press **F8** to go to a diagnostic.
-
-[Table of contents](macro.en.md)　[‹ Full grammar and implementation limits](macro-06-grammar.en.md)

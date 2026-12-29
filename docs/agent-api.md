@@ -20,8 +20,8 @@ Each line is a JSON object with `id` (integer or string), `method` and optional 
 Each request receives exactly one `id`-correlated result or error, with no unsolicited
 records. `protocol.describe` returns the version and implemented methods. Requests
 are limited to 32,768 characters and native commands to 8,192 UTF-8 bytes. Unknown
-methods/fields and invalid types are rejected. The child has a 30-second request
-response timeout. This is a local trusted-user tool, not a remote multi-tenant service.
+methods/fields and invalid types are rejected. The child uses a 180-second timeout for main memory and GIII storage requests. Other requests have a 30-second
+timeout. Run the service in a trusted local session.
 Host paths must be local and under the caller's authority; no shell is invoked.
 
 ```jsonl
@@ -39,21 +39,27 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `machine.run` | `cycles` (0–50,000,000); returns state at completion or breakpoint |
 | `machine.step` | one scheduler-cycle budget, including an atomic delay slot if applicable |
 | `machine.restart` | optional `cut`: unchanged/partial/complete for timed NOR |
-| `keyboard.tap`, `.down`, `.up` | `key` |
+| `keyboard.tap`, `keyboard.down`, `keyboard.up` | `key` |
 | `keyboard.release_all` | no arguments |
 | `display.capture` | optional `format`: png, pbm, raw; Base64 image, dimensions |
+| `debug.watchpoint.add` | `address`, `size` in bytes and `access` (`read`, `write` or `access`). Up to 64 ranges. |
+| `debug.watchpoint.list`, `debug.watchpoint.remove` | List returns `watchpoints` in index order. Remove takes a zero-based `index`. |
+| `debug.watchpoint.clear`, `debug.watchpoint.resume` | Clear removes all ranges. Resume acknowledges the current hit without advancing the CPU. |
 | `memory.read` | numeric `address`, `count` (1–4096 bytes); hex string |
 | `debug.disassemble` | `address`, `count` (1–256 halfwords); row opcode, mnemonic and PC/breakpoint markers |
-| `debug.breakpoint.add`, `.remove` | aligned numeric `address` |
-| `debug.breakpoint.list`, `.clear` | list or clear ordinary instruction breakpoints |
+| `debug.breakpoint.add`, `debug.breakpoint.remove` | aligned numeric `address` |
+| `debug.breakpoint.list`, `debug.breakpoint.clear` | list or clear ordinary instruction breakpoints |
 | `debug.breakpoint.condition.add` | aligned numeric `address`, string `expression` |
 | `debug.breakpoint.condition.remove` | aligned numeric `address` |
-| `debug.breakpoint.condition.list`, `.clear` | list or clear the separate conditional set |
+| `debug.breakpoint.condition.list`, `debug.breakpoint.condition.clear` | list or clear the separate conditional set |
 | `debug.freeze.set` | `target` (R0..R15 or M8/M16/M32@ADDRESS), numeric `value` |
 | `debug.freeze.remove` | zero-based `index` |
-| `debug.freeze.list`, `.clear` | list or clear frozen values |
+| `debug.freeze.list`, `debug.freeze.clear` | list or clear frozen values |
 | `debug.port.list` | profile-specific writable MMIO catalog with `address`, `width`, `value`, `name` |
 | `debug.port.write` | numeric `address`, `width` in bytes, `value`; modeled writes only |
+| `debug.callstack.capture` | Boolean `enabled`. Start or stop collecting native call frames. |
+| `debug.callstack.list` | Returns `enabled`, `discontinuities`, `dropped` and `frames`. Each frame has a call site, target, return PC, stack pointer and kind (call, interrupt or exception). |
+| `debug.callstack.clear` | Clear the recorded frames. |
 | `debug.basic.scalars` | native A–Z numeric variables; exact decimal `value` for real scalars, `complex` object with `real` and `imaginary` strings for complex scalars |
 | `debug.basic.edit` | string `name`, exact decimal string `value`; recognized real scalars only |
 | `debug.basic.complex.edit` | string `name`, exact decimal strings `real` and `imaginary`; recognized complex scalars only |
@@ -64,22 +70,24 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.basic.array.edit` | string `id`, 1-based integer `row` and `column`, decimal string `real`, optional decimal string `imaginary` for an existing complex cell; no resizing or type change |
 | `debug.basic.programs` | native program catalog, source digest, byte offsets, lines, text, breakable flag |
 | `debug.basic.state` | enabled flag, next-armed flag, step mode, current native location, validated frames, pending statement and source breakpoints |
-| `debug.basic.enable`, `.disable` | bind or release the original BASIC interpreter debugger |
-| `debug.basic.breakpoint.add`, `.remove` | `program` (name returned by `debug.basic.programs`, including spaces and native minus `−`), numeric byte `offset` |
+| `debug.basic.enable`, `debug.basic.disable` | bind or release the original BASIC interpreter debugger |
+| `debug.basic.breakpoint.add`, `debug.basic.breakpoint.remove` | `program` (name returned by `debug.basic.programs`, including spaces and native minus `−`), numeric byte `offset` |
 | `debug.basic.breakpoint.clear` | clear source breakpoints and next-armed flag |
-| `debug.basic.next`, `.resume` | arm next native statement or resume past current statement; then call `machine.run` |
-| `debug.basic.step_over`, `.step_out` | arm a depth-aware step from a validated paused BASIC frame; then call `machine.run` |
-| `snapshot.save`, `.load` | `path`, exact baseline required, no overwrite |
+| `debug.basic.next`, `debug.basic.resume` | arm next native statement or resume past current statement; then call `machine.run` |
+| `debug.basic.step_over`, `debug.basic.step_out` | arm a depth-aware step from a validated paused BASIC frame; then call `machine.run` |
+| `snapshot.save`, `snapshot.load` | `path`, exact baseline required, no overwrite |
 | `sd.insert` | `path`, optional `writable` (default false); direct disk image, hot insertion |
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
 | `sd.export` | `path`; export to a new image |
-| `storage.import` | `paths`, 1–16 G1A/G1L/G1N; known 2.02/2.05, compatibility NOR; existing format limits apply |
-| `storage.import_main` | `paths`, 1–16 G1M archives of normal BASIC programs (128 KiB total). Only when advertised. The live GII SH4A or GIII guest must be idle and disconnected. The operation refuses duplicates and verifies each program before committing the batch. Save a snapshot to retain RAM. |
+| `storage.import` | `paths`, 1–16 files. On GII 2.02/2.05, use G1A/G1L/G1N with compatibility NOR. On GIII, import files into the FAT volume |
+| `storage.import_main` | `paths`, 1–16 G1M archives (128 KiB total). A single archive may combine programs, lists, matrices and pictures. Only when advertised. The live GII SH4A or GIII guest must be idle and disconnected. The operation refuses duplicates and verifies each record before committing the batch. Save a snapshot to retain RAM. |
+| `storage.list_main` | Returns `entries` for live RAM. Each entry has `directory` (native category), `name` and `size` in bytes. |
+| `storage.export_main` | Use `directory` and `name` exactly as listed, plus a new local `path`. A `.bin` entry contains raw record data. |
 | `storage.list` | persisted virtual storage entries and free bytes |
 | `storage.export` | `guest_path`, `path`; bounded native export to a new file |
 
-An execution fault locks out further mutations until a successful snapshot restore or
-cold restart, rather than blindly continuing. The error code is `guest_fault` when
+An execution fault suspends further changes until a successful snapshot restore or
+cold restart. The error code is `guest_fault` when
 applicable. Observation remains available. Memory/disassembly use raw mapped arrays,
 not side-effecting MMIO or TLB-translated access. Editable ports are separately enumerated
 with `debug.port.list`. Frozen values are cleared on reset or restore; see
@@ -117,8 +125,9 @@ and restore times. Supply `--rom` for an owned image. These are host model cycle
 not retired instructions or physical clock accuracy. No performance claims are
 made from unrelated machines or workloads. The benchmark is not a timing-based CI gate.
 
-This checkpoint does not yet include an MCP server, unrestricted USB file
-management, watchpoints, step-over/out or additional machine profiles.
+The `methods` in `protocol.describe` reflect the connected native executable and board.
+When `machine.status` reports a `watchpoint_hit`, inspect the stopped state, call
+`debug.watchpoint.resume` and advance with `machine.run` or `machine.step`.
 
 ### Native storage browser
 
@@ -172,5 +181,5 @@ with Calculator("owned-350.bin") as calc:
 When advertised, `storage.list`, `storage.import` and `storage.export`
 use the native FAT volume. Names are UTF-8, including spaces. The
 `@MainMem` projection is read-only. The default SDK request timeout is
-180 seconds for GIII storage operations to accommodate cold verification,
+180 seconds for main memory and GIII storage operations to accommodate cold verification,
 and 30 seconds elsewhere. An explicit `timeout=` overrides both.

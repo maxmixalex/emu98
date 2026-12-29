@@ -4,7 +4,7 @@
 
 ## Starting and leaving a session
 
-Press F4 (SHELL) in the file list to open a prompt. Running a script also opens the shell. Enter a single expression or command and press EXE. Omit the `>>>` prompt when entering or pasting code.
+Press [[key:F4]] (SHELL) in the file list to open a prompt. Running a script also opens the shell. Enter a single expression or command and press [[key:EXE]]. Omit the `>>>` prompt when entering or pasting code.
 
 ```text
 >>> import math
@@ -37,7 +37,7 @@ To test a calculation in stages, assign the intermediate result and inspect it b
 
 ## History and the heap
 
-Use up and down to select a history line and left and right to inspect a long line. EXE copies the selected line to the prompt. Edit it, then press EXE again to run it. The history contains both commands and output.
+Use [[key:UP]] and [[key:DOWN]] to select a history line and [[key:LEFT]] and [[key:RIGHT]] to inspect a long line. [[key:EXE]] copies the selected line to the prompt. Edit it, then press [[key:EXE]] again to run it. The history contains both commands and output.
 
 The text history survives a change of screens within PYTHON. Leaving the shell discards objects and bindings on the heap. On reentry, `SHELL Initialized` indicates a fresh session. Entering another calculator mode clears the text history as well.
 
@@ -53,6 +53,6 @@ Recalling a command copies its text. Running it evaluates that text against the 
 
 ## Interrupting execution
 
-Press AC/ON during execution to request an interrupt. An uncaught `KeyboardInterrupt` ends the computation and returns to the prompt. Catch a specific exception such as `ValueError` when checking input. A bare `except:` can intercept an interrupt too.
+Press [[key:AC/ON]] during execution to request an interrupt. An uncaught `KeyboardInterrupt` ends the computation and returns to the prompt. Catch a specific exception such as `ValueError` when checking input. A bare `except:` can intercept an interrupt too.
 
 An interrupt unwinds active calls. It leaves completed assignments and mutations in effect. If a loop was appending measurements to a list, an interruption can leave a partial sample. Clear the list or start a new session before repeating a run that assumes an empty sample. See [cleanup on exit](python-09-errors.en.md#section-5) for restoring temporary state.

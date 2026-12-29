@@ -1,0 +1,78 @@
+# 9. 顶层组件
+
+程序的入口决定了如何读入源码、在哪个命名空间执行以及何时显示结果。文件、交互命令和求值函数共用[词法规则](python-02-lexical.zh_CN.md)，但接受的语法单位不同。
+
+| 入口 | 输入单位 | 结果 |
+| --- | --- | --- |
+| 文件列表中的 RUN | 模块 | 执行模块体，然后显示 SHELL |
+| SHELL | 一条交互命令 | 显示非 `None` 的表达式结果 |
+| `eval` | 表达式 | 返回求得的值 |
+| `exec` | 语句序列 | 返回 `None` |
+
+<a id="section-1"></a>
+
+## 9.1. 完整的程序
+
+从 PYTHON 文件列表选择一个文件并按 [[key:F1]] (RUN)。例如，运行 `area.py` 时，解释器以 `area` 为模块名执行该文件。该文件的全局命名空间接收其顶层赋值、定义和导入产生的绑定。其他模块有各自的全局命名空间。
+
+```python
+from math import pi
+
+def area(r):
+    return pi * r ** 2
+
+print(__name__)
+print(round(area(2), 3))
+```
+
+保存为 `area.py` 并运行。第一行输出 `area`，第二行输出 `12.566`。改名后，第一次输出随之改变。`if __name__ == "__main__":` 下的语句组在这种启动方式下不会执行。需要在多份程序间共用 `area` 时，将定义移到单独的模块中，避免导入时打印测试结果。参见[模块的初始化](python-10-modules.zh_CN.md#section-2)。
+
+<a id="section-2"></a>
+
+## 9.2. 文件输入
+
+```text
+file ::= (NEWLINE | statement)* ENDMARKER
+```
+
+空文件是合法输入。文件结尾结束最后一个逻辑行，并关闭仍处于缩进状态的所有语句组。文件结尾不能补全缺失的语法成分。例如，`if ready:` 后还需要一条语句，未配对的左括号仍需要右括号。
+
+解释器先编译整个模块。若最后一条语句存在语法错误，第一条语句也不会执行。若最后一条语句在执行时才引发异常，此前已经产生的输出和对对象的修改仍有效。文件输入的语法也用于 [exec](python-11-builtins.zh_CN.md#api-exec)。
+
+<a id="section-3"></a>
+
+## 9.3. 交互式输入
+
+在文件列表按 [[key:F4]] (SHELL)。以下记录中，`>>>` 是提示符。每次只输入其右侧的部分，然后按 [[key:EXE]]。
+
+```text
+>>> samples = [7, 9]
+>>> samples.append(11)
+>>> samples
+[7, 9, 11]
+>>> sum(samples) / len(samples)
+9.0
+```
+
+赋值语句创建绑定。`append` 修改原列表并返回 `None`，所以第二条命令也没有单独的结果行。下两条命令读取同一会话内的绑定。把相同的四行放入文件时，若要得到相同的输出，应把最后两个表达式分别传给 [print](python-11-builtins.zh_CN.md#api-print)。
+
+会话中的名称在离开 SHELL 后清除。要再次使用含多行语句组的程序，请将它保存在文件中。关于命令历史、行长和中断操作，参见[使用交互式 SHELL](python-shell.zh_CN.md)。
+
+<a id="section-4"></a>
+
+## 9.4. 表达式输入
+
+```text
+eval_input ::= expressions NEWLINE* ENDMARKER
+```
+
+[eval](python-11-builtins.zh_CN.md#api-eval) 接受一个表达式列表。一个表达式加上尾随逗号得到单项元组。普通赋值是语句，在此处会引发 `SyntaxError`。`exec` 可以执行赋值，但不会把赋给目标的值返回给调用者。
+
+```python
+scope = {"r": 3}
+print(eval("r, r*r", scope))
+result = exec("d = 2*r", scope)
+print(result, scope["d"])
+```
+
+第一行显示 `(3, 9)`，第二行显示 `None 6`。这两个调用共用同一字典。要把键盘输入的十进制数字转换为整数，可直接使用 [int](python-11-builtins.zh_CN.md#api-int)。

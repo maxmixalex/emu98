@@ -37,6 +37,8 @@ print(r, a)       # 3 [1]
   - 数值转换、迭代、聚合、输入和输出。
 - [内置类型](python-12-methods.zh_CN.md)
   - 真值、序列、映射、集合、字符串及其方法。
+- [内置常量](python-12-constants.zh_CN.md)
+  - 逻辑值、缺失值、省略号和调试常量。
 - [内置异常](python-12-types-exceptions.zh_CN.md)
   - 异常类型、产生条件与处理层次。
 

@@ -1,4 +1,4 @@
-# 10. The import system
+# 5. The import system
 
 ```text
 import_stmt ::= "import" module ["as" name] ("," module ["as" name])*
@@ -8,7 +8,7 @@ names       ::= name ["as" name] ("," name ["as" name])*
 
 <a id="section-1"></a>
 
-## 10.1. import and from
+## 5.1. import and from
 
 Omit `.py` from a module name. The first import runs the module's top-level code. Later imports can reuse cached definitions. Avoid filenames that shadow built-ins such as math.
 
@@ -34,9 +34,11 @@ print(root, int(m.sqrt(9)))  # 12 3
 
 `from m import *` can replace existing bindings in the importing module. If two modules both define `draw`, importing `grid` and `curve` by name lets you call both `grid.draw()` and `curve.draw()`.
 
+**Dotted module names**　On the Graph 35+E II, `from matplotlib import pyplot as plt` binds the plotting module to `plt`. Call `plt.plot(...)` in the importing module. This statement does not bind `plot` as a global name there.
+
 <a id="section-2"></a>
 
-## 10.2. Module initialization
+## 5.2. Module initialization
 
 Selecting a script in the calculator file list executes it under its module name. Running `main.py` sets `__name__` to `"main"`. A function definition creates a function, while a call enters its body. An entry point guarded only by `__name__ == "__main__"` does not run in this environment.
 
@@ -71,9 +73,11 @@ print(values is state.values)   # False
 
 Both modules initially refer to the same list. The append is visible from both. The assignment in `replace` changes only the binding in `state`. Code that needs the module's current list after every replacement can look it up as `state.values` each time.
 
+**Module attributes**　When a file runs, `__name__` gives the module name and `__file__` identifies the source file. Running `DEMO.py` from the file list on the fx-9860GIII with OS 3.50 yields `"DEMO"` and `"DEMO.py"` respectively. A function resolves these names in the module that defines it.
+
 <a id="section-3"></a>
 
-## 10.3. Two-file project
+## 5.3. Two-file project
 
 Keep these files in the same folder. Save **arith.py** first.
 
@@ -124,7 +128,7 @@ The assignment in `main` changes only its own `factor`. The function `scale` loo
 
 <a id="section-4"></a>
 
-## 10.4. How F5 collects dependencies
+## 5.4. How F5 collects dependencies
 
 **Search path**　A local script uses regular .py files in the same directory, excluding symbolic links. A script opened on the calculator uses modules from the storage root. File matching ignores case.
 
@@ -144,11 +148,13 @@ Suppose the local directory contains `main.py` and `arith.py`, while the storage
 
 The collector skips the firmware modules `math`, `random` and `casioplot`. It does not use a `.pyi` declaration as an executable `.py` module. Files with identical contents are left in place. The [module index](python-modules.en.md) lists the modules supplied by each model.
 
+If a local directory contains both `util.py` and `Util.py`, both match `import util`. The calculator can store only one under that name. Choose the version to send first. Then review the source, size and status of the entry point and its dependencies. Each file is classified as new, replacing an existing file or unchanged. Canceling either step leaves the files intact. A single new file can be sent directly.
+
 <a id="section-5"></a>
 
-## 10.5. Diagnosing import problems
+## 5.5. Diagnosing import problems
 
-In a fresh SHELL session, run `import arith` by itself. If that succeeds, inspect `arith.twice`. These two steps separate module lookup from attribute lookup. The following checks assume the first version of `arith.py` in section 10.3.
+In a fresh SHELL session, run `import arith` by itself. If that succeeds, inspect `arith.twice`. These two steps separate module lookup from attribute lookup. The following checks assume the first version of `arith.py` in section 5.3.
 
 | Symptom | What to check |
 | --- | --- |

@@ -1,6 +1,6 @@
 # 1. Introduction
 
-This reference specifies the syntax and semantics of programs executed by CASIO Python. Chapters 2 through 10 cover tokens, objects, execution, expressions, statements and modules. The [library reference](python-library.en.md) describes built-in functions and modules.
+This reference specifies the syntax and semantics of programs executed by CASIO Python. Chapters 2 to 9 cover tokens, objects, execution, imports, expressions, statements and program entry points. Chapter 10 collects the grammar rules. The [library reference](python-library.en.md) describes built-in functions and modules.
 
 <a id="section-1"></a>
 
@@ -17,6 +17,10 @@ For example, `x` and `x, y` match this rule. A trailing comma in `x,` does not. 
 The distinction matters whenever a punctuation mark occurs both in the notation and in the source. In `"[" [items] "]"` the quoted brackets are part of a program. The unquoted pair permits `items` to be omitted. Thus an empty display still contains two tokens, `[` and `]`. In `("," identifier)*` each repetition consumes both the comma and the following name.
 
 The uppercase names `NEWLINE`, `INDENT` and `DEDENT` refer to tokens produced by the lexical analyzer. A newline inside an open pair of parentheses does not produce a statement boundary. See [line structure](python-02-lexical.en.md#section-1).
+
+**Lexical and syntactic rules**　Lexical rules recognize tokens in a stream of characters. For example, `digit+` matches the decimal digits `103`. A space ends the match. Syntax rules combine tokens into expressions and statements. `10 + 3` and `10+3` have the same three tokens. In `1 03` two adjacent numbers cannot form an expression.
+
+**Semantic constraints**　Some constructs belong only in certain blocks. For example, `break` has the syntax of a simple statement but cannot appear outside a loop. Other constraints depend on values available only at run time. The subscription `x[0]` can return an item, raise `IndexError` or raise `TypeError` according to whether `x` is a nonempty list, an empty list or an integer.
 
 <a id="section-2"></a>
 

@@ -40,5 +40,3 @@ Begin with a letter or underscore. Subsequent characters can also be digits. The
 Calc TAP HOLD FOR WAIT IF AND THEN END
 SELECT CASE STOP SUB CALL
 ```
-
-[Table of contents](macro.en.md)　[Key events ›](macro-02-keys.en.md)

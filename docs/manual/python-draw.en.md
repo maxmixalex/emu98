@@ -23,6 +23,17 @@ cp.show_screen()
 
 The centers of the marks are `(16, 27)`, `(46, 60)`, `(76, 22)` and `(106, 47)`. The second lies farthest from the baseline. Note that `-55 // 2` rounds down to `-28`.
 
+The horizontal coordinate depends only on the position in the series. The vertical coordinate depends only on the measurement. Sorting before plotting would destroy the time ordering of adjacent markers. The table shows how each row number arises from quantization.
+
+| Run | Milliseconds | Offset | Pixel row |
+| --- | --- | --- | --- |
+| 1 | 1010 | 5 | 27 |
+| 2 | 945 | −28 | 60 |
+| 3 | 1020 | 10 | 22 |
+| 4 | 970 | −15 | 47 |
+
+For example, offset −28 includes both 944 and 945. They occupy the same row, so the row number alone cannot recover the difference. Keep the original readings to draw them again at a different scale.
+
 <a id="section-2"></a>
 
 ## 6.2. Check the display range
@@ -30,6 +41,8 @@ The centers of the marks are `(16, 27)`, `(46, 60)`, `(76, 22)` and `(106, 47)`.
 Change 945 to 900. The second mark disappears because its row, 82, is below the screen. `set_pixel` ignores out-of-bounds writes. A scale of four milliseconds per row brings it back at row 57. See [coordinate transformations](python-transform.en.md).
 
 The center of a three-pixel mark must lie in columns 1 through 126. At column 0 the left pixel is clipped even when the center is visible. Reserve a separate band for the label. The following layout uses rows 16 through 63 for data, with row 40 as the reference. At four milliseconds per row, the offset must be between −23 and 24 inclusive.
+
+To check marker positions, read the buffer before `cp.show_screen()`. In the first example `cp.get_pixel(16, 27)` returns black `(0, 0, 0)` and `cp.get_pixel(16, 28)` returns white `(255, 255, 255)`. A result of `None` means the position is outside the buffer. See [get_pixel](python-14-plot.en.md#api-casioplot.get_pixel).
 
 <a id="section-3"></a>
 

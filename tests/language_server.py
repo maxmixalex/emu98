@@ -288,6 +288,11 @@ def check_calculator_imports(exe: str) -> None:
             "import math as m, py",
             "from pydantic import (\n Base",
             "from math import (\n sq",
+            "print('#', sqr",
+            "x = '#'  # sqr",
+            'print("a#b", "sqr',
+            's = """#\n#"""\nprint(s, sqr',
+            's = """#\nsqr',
         ]
         for i, line in enumerate(lines):
             if not i:
@@ -326,6 +331,8 @@ def check_calculator_imports(exe: str) -> None:
         assert labels[5] == {"pyplot"} and "sqrt" in labels[7], labels
         assert labels[8] == {"import"} and "Literal" not in labels[9], labels
         assert not labels[10] and not labels[11] and "sqrt" in labels[12], labels
+        assert "sqrt" in labels[13] and "sqrt" in labels[16], labels
+        assert all("sqrt" not in labels[i] for i in (14, 15, 17)), labels
 
 
 def check_graph_imports(exe: str) -> None:

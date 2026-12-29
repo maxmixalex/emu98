@@ -2,6 +2,14 @@
 
 This module supplies functions and constants for real arithmetic. Import it with `import math`. Arguments outside the real domain can raise `ValueError`, as in `math.sqrt(-1)` and `math.log(0)`. Pass arguments by position. See the [module index](python-modules.en.md) for the modules available on the calculator.
 
+| Category | Entries |
+| --- | --- |
+| Number-theoretic and representation functions | [ceil](python-13-math.en.md#api-math.ceil) · [floor](python-13-math.en.md#api-math.floor) · [fabs](python-13-math.en.md#api-math.fabs) · [fmod](python-13-math.en.md#api-math.fmod) · [frexp](python-13-math.en.md#api-math.frexp) · [ldexp](python-13-math.en.md#api-math.ldexp) · [modf](python-13-math.en.md#api-math.modf) |
+| Power and logarithmic functions | [exp](python-13-math.en.md#api-math.exp) · [log](python-13-math.en.md#api-math.log) · [log10](python-13-math.en.md#api-math.log10) · [pow](python-13-math.en.md#api-math.pow) · [sqrt](python-13-math.en.md#api-math.sqrt) |
+| Trigonometric functions | [sin](python-13-math.en.md#api-math.sin) · [cos](python-13-math.en.md#api-math.cos) · [tan](python-13-math.en.md#api-math.tan) · [asin](python-13-math.en.md#api-math.asin) · [acos](python-13-math.en.md#api-math.acos) · [atan](python-13-math.en.md#api-math.atan) · [atan2](python-13-math.en.md#api-math.atan2) |
+| Hyperbolic functions | [sinh](python-13-math.en.md#api-math.sinh) · [cosh](python-13-math.en.md#api-math.cosh) · [tanh](python-13-math.en.md#api-math.tanh) |
+| Constants | [pi](python-13-math.en.md#api-math.pi) · [e](python-13-math.en.md#api-math.e) |
+
 <a id="section-1"></a>
 
 ## Number-theoretic and representation functions
@@ -73,6 +81,8 @@ print(math.floor(-1.25), int(-1.25))  # -2 -1
 `math.exp(x)`
 
 Return e raised to the power x. For example, `math.exp(0)` is `1.0`. A quantity with initial value a and positive time constant t decays to `a * math.exp(-s / t)` after s units of time.
+
+On OS 3.50, `math.exp(1000)` raises `ValueError`. The value of `math.exp(-1000)` is so small that it rounds to `0.0`, which is outside the domain of the logarithm.
 
 <a id="api-math.log"></a>
 
@@ -163,6 +173,8 @@ print(round(angle * 180 / math.pi))  # 135
 | 0 | −1 | −90 |
 
 For a compass-like display whose values must be nonnegative, convert to degrees and reduce the result with `degrees % 360`. Under this convention −90 becomes 270. Reducing with `math.fmod` would retain the negative sign.
+
+The direction is undefined when both arguments vanish. On the Graph 35+E II with OS 3.50, `math.atan2(0, 0)` raises `ValueError`. Before computing a direction, `if x or y:` excludes the zero vector.
 
 <a id="section-4"></a>
 

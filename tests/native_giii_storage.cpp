@@ -1,5 +1,6 @@
 // Optional regression with an external, uninitialized 3.50 or 3.71 firmware prefix.
 // All writes go through the native USB device on a private virtual flash.
+#include "main_archive.hpp"
 #include "emu98/session.hpp"
 #include "../core/usb_msc.hpp"
 #include <algorithm>
@@ -89,6 +90,7 @@ void exercise(const char* path, std::string_view stage_name) {
         session.run(200'000'000);
         acknowledge();
         compare_directory(session);
+        main_archive_tests::transfer(session.fork());
         // A normal calculation adds a RUN-MAT history object. Its host name
         // is SYSTEM.g2m, even though RAM labels the object RUN2D1.
         {

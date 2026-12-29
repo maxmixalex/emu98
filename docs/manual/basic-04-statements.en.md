@@ -13,7 +13,7 @@ A line can contain several statements. A separator inside a quoted string is tex
 | --- | --- |
 | `expr→target` | Evaluate expr before storing. `A+1→A` reads the old value. |
 | `first:second` | Execute in order. The separator does not wait for input. |
-| `expr◢` | Display the result and pause. EXE resumes. |
+| `expr◢` | Display the result and pause. `EXE` resumes. |
 | `"prompt"?→target` | Prompt, read input and store the value. |
 | `condition⇒statement` | Execute just the next statement for a nonzero condition. |
 
@@ -41,5 +41,3 @@ The result is 12. Breakpoints refer to execution positions. Several statements o
 ## Statement boundaries
 
 In a production, `sep` stands for a separator. A separator inside a quoted string is data. An output separator displays the preceding result and suspends execution for input. In particular, `A⇒B◢:C◢` conditionally displays B, then displays C unconditionally.
-
-[Table of contents](basic.en.md)　[‹ Expressions and assignment](basic-03-values.en.md)　[Conditional execution ›](basic-05-tests.en.md)

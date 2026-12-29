@@ -47,6 +47,4 @@ SUB Enter
 END SUB
 ```
 
-开机时先执行第 1 行，进入 Enter，依次点按 2、+、3。END SUB 返回第 2 行，执行 EXE，结果为 5。若在第 8 行后加 STOP，最后的 EXE 就不会发送。关机时 IF 块会跳过，主程序仍发送 EXE。
-
-[目录](macro.zh_CN.md)　[‹ 条件语句](macro-04-branches.zh_CN.md)　[完整文法与实现限制 ›](macro-06-grammar.zh_CN.md)
+开机时先执行第 1 行，进入 Enter，依次点按 2、+、3。END SUB 返回第 2 行，执行 `EXE`，结果为 5。若在第 8 行后加 STOP，最后的 `EXE` 就不会发送。关机时 IF 块会跳过，主程序仍发送 `EXE`。

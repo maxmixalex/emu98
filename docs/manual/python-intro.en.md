@@ -4,9 +4,9 @@
 
 ## 1.1. Calculate an interval
 
-Press F4 (SHELL) in the PYTHON file list. Enter `367 // 60` after `>>>` and press EXE. The result is `6`. Try `367 % 60` to obtain `7`. A recording of 367 seconds contains six whole minutes and seven seconds.
+Press [[key:F4]] (SHELL) in the PYTHON file list. Enter `367 // 60` after `>>>` and press [[key:EXE]]. The result is `6`. Try `367 % 60` to obtain `7`. A recording of 367 seconds contains six whole minutes and seven seconds.
 
-The shell displays expression results. A script evaluates expressions too, but you must request output. Press EXIT to return to the file list, create `clock.py` and enter the following.
+The shell displays expression results. A script evaluates expressions too, but you must request output. Press [[key:EXIT]] to return to the file list, create `clock.py` and enter the following.
 
 ```python
 seconds = 367
@@ -15,7 +15,25 @@ remaining = seconds % 60
 print(minutes, "min", remaining, "s")
 ```
 
-Press F2 (RUN) in the calculator editor. The output is `6 min 7 s`. The equals sign binds the result on its right to the name on its left. `print` renders the arguments as text, separating them with spaces and appending a newline.
+Press [[key:F2]] (RUN) in the calculator editor. The output is `6 min 7 s`. The equals sign binds the result on its right to the name on its left. `print` renders the arguments as text, separating them with spaces and appending a newline.
+
+When you need both results, [divmod](python-11-builtins.en.md#api-divmod) returns them as a pair. Give each result a name in one assignment. Use `:02d` in the second replacement field to show the seconds with two digits.
+
+```python
+for seconds in [59, 60, 367]:
+    minutes, rest = divmod(seconds, 60)
+    print("{}:{:02d}".format(minutes, rest))
+```
+
+The three output lines correspond to the three intervals in the input.
+
+```text
+0:59
+1:00
+6:07
+```
+
+The first remainder is 59. Adding one second advances the minute from 0 to 1 and resets the seconds to 0. The third remainder is still the integer `7`. The leading zero comes from [format](python-12-methods.en.md#api-str.format).
 
 <a id="section-2"></a>
 

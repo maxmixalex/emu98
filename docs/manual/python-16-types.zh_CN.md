@@ -36,7 +36,7 @@ if q is not None:
 
 `typing.Literal[value, …]` 把类型限定为一组值，仅供桌面类型检查器使用。计算器没有 `typing` 模块，执行 `import typing` 会引发 `ImportError`。编辑器可以分析带有 Literal 的本地类型存根，也可直接使用内置的 `casioplot` 声明。
 
-例如，`draw_string` 的字号参数接受 `"medium"` 与 `"large"`。补全该实参时只插入字符串，无需导入 typing。
+例如，`draw_string` 的字号参数接受 `"small"`、`"medium"` 和 `"large"`。补全该实参时只插入字符串，无需导入 typing。
 
 ```python
 import casioplot as cp

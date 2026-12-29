@@ -37,6 +37,8 @@ print(r, a)       # 3 [1]
   - Conversion, iteration, aggregation, input and output.
 - [Built-in types](python-12-methods.en.md)
   - Truth testing, sequences, mappings, sets, strings and their methods.
+- [Built-in constants](python-12-constants.en.md)
+  - Truth values, missing values, ellipsis and the debug constant.
 - [Built-in exceptions](python-12-types-exceptions.en.md)
   - Exception classes, causes and handler selection.
 
