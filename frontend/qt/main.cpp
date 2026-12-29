@@ -43,6 +43,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -1364,7 +1365,21 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     QApplication::sendEvent(code, &removeToken);
     require(code->toPlainText().startsWith(QStringLiteral("A\n")), "Backspace deletes one token");
     code->clear();
-    bool editor_page = false;
+    // Windows offscreen uses the FreeType backend, which can start without
+    // any system fonts. Register one installed face for this process only.
+#ifdef Q_OS_WIN
+    if (QApplication::platformName() == QStringLiteral("offscreen") &&
+        !QFontDatabase::hasFamily(QStringLiteral("Consolas"))) {
+        const QDir root(qEnvironmentVariable("SystemRoot"));
+        for (const auto& file :
+             {QStringLiteral("Fonts/consola.ttf"), QStringLiteral("Fonts/arial.ttf"),
+              QStringLiteral("Fonts/segoeui.ttf")}) {
+            if (QFontDatabase::addApplicationFont(root.filePath(file)) >= 0)
+                break;
+        }
+    }
+#endif
+    const char* theme_failure = "Open editor preferences with built-in and user themes";
     // A portable scheme can contain a font absent on the current machine.
     const auto theme = new_resource_path("editor", "Font test");
     write_resource(theme, R"(<plist version="1.0"><dict><key>name</key><string>Font test</string>
@@ -1400,29 +1415,47 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             const bool staged =
                 editor_selections() == before && basic->currentData() == before[0] &&
                 macro->currentData() == before[1] && python->currentData() != before[2];
+            theme_failure = "Stage a Python theme independently of BASIC and macro settings";
+            if (!staged) {
+                prefs->reject();
+                return;
+            }
+            theme_failure = "Open the editor theme manager and its color table";
             QTimer::singleShot(0, prefs, [&] {
                 if (auto* manager = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
                     auto* table = manager->findChild<QTableWidget*>("editor-colors");
                     auto* buttons = manager->findChild<QDialogButtonBox*>();
-                    editor_page = staged && manager->objectName() == "editor-manager" && table &&
-                                  table->rowCount() == int(Ink::count) &&
-                                  table->columnCount() == 4 && buttons;
+                    if (manager->objectName() != "editor-manager" || !table ||
+                        table->rowCount() != int(Ink::count) || table->columnCount() != 4 ||
+                        !buttons) {
+                        manager->reject();
+                        return;
+                    }
                     for (const auto role :
                          {Ink::text, Ink::keyword, Ink::builtin, Ink::inlay_type}) {
-                        auto* box = editor_page
-                                        ? qobject_cast<QComboBox*>(table->cellWidget(int(role), 2))
-                                        : nullptr;
+                        auto* box = qobject_cast<QComboBox*>(table->cellWidget(int(role), 2));
                         if (!box || box->count() < 2) {
-                            editor_page = false;
-                            break;
+                            theme_failure = box ? "No selectable font in the Qt font database"
+                                                : "Missing font control for an editor role";
+                            manager->reject();
+                            return;
                         }
-                        box->setCurrentIndex(1);
-                        family = box->currentText();
+                        // Select the same installed family for every role, independent of
+                        // the platform's sorting order and any unavailable saved names.
+                        if (family.isEmpty()) {
+                            const auto preferred = box->findText(QStringLiteral("Consolas"));
+                            family = box->itemText(preferred > 0 ? preferred : 1);
+                        }
+                        const auto index = box->findText(family);
+                        if (index <= 0 || !QFontDatabase::hasFamily(family)) {
+                            theme_failure = "All theme roles must offer the installed family";
+                            manager->reject();
+                            return;
+                        }
+                        box->setCurrentIndex(index);
                     }
-                    if (editor_page)
-                        buttons->button(QDialogButtonBox::Ok)->click();
-                    else
-                        manager->reject();
+                    theme_failure = nullptr;
+                    buttons->button(QDialogButtonBox::Ok)->click();
                 }
             });
             manage->click();
@@ -1431,7 +1464,8 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             prefs->reject();
     });
     editor_prefs->trigger();
-    require(editor_page && !family.isEmpty(), "Edit families in a user theme");
+    if (theme_failure)
+        throw Fault(theme_failure);
     const auto originals = editor_selections();
     save_colors({theme, theme, theme});
     QTextDocument signature;
