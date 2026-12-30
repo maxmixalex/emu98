@@ -2,7 +2,7 @@
 
 本章说明语言参考使用的记法和计算器的文件约定。初次使用 Python，请从 [Python 教程](python-tutorial.zh_CN.md) 开始。
 
-CASIO Python 采用 MicroPython 解释器。下文给出计算器接受的词法和句法规则，并说明求值、名称绑定与控制流。内置函数和各模块的接口见[库参考](python-library.zh_CN.md)。
+下文给出计算器接受的词法和句法规则，并说明求值、名称绑定与控制流。另请参阅 [Python 内置对象参考](python-builtins.zh_CN.md)和 [Python 标准库](python-library.zh_CN.md)。
 
 <a id="section-1"></a>
 
@@ -56,9 +56,9 @@ digit ::=  "0"..."9"
 
 两者之间的实际区别在于，在词法定义中，所有空白符都是重要的。词法分析器会丢弃所有未转换为 `INDENT` 或 `NEWLINE` 等记号的空白符。语法定义随后使用这些记号，而不是源字符。
 
-本文档对两种定义样式使用相同的BNF语法。下一章 (词法分析) 中BNF的所有用法都是词法上的定义；后面章节中的用法是语法定义。
+本文档对两种定义样式使用相同的BNF语法。下一章 ([词法分析](python-02-lexical.zh_CN.md)) 中BNF的所有用法都是词法上的定义；后面章节中的用法是语法定义。
 
-**语义限制**　某些结构只允许出现在指定的代码块中。例如 `break` 本身符合简单语句的语法，但不能出现在循环之外。另一些限制必须等到求值时才可判定。`x[0]` 是合法的下标运算，`x` 可以是非空列表、空列表或整数，三种情况分别返回元素、引发 `IndexError` 或引发 `TypeError`。
+**语义限制**　某些结构只允许出现在指定的代码块中。例如 [`break`](python-06-statements.zh_CN.md#section-7) 本身符合简单语句的语法，但不能出现在循环之外。另一些限制必须等到求值时才可判定。`x[0]` 是合法的下标运算，`x` 可以是非空列表、空列表或整数，三种情况分别返回元素、引发 [`IndexError`](python-12-types-exceptions.zh_CN.md#api-IndexError) 或引发 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError)。
 
 <a id="section-2"></a>
 
@@ -109,6 +109,6 @@ table = [7]
 print(choose(True))
 ```
 
-编译 `choose` 时会记录对全局名 `table` 的引用。第一次调用走不需要该名称的分支，程序输出 `0`。第二次调用之前，赋值语句已绑定 `table`，函数返回 `7`。把赋值移到第二次调用之后会引发 `NameError`。保留赋值位置但把初始值改为 `[]`，则引发 `IndexError`。两种错误分别发生在同一表达式的名称查找和下标访问阶段。
+编译 `choose` 时会记录对全局名 `table` 的引用。第一次调用走不需要该名称的分支，程序输出 `0`。第二次调用之前，赋值语句已绑定 `table`，函数返回 `7`。把赋值移到第二次调用之后会引发 [`NameError`](python-12-types-exceptions.zh_CN.md#api-NameError)。保留赋值位置但把初始值改为 `[]`，则引发 [`IndexError`](python-12-types-exceptions.zh_CN.md#api-IndexError)。两种错误分别发生在同一表达式的名称查找和下标访问阶段。
 
-每个被导入的源码模块也是单独的编译单位。入口文件已经开始运行之后，才可能在导入行遇到另一个文件的语法错误。因此一个模块中的 `try` 可以处理编译另一个模块时产生的 `SyntaxError`。从字符串建立的新代码块也遵守这一规则。参见[表达式输入](python-toplevel.zh_CN.md#section-4)。
+每个被导入的源码模块也是单独的编译单位。入口文件已经开始运行之后，才可能在导入行遇到另一个文件的语法错误。因此一个模块中的 [`try`](python-09-errors.zh_CN.md#section-2) 可以处理编译另一个模块时产生的 [`SyntaxError`](python-12-types-exceptions.zh_CN.md#api-SyntaxError)。从字符串建立的新代码块也遵守这一规则。参见[表达式输入](python-toplevel.zh_CN.md#section-4)。

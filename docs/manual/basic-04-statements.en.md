@@ -1,8 +1,8 @@
 # 4. Statements and evaluation order
 
 ```text
-separator ::= newline | ":" | "◢"
-suite     ::= statement (separator statement)*
+sep   ::= newline | ":" | "◢"
+suite     ::= statement (sep statement)*
 ```
 
 ## Statement boundaries
@@ -13,7 +13,7 @@ A line can contain several statements. A separator inside a quoted string is tex
 | --- | --- |
 | `expr→target` | Evaluate expr before storing. `A+1→A` reads the old value. |
 | `first:second` | Execute in order. The separator does not wait for input. |
-| `expr◢` | Display the result and pause. `EXE` resumes. |
+| `expr◢` | Display the result and pause. [[key:EXE]] resumes. |
 | `"prompt"?→target` | Prompt, read input and store the value. |
 | `condition⇒statement` | Execute just the next statement for a nonzero condition. |
 
@@ -38,6 +38,20 @@ The result is 12. Breakpoints refer to execution positions. Several statements o
 
 `A=3` compares without storing. Use `3→A` for assignment. Initialise shared variables explicitly. Use [If](basic-05-tests.en.md#if) to guard several statements.
 
-## Statement boundaries
+## Continuing after a display
 
-In a production, `sep` stands for a separator. A separator inside a quoted string is data. An output separator displays the preceding result and suspends execution for input. In particular, `A⇒B◢:C◢` conditionally displays B, then displays C unconditionally.
+```basic
+"RADIUS"?→R
+π×R²◢
+2×π×R◢
+```
+
+The first pause displays the area of the circle. Press [[key:EXE]] to resume at the statement after `◢` and calculate the circumference from the same radius. Replacing the first `◢` with a newline leaves the area calculation in place but lets execution proceed directly to the circumference.
+
+## Statements and source lines
+
+```basic
+A+1→A:A²→B
+```
+
+With an initial value of 3, the first statement writes 4 to A and the second stores 16 in B. To inspect A between the two writes, replace the colon with a newline and set a [breakpoint](basic-15-debug.en.md) on the second line. This substitution only applies to colons outside strings.

@@ -17,7 +17,7 @@ struct Topic {
 
 inline constexpr Topic python_topics[] = {
     {"Literal", "typing.Literal[value, ...]",
-     "Limit a type to the listed values. CASIO Python has no typing module. This import is for "
+     "Limit a type to the listed values. MicroPython has no typing module. This import is for "
      "editor analysis only.",
      "from typing import Literal\nMode = Literal['read', 'write']"},
     {"print", "print(*values, sep=' ', end='\\n')", "Display values in the Python shell.",

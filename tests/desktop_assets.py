@@ -49,7 +49,7 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
 
     # Internal links must survive Markdown conversion, including those in tables.
     if name == f"{locale}.html":
-        md = md.replace("CASIO Python", f"[CASIO Python](python.{locale}.md)")
+        md = md.replace("MicroPython", f"[MicroPython](python.{locale}.md)")
     assert html.count("<kbd>") == md.count("[[key:") and "[[key:" not in html, name
     models = re.findall(r"\[\[model:([^\]]+)\]\]", md)
     assert re.findall(r'<span class="model">([^<]+)</span>', html) == models, name
@@ -58,11 +58,18 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
         assert models == ["fx-9750GIII", "fx-9860GIII", "Graph 35+E II"]
     if name == "python-02-lexical.zh_CN.html":
         assert 'class="toc-entry"' not in html and "•" in html
-    links = re.findall(r'href="([^"]+)"', html)
+    links = re.findall(r'href="([^"#][^"]*)"', html)
     assert links == [
         f"{stem}.html{fragment}"
         for stem, fragment in re.findall(r"\]\(([^)]+)\.md(#[\w.-]+)?\)", md)
     ], name
+    notes = re.findall(r"^\[\^(\d+)\]:", md, re.MULTILINE)
+    assert re.findall(r'name="fn-(\d+)"', html) == notes
+    assert re.findall(r'<sup><a name="fnref-(\d+)"', html) == notes
+    assert re.findall(r'href="#fn-(\d+)"', html) == notes
+    assert re.findall(r'href="#fnref-(\d+)"', html) == notes
+    assert html.count('class="admonition" width') == md.count("> [!")
+    assert not re.search(r"[\ue000-\ue003]", html)
     for link in links:
         target, _, anchor = link.partition("#")
         if anchor:
@@ -85,6 +92,17 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
         if name == f"python.{locale}.html":
             assert links[0] == f"python-tutorial.{locale}.html"
             assert 'class="toc-child"' not in html
+            assert 'class="note"' in html and "GIII" in html
+            assert html.count('class="part"') == 8
+        if name == f"python-interpreter.{locale}.html":
+            term = "交互模式" if locale == "zh_CN" else "interactive mode"
+            assert f"<em>{term}</em>" in html
+        if name == f"python-arithmetic.{locale}.html":
+            assert notes == ["1", "2"]
+        if name == f"python-decisions.{locale}.html":
+            assert (
+                f'<a href="python-07-flow.{locale}.html#section-2"><code>while</code></a>' in html
+            )
         if name.startswith("python-14-plot"):
             assert html.count('<dl class="py function">') == 5
     if name == f"{locale}.html":
@@ -182,20 +200,51 @@ def check_manual(assets: Path, installed: Path) -> None:
                 assert sorted(refs) == children
                 check_python_topics(assets, refs, locale)
                 top = {item.attrib["ref"].split(".", 1)[0]: item for item in group}
-                for branch in ("tutorial", "library", "language", "using", "howto", "faq"):
+                assert list(top) == [
+                    f"python-{name}"
+                    for name in (
+                        "tutorial",
+                        "using",
+                        "language",
+                        "builtins",
+                        "library",
+                        "howto",
+                        "faq",
+                        "glossary",
+                    )
+                ]
+                for branch in ("tutorial", "builtins", "language", "using", "howto", "faq"):
                     assert len(top[f"python-{branch}"]) >= 3
                 tutorial = top["python-tutorial"]
                 assert len(tutorial) >= 16
                 for number, lesson in enumerate(tutorial, 1):
                     assert lesson.attrib["title"].startswith(f"{number}. ")
+                    page = lesson.attrib["ref"]
+                    chapter = (assets / page).read_text(encoding="utf-8")
+                    contents = (assets / tutorial.attrib["ref"]).read_text(encoding="utf-8")
+                    for i in range(1, chapter.count('id="section-')):
+                        assert f'href="{page}#section-{i}"' in contents
+                assert 'class="toc-child"' in contents
+                for branch in ("16-types", "versions"):
+                    assert (
+                        top["python-using"].find(f"section[@ref='python-{branch}.{locale}.html']")
+                        is not None
+                    )
                 library = top["python-library"]
-                assert library.find(f"section[@ref='python-11-builtins.{locale}.html']") is not None
+                assert (
+                    top["python-builtins"].find(f"section[@ref='python-11-builtins.{locale}.html']")
+                    is not None
+                )
                 assert (
                     library.find(f"section/section[@ref='python-14-plot.{locale}.html']")
                     is not None
                 )
             else:
-                assert [item.get("ref") for item in group] == children
+                assert sorted(item.attrib["ref"] for item in group) == children
+                assert [item.attrib["ref"] for item in group] == re.findall(
+                    r'<p class="toc-entry"><a href="([^"#]+)"',
+                    (assets / root).read_text(encoding="utf-8"),
+                )
                 for child in children:
                     body = (assets / child).read_text(encoding="utf-8")
                     assert "‹" not in body and "›" not in body

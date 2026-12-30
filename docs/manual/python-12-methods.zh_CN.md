@@ -4,7 +4,7 @@
 
 主要内置类型有数字、序列、映射、类、实例和异常。
 
-有些操作受多种对象类型的支持；特别地，实际上所有对象都可以比较是否相等、检测逻辑值，以及转换为字符串（使用 `repr()` 函数或略有差异的 `str()` 函数）。后一个函数是在对象由 `print()` 函数输出时被隐式地调用的。
+有些操作受多种对象类型的支持；特别地，实际上所有对象都可以比较是否相等、检测逻辑值，以及转换为字符串（使用 [`repr()`](python-11-builtins.zh_CN.md#api-repr) 函数或略有差异的 [`str()`](python-11-builtins.zh_CN.md#api-str) 函数）。后一个函数是在对象由 [`print()`](python-11-builtins.zh_CN.md#api-print) 函数输出时被隐式地调用的。
 
 数值、序列、映射和集合的构造函数见[内置函数](python-11-builtins.zh_CN.md)。下文用所属类型标明实例方法。例如 `list.append(x)` 表示在列表 `a` 上调用 `a.append(x)`。除非另有说明，原地修改容器的方法返回 `None`。
 
@@ -12,7 +12,7 @@
 
 ## 逻辑值检测
 
-任何对象都可以进行逻辑值的检测，以便在 `if` 或 `while` 作为条件或是作为下文所述布尔运算的操作数来使用。
+任何对象都可以进行逻辑值的检测，以便在 [`if`](python-07-flow.zh_CN.md#section-1) 或 [`while`](python-07-flow.zh_CN.md#section-2) 作为条件或是作为下文所述布尔运算的操作数来使用。
 
 以下内置对象的逻辑值为假：
 
@@ -78,7 +78,7 @@
 
 返回列表中 `x` 首次出现所在的从零开始的索引。如无此条目则会引发 `ValueError`。
 
-可选参数 `start` 和 `end` 是切片符号，用于将搜索限制为列表的特定子序列。返回的索引是相对于整个序列的开始计算的，而不是 `start` 参数。
+可选参数 *`start`* 和 *`end`* 是切片符号，用于将搜索限制为列表的特定子序列。返回的索引是相对于整个序列的开始计算的，而不是 *`start`* 参数。
 
 <a id="api-tuple.index"></a>
 
@@ -130,7 +130,7 @@
 
 `list.pop([i])`
 
-移除列表中给定位置上的条目，并返回该条目。如果未指定索引号，则 `a.pop()` 将移除并返回列表中的最后一个条目。如果列表为空或索引号在列表索引范围之外则会引发 `IndexError`。
+移除列表中给定位置上的条目，并返回该条目。如果未指定索引号，则 `a.pop()` 将移除并返回列表中的最后一个条目。如果列表为空或索引号在列表索引范围之外则会引发 [`IndexError`](python-12-types-exceptions.zh_CN.md#api-IndexError)。
 
 把 `append` 和 `pop()` 配合使用，可以用列表实现栈。每次移除前先检查列表是否为空。从末尾移除时，其余元素无须移动。
 
@@ -176,7 +176,7 @@ while stack:
 
 `key` 指定带有一个参数的函数，用于从每个列表元素中提取比较键 (例如 `key=str.lower`)。
 
-`reverse` 为一个布尔值。如果设为 `True`，则每个列表元素将按反向顺序比较进行排序。
+*`reverse`* 为一个布尔值。如果设为 `True`，则每个列表元素将按反向顺序比较进行排序。
 
 排序就地完成，返回 `None`。若要保留原列表，请使用 [sorted](python-11-builtins.zh_CN.md#api-sorted)。
 
@@ -205,7 +205,7 @@ print(a)        # [1, 2, 3, 4]
 
 `dict.get(key[, default])`
 
-如果 `key` 存在于字典中则返回 `key` 的值，否则返回 `default`。如果 `default` 未给出则默认为 `None`，因而此方法绝不会引发 `KeyError`。
+如果 *`key`* 存在于字典中则返回 *`key`* 的值，否则返回 *`default`*。如果 *`default`* 未给出则默认为 `None`，因而此方法绝不会引发 [`KeyError`](python-12-types-exceptions.zh_CN.md#api-KeyError)。
 
 ```pycon
 >>> d = {'x': 1}
@@ -221,7 +221,7 @@ False
 
 `dict.setdefault(key[, default])`
 
-如果字典存在键 `key` ，返回它的值。如果不存在，插入值为 `default` 的键 `key` ，并返回 `default` 。 `default` 默认为 `None`。
+如果字典存在键 *`key`* ，返回它的值。如果不存在，插入值为 *`default`* 的键 *`key`* ，并返回 *`default`* 。 *`default`* 默认为 `None`。
 
 利用返回值可以在一个表达式中按键分组。已有的键保留原列表。即使最终不用默认值，用作默认值的表达式仍会在调用前求值。
 
@@ -236,7 +236,7 @@ print(groups["r"])  # ['red', 'rose']
 
 `dict.pop(key[, default])`
 
-如果 `key` 存在于字典中则将其移除并返回其值，否则返回 `default`。如果 `default` 未给出且 `key` 不存在于字典中，则会引发 `KeyError`。
+如果 *`key`* 存在于字典中则将其移除并返回其值，否则返回 *`default`*。如果 *`default`* 未给出且 *`key`* 不存在于字典中，则会引发 [`KeyError`](python-12-types-exceptions.zh_CN.md#api-KeyError)。
 
 若键缺失且给定了默认值，直接返回它，不会在映射中增加新条目。因而在无需知道先前状态时，`d.pop(k, None)` 可以删除可选字段。
 
@@ -284,9 +284,9 @@ print(list(d.items()))  # [('b', 2)]
 
 `dict.fromkeys(iterable[, value])`
 
-使用来自 `iterable` 的键创建一个新字典，并将键值设为 `value`。
+使用来自 *`iterable`* 的键创建一个新字典，并将键值设为 *`value`*。
 
-`fromkeys()` 是一个返回新字典的类方法。 `value` 默认为 `None`。所有值都只引用一个单独的实例，因此让 `value` 成为一个可变对象例如空列表通常是没有意义的。要获取不同的值，请改用字典推导式。
+[`fromkeys()`](python-12-methods.zh_CN.md#api-dict.fromkeys) 是一个返回新字典的类方法。 *`value`* 默认为 `None`。所有值都只引用一个单独的实例，因此让 *`value`* 成为一个可变对象例如空列表通常是没有意义的。要获取不同的值，请改用[字典推导式](python-11-builtins.zh_CN.md#api-dict)。
 
 省略值时使用 `None`。对于 `dict.fromkeys("ab", [])`，向键 `"a"` 对应的列表追加一项后，从 `"b"` 取得的列表也会变化。若各键应有独立列表，在循环体或字典推导式中分别创建。
 
@@ -304,7 +304,7 @@ False
 
 `dict.update([other], **kwargs)`
 
-使用 `mapping` 或 `iterable` 以及 `kwargs` 中的键值对更新字典，并覆盖现有键。返回 `None`。
+使用 *`mapping`* 或 *`iterable`* 以及 *`kwargs`* 中的键值对更新字典，并覆盖现有键。返回 `None`。
 
 返回 `None`。原有键若未出现在更新数据中，其值保持不变。键值对序列可多次提供同一键，最后一个值保留在字典中。
 
@@ -362,7 +362,7 @@ print(list(keys))   # []
 
 `set.pop()`
 
-从集合中移除并返回任意一个元素。如果集合为空则会引发 `KeyError`。
+从集合中移除并返回任意一个元素。如果集合为空则会引发 [`KeyError`](python-12-types-exceptions.zh_CN.md#api-KeyError)。
 
 集合没有首项或末项的概念。若须优先取最小值，先求 `x = min(s)`，再执行 `s.remove(x)`，这要求元素之间能够比较大小。
 
@@ -491,7 +491,7 @@ True
 
 `str.rfind(sub[, start[, end]])`
 
-返回找到的 `sub` 在字符串中的最高索引号，`sub` 应包含在 `s[start:end]` 区间内。可选参数 `start` 和 `end` 将被解读为切片序号。失败时返回 `-1`。例如：
+返回找到的 *`sub`* 在字符串中的最高索引号，*`sub`* 应包含在 `s[start:end]` 区间内。可选参数 *`start`* 和 *`end`* 将被解读为切片序号。失败时返回 `-1`。例如：
 
 ```pycon
 >>> 'spam, spam, spam'.rfind('sp')
@@ -549,7 +549,7 @@ print(name.find("x"))                   # -1
 
 `str.split([sep[, maxsplit]])`
 
-返回一个由字符串内单词组成的列表，使用 `sep` 作为分隔字符串。如果给出了 `maxsplit`，则最多进行 `maxsplit` 次拆分（因此，列表最多会有 `maxsplit+1` 个元素）。如果 `maxsplit` 未指定或为 `-1`，则不限制拆分次数（进行所有可能的拆分）。
+返回一个由字符串内单词组成的列表，使用 *`sep`* 作为分隔字符串。如果给出了 *`maxsplit`*，则最多进行 *`maxsplit`* 次拆分（因此，列表最多会有 `maxsplit+1` 个元素）。如果 *`maxsplit`* 未指定或为 `-1`，则不限制拆分次数（进行所有可能的拆分）。
 
 如果给出了 `sep`，则连续的分隔符不会被组合在一起而是会被视为分隔空字符串 (例如 `'1,,2'.split(',')` 将返回 `['1', '', '2']`)。 `sep` 参数可能是由多个字符组成的单个分隔符。使用指定的分隔符拆分一个空字符串将返回 `['']`。
 
@@ -566,7 +566,7 @@ print(name.find("x"))                   # -1
 ['1', '2', '3<4']
 ```
 
-如果 `sep` 未指定或为 `None`，则会应用另一种拆分算法：连续的 `空白符` 会被视为单个分隔符，如果字符串包含前导或尾随空白，其结果将不包含开头或末尾的空字符串。因此，使用 `None` 分隔符拆分空字符串或仅包含空白符的字符串将返回 `[]`。
+如果 *`sep`* 未指定或为 `None`，则会应用另一种拆分算法：连续的 `空白符` 会被视为单个分隔符，如果字符串包含前导或尾随空白，其结果将不包含开头或末尾的空字符串。因此，使用 `None` 分隔符拆分空字符串或仅包含空白符的字符串将返回 `[]`。
 
 ```pycon
 >>> '   1   2   3   '.split()
@@ -596,7 +596,7 @@ print(name.find("x"))                   # -1
 
 `str.join(iterable)`
 
-返回一个由 `iterable` 中的字符串拼接而成的字符串。如果 `iterable` 中存在任何非字符串值包括 `bytes` 对象则会引发 `TypeError`。调用该方法的字符串将作为元素之间的分隔符。例如：
+返回一个由 *`iterable`* 中的字符串拼接而成的字符串。如果 *`iterable`* 中存在任何非字符串值包括 [`bytes`](python-11-builtins.zh_CN.md#api-bytes) 对象则会引发 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError)。调用该方法的字符串将作为元素之间的分隔符。例如：
 
 ```pycon
 >>> ', '.join(['spam', 'spam', 'spam'])
@@ -654,7 +654,7 @@ print(name.find("x"))                   # -1
 
 `str.replace(old, new[, count])`
 
-返回字符串的副本，其中出现的所有子串 `old` 都将被替换为 `new`。如果给出了 `count`，则只替换前 `count` 次出现。如果 `count` 未指定或为 `-1`，则全部替换。例如：
+返回字符串的副本，其中出现的所有子串 *`old`* 都将被替换为 *`new`*。如果给出了 *`count`*，则只替换前 *`count`* 次出现。如果 *`count`* 未指定或为 `-1`，则全部替换。例如：
 
 ```pycon
 >>> 'spam, spam, spam'.replace('spam', 'eggs')
@@ -827,7 +827,7 @@ for n in (7, -11, 125):
 
 `bytes.rfind(sub[, start[, end]])`
 
-返回子序列 `sub` 在序列内被找到的最大（最右）索引，这样 `sub` 将包含在 `s[start:end]` 当中。可选参数 `start` 与 `end` 会被解读为切片表示法。如果未找到则返回 `-1`。
+返回子序列 *`sub`* 在序列内被找到的最大（最右）索引，这样 *`sub`* 将包含在 `s[start:end]` 当中。可选参数 *`start`* 与 *`end`* 会被解读为切片表示法。如果未找到则返回 `-1`。
 
 <a id="api-bytes.index"></a>
 
@@ -839,7 +839,7 @@ for n in (7, -11, 125):
 
 `bytes.rindex(sub[, start[, end]])`
 
-类似于 `rfind()`，但在子序列 `sub` 未找到时会引发 `ValueError`。
+类似于 [`rfind()`](python-12-methods.zh_CN.md#api-bytes.rfind)，但在子序列 *`sub`* 未找到时会引发 [`ValueError`](python-12-types-exceptions.zh_CN.md#api-ValueError)。
 
 <a id="api-bytes.count"></a>
 
@@ -992,9 +992,9 @@ print(b":".join([key, clean]))     # b'ID:AB'
 
 [range](python-11-builtins.zh_CN.md#api-range) 表示等差整数序列。
 
-如果 `step` 为正值，确定 range `r` 内容的公式为 `r[i] = start + step*i` 其中 `i >= 0` 且 `r[i] < stop`。
+如果 *`step`* 为正值，确定 range `r` 内容的公式为 `r[i] = start + step*i` 其中 `i >= 0` 且 `r[i] < stop`。
 
-如果 `step` 为负值，确定 range 内容的公式仍然为 `r[i] = start + step*i`，但限制条件改为 `i >= 0` 且 `r[i] > stop`.
+如果 *`step`* 为负值，确定 range 内容的公式仍然为 `r[i] = start + step*i`，但限制条件改为 `i >= 0` 且 `r[i] > stop`.
 
 如果 `r[0]` 不符合值的限制条件，则该 range 对象为空。
 
@@ -1091,7 +1091,7 @@ print(z*w == 25)     # True
 
 `generator.send(value)`
 
-将某个值“发送”到生成器函数中：`value` 参数将作为当前 yield 表达式的结果。
+将某个值“发送”到生成器函数中：*`value`* 参数将作为当前 yield 表达式的结果。
 
 除此之外，该方法的行为与 `__next__()` 相同：它会恢复底层函数，随后返回下一个产生的值，或抛出 `StopIteration`。
 
@@ -1128,7 +1128,7 @@ except StopIteration as end:
 
 `generator.close()`
 
-在生成器函数当前处于暂停状态的位置引发 `GeneratorExit` 异常（相当于调用 `throw(GeneratorExit)`）。
+在生成器函数当前处于暂停状态的位置引发 [`GeneratorExit`](python-12-types-exceptions.zh_CN.md#api-GeneratorExit) 异常（相当于调用 `throw(GeneratorExit)`）。
 
 解释器执行相应的 `finally` 子句。正常关闭时返回 `None`，关闭后调用 `next` 引发 `StopIteration`。
 

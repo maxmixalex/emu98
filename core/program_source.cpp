@@ -201,7 +201,7 @@ std::vector<u8> basic_code(std::string_view text) {
         const auto [token, len] = lex(text, state);
         if (!len)
             throw SourceError(line, col,
-                              "This character or token cannot be stored in CASIO BASIC.");
+                              "This character or token cannot be stored in Casio BASIC.");
         if (token > 255)
             code.push_back(u8(token >> 8));
         code.push_back(u8(token));

@@ -286,6 +286,22 @@ int main(int argc, char** argv) try {
     auto package = s.fork();
     prepare(s, script);
     auto second = s.fork();
+    {
+        auto conditional = s.fork();
+        auto& m = conditional.machine();
+        m.debug_python_enable("DEMO.py", script);
+        m.debug_python_break(2, {}, {"a == 50 and b == 1 and message == 'TEST'"});
+        m.debug_python_break(7, {}, {"3", true});
+        m.key("F1");
+        auto state = inspect(conditional, 2);
+        variable(state, "b", "1", true);
+        check(!state.conditions.at(2).failed(m.cpu.cycles), "Evaluate locals and globals");
+        m.debug_python_step(BasicStep::resume);
+        state = inspect(conditional, 7);
+        variable(state, "index", "2");
+        m.debug_python_remove(7);
+        check(!m.debug_python_inspection().conditions.contains(7), "Clear hit count with marker");
+    }
     debug(s);
     error(second);
     same_instruction_loop(loop);

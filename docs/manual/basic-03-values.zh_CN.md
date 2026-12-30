@@ -1,5 +1,7 @@
 # 3. 表达式与赋值
 
+将计算结果赋给变量后，可以在后面的语句中引用这个值。赋值运算符右侧必须是能保存该类结果的目标。
+
 ```text
 assignment ::= expression "→" target
 target     ::= variable | list_item | matrix_item | list | matrix | string_var
@@ -31,3 +33,25 @@ target     ::= variable | list_item | matrix_item | list | matrix | string_var
 | `Fix`　`Sci`　`Norm` | 指定小数位数、科学记数有效位数或常规显示。 |
 | `Rnd` | 按显示精度舍入数值。仅改变显示精度会保留内部额外位。 |
 | `Dec`　`Hex`　`Bin`　`Oct` | 在进制计算模式选择进制。小写位运算命令与逻辑命令各有编码。 |
+
+## 交换两个变量
+
+连续执行 `A→B:B→A` 后，两个变量的值都是原来的 A。第一次赋值已覆盖原来的 B。要保留两个值，可以借用一个临时变量。
+
+```basic
+A→T
+B→A
+T→B
+```
+
+交换之后 T 仍保留原来的 A。若这三行位于子程序中，调用方也能读到 T。需要保留调用方的 T 时，双方应事先约定可改写的变量。
+
+## 元素与整个对象
+
+```basic
+{2,4,6}→List 1
+List 1[1]+List 1[3]→List 1[2]
+List 1◢
+```
+
+花括号构造一个新列表。第一条赋值替换 List 1 的所有内容。第二条只写入已有列表的第 2 项，其余元素保持原值，结果为 `{2,8,6}`。下标从 1 开始。对尚不存在的位置写入时，应先设置[维数](basic-10-arrays.zh_CN.md)。

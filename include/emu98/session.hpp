@@ -79,6 +79,10 @@ class Session {
     void configure_file_sd(std::shared_ptr<FileSdImage> image);
 
     // Simulate card removal and insertion after committing host filesystem edits.
+    // A detached operating-system mount is never an alias of the card.
+    // Recheck media identity before applying a validated sector delta.
+    bool apply_sd_mount(const std::filesystem::path& path, u64 generation,
+                        const std::string& digest);
     void edit_sd(std::span<const SdEditRequest> requests,
                  const std::function<bool()>& cancelled = {},
                  const std::function<void(std::size_t)>& staged = {});
@@ -93,7 +97,8 @@ class Session {
     // machine. Only adopt a run verified at the requested interpreter entry.
     // Without a breakpoint the guest stops at its first source statement.
     void launch_program(std::string_view name, std::optional<std::string_view> python_source,
-                        std::span<const u32> break_lines = {});
+                        std::span<const u32> break_lines = {},
+                        const SourceConditions& conditions = {});
     // Continue an existing interpreter, or start the program explicitly
     // selected in its debugger. A null BASIC name selects the Python debugger.
     void run_selected_program(std::optional<std::string_view> basic_name, BasicStep step);

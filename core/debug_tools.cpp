@@ -1,6 +1,7 @@
 #include "emu98/debug_tools.hpp"
 #include "emu98/session.hpp"
 #include "basic_decimal.hpp"
+#include "source_condition.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -83,6 +84,58 @@ u32 condition_mask(unsigned width) {
     return width == 1 ? 0xffu : width == 2 ? 0xffffu : 0xffffffffu;
 }
 } // namespace
+bool SourceCondition::valid() const {
+    if (expression.empty())
+        return true;
+    if (hit_count) {
+        u64 count = 0;
+        const auto end = expression.data() + expression.size();
+        const auto n = std::from_chars(expression.data(), end, count);
+        return n.ec == std::errc{} && n.ptr == end && count > 0;
+    }
+    try {
+        source_condition::Parser(expression, nullptr).evaluate();
+        return true;
+    } catch (const source_condition::Invalid&) {
+        return false;
+    }
+}
+bool SourceCondition::matches(const Machine& machine, bool python) const {
+    if (expression.empty())
+        return true;
+    // The run loop and UI may both probe a stopped instruction.
+    if (last_cycle_ == machine.cpu.cycles)
+        return matched_;
+    last_cycle_ = machine.cpu.cycles;
+    error_cycle_.reset();
+    if (hit_count) {
+        u64 target = 0;
+        std::from_chars(expression.data(), expression.data() + expression.size(), target);
+        matched_ = ++hits_ == target;
+        return matched_;
+    }
+    source_condition::Variables values;
+    try {
+        if (python) {
+            const auto variables = machine.python_variables();
+            // Locals and closure cells precede globals in the interpreter frame.
+            for (const auto& var : variables)
+                values.try_emplace(var.name, var.value);
+            matched_ = source_condition::Parser(expression, &values).evaluate();
+        } else {
+            const auto scalars = inspect_basic_scalars(machine);
+            for (const auto& scalar : scalars)
+                if (scalar.value)
+                    values.emplace(std::string_view(&scalar.name, 1), *scalar.value);
+            matched_ = source_condition::Parser(expression, &values).evaluate();
+        }
+    } catch (const source_condition::Invalid&) {
+        // A missing binding or unsupported value should be visible to the user.
+        error_cycle_ = last_cycle_;
+        matched_ = true;
+    }
+    return matched_;
+}
 
 std::string describe_breakpoint_condition(const ConditionalBreakpoint& condition) {
     std::ostringstream out;

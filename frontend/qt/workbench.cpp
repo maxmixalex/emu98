@@ -1,3 +1,4 @@
+#include "validated_input.hpp"
 #include "background_task.hpp"
 #include <QTemporaryDir>
 #include "editor_tools.hpp"
@@ -10,6 +11,7 @@
 #include "storage_dialog.hpp"
 #include "import_conflicts.hpp"
 #include "../cli/msc_mount.hpp"
+#include "emu98/msc_mount.hpp"
 #include "skin.hpp"
 #include "faceplate.hpp"
 #include "localization.hpp"
@@ -68,6 +70,10 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPlainTextEdit>
+#include <QTextEdit>
+#include <QKeySequenceEdit>
+#include <QAbstractSpinBox>
+#include <QTextBlock>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -1469,16 +1475,19 @@ void CalculatorWindow::build_actions() {
     storage->addSeparator();
     auto* card = submenu(storage, "SD card");
     card->setObjectName(QStringLiteral("sd-menu"));
+    card->setIcon(sd_card_icon());
     sd_create_action_ =
         action(card, "Create formatted SD card", [this] { change_sd(SdAction::create); });
-    sd_attach_action_ =
-        action(card, "Insert writable SD image (direct)…", [this] { change_sd(SdAction::direct); });
+    sd_attach_action_ = action(card, "Insert SD image…", [this] { change_sd(SdAction::direct); });
     sd_readonly_action_ =
         action(card, "Insert read-only SD image…", [this] { change_sd(SdAction::readonly); });
     card->addSeparator();
     sd_import_action_ =
         action(card, "Import files to SD card…", [this] { storage_panel_->import_sd_root(); });
     sd_import_action_->setObjectName(QStringLiteral("sd-import-files"));
+    sd_mount_action_ = action(card, "Mount SD card to system…", [this] { mount_sd(); });
+    sd_mount_action_->setObjectName(QStringLiteral("sd-mount"));
+    sd_mount_action_->setIcon(sd_card_icon());
     sd_export_action_ = action(card, "Export SD image…", [this] { (void)save_sd(); });
     sd_eject_action_ = action(card, "Eject SD card", [this] { change_sd(SdAction::eject); });
     card->addSeparator();
@@ -1502,10 +1511,9 @@ void CalculatorWindow::build_actions() {
 #else
         const auto example = QStringLiteral("/dev/ttyUSB0");
 #endif
-        const auto path =
-            QInputDialog::getText(this, ui("Connect physical port…"),
-                                  ui("Serial port (COM or TTY)"), QLineEdit::Normal, example, &ok)
-                .trimmed();
+        const auto path = input_name(this, ui("Connect physical port…"),
+                                     ui("Serial port (COM or TTY)"), example, &ok)
+                              .trimmed();
         if (ok && !path.isEmpty()) {
             try {
                 connect_host_serial(path);
@@ -1900,7 +1908,7 @@ void CalculatorWindow::build_docks() {
     };
     storage_panel_->set_mount_action(msc_mount_action_);
     storage_panel_->set_sd_actions(sd_create_action_, sd_attach_action_, sd_readonly_action_,
-                                   sd_export_action_, sd_eject_action_);
+                                   sd_export_action_, sd_eject_action_, sd_mount_action_);
     set_scrollable_debug_page(storage_dock_, storage_panel_);
     addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
     storage_dock_->hide();
@@ -1941,6 +1949,8 @@ void CalculatorWindow::update_actions() {
                                   !observed.sd_busy);
     for (auto* action : {sd_create_action_, sd_attach_action_, sd_readonly_action_})
         action->setEnabled(card_available);
+    sd_mount_action_->setEnabled(card_available && observed.sd_present && !observed.sd_busy &&
+                                 !observed.examination_mode);
     sd_eject_action_->setEnabled(card_available && observed.sd_present);
     sd_export_action_->setEnabled(card_available && observed.sd_present && !observed.sd_busy);
     for (auto* action :
@@ -1977,13 +1987,10 @@ void CalculatorWindow::update_actions() {
     disassembly_dock_->findChild<QWidget*>("disassembly-controls")->setEnabled(storage_available);
     disassembly_dock_->findChild<QLabel*>("disassembly-link-notice")->setVisible(linked);
     pages_->setCurrentIndex(loaded ? 1 : 0);
-    const auto name = source_.isEmpty() ? ui("Virtual calculator") : QFileInfo(source_).fileName();
     static unsigned next_serial_window = 0;
     if (loaded && !serial_window_id_)
         serial_window_id_ = ++next_serial_window;
-    const auto title = loaded ? QStringLiteral("%1 - Emu98").arg(name) : QStringLiteral("Emu98");
-    if (windowTitle() != title)
-        setWindowTitle(title);
+    update_activity();
     const auto processor =
         loaded ? QString::fromStdString(std::string(observed.profile.soc)) : QString{};
     // The board annotation otherwise crowds the run state out of a narrow status bar.
@@ -2614,8 +2621,16 @@ void CalculatorWindow::debug_edit_register() {
         return;
     const auto current =
         index < 16 ? cpu.r[std::size_t(index)] : cpu.*special[std::size_t(index - 16)].second;
-    const auto value = QInputDialog::getText(this, ui("Edit register…"), reg, QLineEdit::Normal,
-                                             hex32(current), &ok);
+    const auto value =
+        input_name(this, ui("Edit register…"), reg, hex32(current), &ok, [&](const QString& text) {
+            try {
+                if ((parse_address(text) & 1u) && reg == QStringLiteral("PC"))
+                    return ui("SuperH instruction breakpoints must be halfword-aligned");
+            } catch (const std::exception& e) {
+                return localized_error(e.what());
+            }
+            return QString{};
+        });
     if (!ok)
         return;
     try {
@@ -2721,8 +2736,35 @@ void CalculatorWindow::release_inputs() {
     manual_held_.clear();
 }
 
+namespace {
+bool editing_input(const QWidget* window) {
+    for (auto* w = QApplication::focusWidget(); w && w != window; w = w->parentWidget()) {
+        if (qobject_cast<QLineEdit*>(w) || qobject_cast<QAbstractSpinBox*>(w) ||
+            qobject_cast<QComboBox*>(w) || qobject_cast<QKeySequenceEdit*>(w) ||
+            qobject_cast<QPlainTextEdit*>(w) || qobject_cast<QTextEdit*>(w))
+            return true;
+    }
+    return false;
+}
+template <class Edit> bool down_to_end(Edit* edit, Qt::KeyboardModifiers mods) {
+    if (!edit || edit->isReadOnly() || dynamic_cast<CodeEditor*>(edit))
+        return false;
+    auto cursor = edit->textCursor();
+    if (!cursor.atEnd() && !cursor.movePosition(QTextCursor::Down)) {
+        cursor = edit->textCursor();
+        cursor.movePosition(QTextCursor::End, mods.testFlag(Qt::ShiftModifier)
+                                                  ? QTextCursor::KeepAnchor
+                                                  : QTextCursor::MoveAnchor);
+        edit->setTextCursor(cursor);
+        return true;
+    }
+    return false;
+}
+} // namespace
+
 void CalculatorWindow::keyPressEvent(QKeyEvent* event) {
-    if (event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
+    if (editing_input(this) ||
+        event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
         QMainWindow::keyPressEvent(event);
         return;
     }
@@ -2823,6 +2865,16 @@ bool CalculatorWindow::event(QEvent* event) {
 
 bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
     const auto type = event->type();
+    if (type == QEvent::KeyPress && watched == QApplication::focusWidget()) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        const auto mods = key->modifiers();
+        if (key->key() == Qt::Key_Down && !(mods & ~Qt::ShiftModifier) &&
+            (down_to_end(qobject_cast<QPlainTextEdit*>(watched), mods) ||
+             down_to_end(qobject_cast<QTextEdit*>(watched), mods))) {
+            event->accept();
+            return true;
+        }
+    }
     if (watched == disassembly_address_ && type == QEvent::KeyPress &&
         static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && follow_pc_->isChecked() &&
         (disassembly_address_->isModified() || disassembly_address_->hasSelectedText())) {
@@ -2895,7 +2947,12 @@ bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
         (lcd_dock_ && (widget == lcd_dock_ || lcd_dock_->isAncestorOf(widget))) ||
         (keypad_dock_ && (widget == keypad_dock_ || keypad_dock_->isAncestorOf(widget)));
     auto* key = static_cast<QKeyEvent*>(event);
-    if (!calculator_target ||
+    if (event->type() == QEvent::KeyRelease && keyboard_down_.contains(key->key()) &&
+        (widget == this || isAncestorOf(widget))) {
+        keyReleaseEvent(key);
+        return true;
+    }
+    if (!calculator_target || editing_input(this) ||
         (host_key(bindings_, *key).empty() && !keyboard_down_.contains(key->key())))
         return QMainWindow::eventFilter(watched, event);
     if (event->type() == QEvent::KeyPress)
@@ -3024,7 +3081,6 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     QDialog dialog(QApplication::activeModalWidget() ? QApplication::activeModalWidget() : this);
     dialog.setObjectName(QStringLiteral("preferences-dialog"));
     dialog.setWindowTitle(ui("Preferences…"));
-    dialog.resize(QSize(890, 594).boundedTo(screen()->availableGeometry().size() - QSize(40, 64)));
     auto* layout = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     auto* nav = new QListWidget(&dialog);
@@ -3056,6 +3112,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     const auto section = [](QVBoxLayout* parent, const QString& name) {
         auto* box = new QGroupBox(name, parent->parentWidget());
+        box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         auto* inner = new QFormLayout(box);
         inner->setContentsMargins(10, 8, 10, 10);
         inner->setVerticalSpacing(7);
@@ -3087,17 +3144,29 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* arrangement = section(general, ui("Main window"));
     auto* layout_choice = new QComboBox(&dialog);
     layout_choice->setObjectName("preferences-layout");
-    layout_choice->addItem(ui("Current layout"));
-    rebuild_layout_menu();
-    for (auto* item : layout_menu_->actions()) {
-        if (!item->isSeparator() && item->objectName() != "manage-layouts")
-            layout_choice->addItem(item->text().replace("&&", "&"), QVariant::fromValue(item));
-    }
+    auto* manage_layout =
+        manager_button(&dialog, "preferences-manage-layouts", ui("Manage layouts…"));
+    const auto fill_layouts = [&](const QString& selected) {
+        layout_choice->clear();
+        layout_choice->addItem(ui("Current layout"));
+        rebuild_layout_menu();
+        for (auto* item : layout_menu_->actions()) {
+            if (item->data().isValid())
+                layout_choice->addItem(item->text().replace("&&", "&"), item->data());
+        }
+        layout_choice->setCurrentIndex(std::max(0, layout_choice->findData(selected)));
+    };
+    fill_layouts({});
+    connect(manage_layout, &QPushButton::clicked, &dialog, [&] {
+        auto selected = layout_choice->currentData().toString();
+        manage_layouts(&selected);
+        fill_layouts(selected);
+    });
     auto* separate = new QCheckBox(ui("Separate LCD and keypad"), &dialog);
     separate->setObjectName("preferences-split");
     const bool split_display_before = split_display_;
     separate->setChecked(split_display_);
-    arrangement->addRow(ui("Layout"), paired(layout_choice, separate));
+    arrangement->addRow(ui("Layout"), managed_choice(layout_choice, manage_layout, separate));
     const std::array titles{ui("Rotation"), ui("LCD rotation"), ui("Keypad rotation")};
     std::array<QComboBox*, 3> angles{};
     for (std::size_t i = 0; i < angles.size(); ++i) {
@@ -3108,12 +3177,20 @@ void CalculatorWindow::preferences(const QString& editor_language) {
             angle->addItem(QStringLiteral("%1°").arg(value), value);
         angle->setCurrentIndex(angle->findData(rotations_[i]));
         angle->setMaximumWidth(field_width / 2);
-        arrangement->addRow(titles[i], angle);
     }
+    arrangement->addRow(titles[0], angles[0]);
+    auto* split_angles = new QHBoxLayout;
+    split_angles->addWidget(angles[1]);
+    split_angles->addSpacing(12);
+    auto* keypad_label = new QLabel(titles[2], &dialog);
+    keypad_label->setBuddy(angles[2]);
+    split_angles->addWidget(keypad_label);
+    split_angles->addWidget(angles[2]);
+    split_angles->addStretch();
+    arrangement->addRow(titles[1], split_angles);
     const auto split_rows = [=](bool split) {
         arrangement->setRowVisible(angles[0], !split);
-        arrangement->setRowVisible(angles[1], split);
-        arrangement->setRowVisible(angles[2], split);
+        arrangement->setRowVisible(split_angles, split);
     };
     split_rows(split_display_);
     connect(separate, &QCheckBox::toggled, &dialog, split_rows);
@@ -3144,64 +3221,41 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* keyboard = page(ui("Keyboard"),
                           QIcon::fromTheme(QStringLiteral("input-keyboard"),
                                            style()->standardIcon(QStyle::SP_FileDialogListView)));
-    auto* shortcuts = new QComboBox(&dialog);
-    shortcuts->setObjectName("preferences-hotkeys");
-    auto* manage_keys = new QPushButton(ui("Manage keyboard shortcuts…"), &dialog);
-    manage_keys->setObjectName("preferences-manage-hotkeys");
-    auto* key_row = new QHBoxLayout;
-    key_row->setSpacing(8);
-    key_row->addWidget(shortcuts, 1);
-    key_row->addWidget(manage_keys);
-    section(keyboard, ui("Keyboard shortcuts"))->addRow(key_row);
-    HotkeyDraft hotkeys(shortcuts);
-    connect(manage_keys, &QPushButton::clicked, &dialog, [&] { hotkeys.manage(&dialog); });
-    auto* skins = new QComboBox(&dialog);
+    HotkeyDraft hotkeys(section(keyboard, ui("Keyboard shortcuts")), keyboard_layout_,
+                        hotkey_profile_);
+    auto* skins = populate_skin_choices();
     skins->setObjectName("preferences-skin");
-    populate_skin_choices(skins);
+    auto* manage_skin = manager_button(&dialog, "preferences-manage-skins", ui("Manage skins…"));
     auto* auto_skin = new QCheckBox(ui("Automatically match skin to ROM"), &dialog);
     auto_skin->setObjectName(QStringLiteral("preferences-auto-skin"));
     auto_skin->setChecked(automatic_skin_);
-    appearance_fields->addRow(ui("Skin"), paired(skins, auto_skin));
-    const auto fill_shortcuts = [&] {
-        skins->setEnabled(!auto_skin->isChecked());
-        auto path = skins->currentData().toString();
-        if (auto_skin->isChecked()) {
-            path = skin_path_;
-            if (observation().loaded)
-                path = match_rom_skin(rom_identity_, source_,
-                                      test_mode_ ? std::string{}
-                                                 : acquired_rom_family(rom_identity_.sha256))
-                           .path;
-        }
-        try {
-            const auto scheme =
-                path == skin_path_ ? keyboard_layout_ : load_skin(path).keyboard_layout;
-            const auto ref =
-                scheme == keyboard_layout_
-                    ? hotkey_profile_
-                    : settings.value(QStringLiteral("input/layout/") + scheme).toString();
-            hotkeys.populate(scheme, ref);
-            manage_keys->setEnabled(!scheme.isEmpty());
-        } catch (const std::exception&) {
-            hotkeys.populate({}, {});
-            manage_keys->setEnabled(false);
-        }
-    };
-    connect(skins, &QComboBox::currentIndexChanged, &dialog, fill_shortcuts);
-    connect(auto_skin, &QCheckBox::toggled, &dialog, fill_shortcuts);
-    fill_shortcuts();
+    appearance_fields->addRow(ui("Skin"), managed_choice(skins, manage_skin, auto_skin));
+
+    auto display_draft = display_;
+    bool edited_palettes = false;
     auto* palette_choice = new QComboBox(&dialog);
     palette_choice->setObjectName("preferences-lcd-colors");
-    for (const auto& item : display_.palettes())
-        palette_choice->addItem(item.name, item.id);
-    palette_choice->setCurrentIndex(palette_choice->findData(display_.selected));
+    palette_choice->setIconSize(QSize(24, 16));
+    auto* manage_lcd =
+        manager_button(&dialog, "preferences-manage-lcd", ui("Manage color schemes…"));
+    const auto fill_palettes = [&] {
+        const QSignalBlocker block(palette_choice);
+        palette_choice->clear();
+        for (const auto& item : display_draft.palettes())
+            palette_choice->addItem(lcd_swatch(item.foreground, item.background), item.name,
+                                    item.id);
+        palette_choice->setCurrentIndex(
+            std::max(0, palette_choice->findData(display_draft.selected)));
+    };
+    fill_palettes();
 
     auto* backlight = new QCheckBox(ui("Backlight"), &dialog);
     backlight->setObjectName("preferences-backlight");
     const bool original_light = backlight_action_->isChecked();
     backlight->setChecked(original_light);
     backlight->setEnabled(backlight_action_->isEnabled());
-    appearance_fields->addRow(ui("LCD colors"), paired(palette_choice, backlight));
+    appearance_fields->addRow(ui("LCD colors"),
+                              managed_choice(palette_choice, manage_lcd, backlight));
     auto* scale_form = section(appearance, ui("Scaling"));
     scale_form->parentWidget()->setObjectName("scaling-section");
     const auto program_font = [this] {
@@ -3222,7 +3276,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     // dialog is resized. The middle column exposes fractional-scale sampling.
     const auto frame = observation();
     const auto screen_sample = [&] {
-        auto preview = display_;
+        auto preview = display_draft;
         preview.select(palette_choice->currentData().toString());
         preview.backlight_enabled = backlight->isChecked();
         const auto scheme = preview.current();
@@ -3239,7 +3293,10 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* gallery = new QGridLayout(samples);
     gallery->setContentsMargins(6, 6, 6, 8);
     gallery->setHorizontalSpacing(10);
-    gallery->setVerticalSpacing(8);
+    // On a narrow desktop put the 1× and 1.5× samples one above the other.
+    // Never shrink a sample below its captioned magnification.
+    const bool compact = dialog.parentWidget()->screen()->availableGeometry().width() < 920;
+    gallery->setVerticalSpacing(compact ? 4 : 8);
     const auto glyph_image = sample_glyphs(program_font(), palette().text().color().rgb());
     std::array<ScalingPreview*, 3> screens{};
     for (int i = 0; i < 3; ++i) {
@@ -3247,15 +3304,23 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         const auto label = QLocale(active_language()).toString(factor) + QStringLiteral("×");
         auto* caption = new QLabel(label, samples);
         caption->setForegroundRole(QPalette::Text);
-        gallery->addWidget(caption, 0, i, Qt::AlignCenter);
+        auto* group = gallery;
+        if (compact && i == 2) {
+            group = new QGridLayout;
+            group->setVerticalSpacing(4);
+            gallery->addLayout(group, 0, 1, 6, 1, Qt::AlignVCenter);
+        }
+        const int row = compact && i == 1 ? 3 : 0;
+        const int column = compact ? 0 : i;
+        group->addWidget(caption, row, column, Qt::AlignCenter);
         auto* lcd = new ScalingPreview(lcd_image, factor, samples);
         auto* glyphs = new ScalingPreview(glyph_image, factor, samples);
         lcd->setObjectName(QStringLiteral("scaling-lcd-%1").arg(i));
         glyphs->setObjectName(QStringLiteral("scaling-glyphs-%1").arg(i));
         lcd->setAccessibleName(ui("LCD") + " " + label);
         glyphs->setAccessibleName(ui("Glyphs") + " " + label);
-        gallery->addWidget(lcd, 1, i, Qt::AlignCenter);
-        gallery->addWidget(glyphs, 2, i, Qt::AlignCenter);
+        group->addWidget(lcd, row + 1, column, Qt::AlignCenter);
+        group->addWidget(glyphs, row + 2, column, Qt::AlignCenter);
         screens[std::size_t(i)] = lcd;
         for (auto* sample : {lcd, glyphs})
             connect(scaling, &QComboBox::currentIndexChanged, sample, &ScalingPreview::select);
@@ -3268,6 +3333,70 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     connect(palette_choice, &QComboBox::currentIndexChanged, &dialog, refresh_preview);
     connect(backlight, &QCheckBox::toggled, &dialog, refresh_preview);
+    const auto update_skin = [&] {
+        const bool automatic = auto_skin->isChecked();
+        skins->setEnabled(!automatic);
+        if (automatic) {
+            const auto path =
+                observation().loaded
+                    ? match_rom_skin(rom_identity_, source_,
+                                     test_mode_ ? std::string{}
+                                                : acquired_rom_family(rom_identity_.sha256))
+                          .path
+                    : skin_path_;
+            const QSignalBlocker block(skins);
+            skins->setCurrentIndex(skins->findData(path));
+        }
+        try {
+            const auto skin = load_skin(skins->currentData().toString());
+            hotkeys.highlight(skin.keyboard_layout);
+            display_draft.skin_foreground = QColor(skin.lcd_on);
+            display_draft.skin_background = QColor(skin.lcd_off);
+            display_draft.select(palette_choice->currentData().toString());
+            fill_palettes();
+            refresh_preview();
+        } catch (const std::exception&) {
+            hotkeys.highlight({});
+        }
+    };
+    connect(skins, &QComboBox::currentIndexChanged, &dialog, update_skin);
+    connect(auto_skin, &QCheckBox::toggled, &dialog, update_skin);
+    update_skin();
+    connect(manage_skin, &QPushButton::clicked, &dialog, [&] {
+        auto selected = skins->currentData().toString();
+        const bool accepted = manage_skins(&selected);
+        const QSignalBlocker block(skins);
+        populate_skin_choices(skins);
+        if (const int index = skins->findData(selected); index >= 0)
+            skins->setCurrentIndex(index);
+        if (accepted)
+            auto_skin->setChecked(false);
+        update_skin();
+    });
+    connect(manage_lcd, &QPushButton::clicked, &dialog, [&] {
+        display_draft.select(palette_choice->currentData().toString());
+        display_draft.backlight_enabled = backlight->isChecked();
+        if (manage_display_palettes(&dialog, display_draft, frame.lcd)) {
+            edited_palettes = true;
+            if (backlight->isEnabled())
+                backlight->setChecked(display_draft.backlight_enabled);
+        } else if (!test_mode_) {
+            // File operations in the library can survive closing the manager.
+            // Preserve any earlier color edits for entries that still exist.
+            auto updated = load_display_preferences().custom;
+            for (auto& item : updated) {
+                const auto old = std::ranges::find(display_draft.custom, item.id, &LcdPalette::id);
+                if (edited_palettes && old != display_draft.custom.end()) {
+                    item.foreground = old->foreground;
+                    item.background = old->background;
+                    item.backlight = old->backlight;
+                }
+            }
+            display_draft.custom = std::move(updated);
+        }
+        fill_palettes();
+        refresh_preview();
+    });
 
     auto* status = section(general, ui("Status bar"));
     const std::array fields{std::pair{model_status_, ui("Processor")},
@@ -3295,8 +3424,13 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     }
     status_list->setFixedHeight(status_list->sizeHintForRow(0) * status_list->count() +
                                 2 * status_list->frameWidth());
+    auto* instructions =
+        new QLabel(ui("Drag to reorder. Check items to show them in the status bar."), &dialog);
+    instructions->setWordWrap(true);
+    instructions->setBuddy(status_list);
+    status->addRow(instructions);
     status->addRow(status_list);
-    status_list->setToolTip(ui("Drag to reorder. Check items to show them in the status bar."));
+    status->addRow(new QLabel(ui("Preview"), &dialog));
     auto* preview_scroll = new QScrollArea(&dialog);
     preview_scroll->setWidgetResizable(true);
     preview_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -3492,9 +3626,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* colors = section(editor_form, ui("Color schemes"));
     colors->parentWidget()->setObjectName("editor-color-section");
     edit_colors(colors, draft, editor_language, program_font);
-    if (auto* manager = colors->parentWidget()->findChild<QPushButton*>("manage-editor"))
-        colors->setAlignment(manager, Qt::AlignLeft);
-    auto* py_form = section(editor_form, QStringLiteral("Python"));
+    auto* py_form = section(editor_form, QStringLiteral("MicroPython"));
     py_form->parentWidget()->setObjectName("editor-python-section");
     auto* inlay = new QCheckBox(ui("Show inferred Python types inline"), &dialog);
     inlay->setObjectName("editor-inlay-types");
@@ -3523,6 +3655,15 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     nav->setCurrentRow(editor_language.isEmpty() ? 0 : nav->count() - 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     layout->addWidget(buttons);
+    // Include the actual gallery, sidebar and native button sizes when fitting
+    // the window. Fixed sample magnifications must survive font and DPI changes.
+    dialog.ensurePolished();
+    const auto margin = layout->contentsMargins();
+    const auto chrome =
+        QSize(nav->width() + content->spacing() + margin.left() + margin.right(),
+              buttons->sizeHint().height() + layout->spacing() + margin.top() + margin.bottom());
+    const auto fit = appearance->parentWidget()->minimumSizeHint() + chrome;
+    size_desktop_window(dialog, QSize(740, 480).expandedTo(fit), QSize(900, 600));
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         try {
@@ -3534,22 +3675,32 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                 select_manual_skin(path);
             }
             update_skin_checks();
-            const bool edited = hotkeys.save(!test_mode_);
-            if (const auto ref = shortcuts->currentData().toString();
-                !ref.isEmpty() && (edited || ref != hotkey_profile_))
+            if (const auto ref = hotkeys.save(keyboard_layout_, !test_mode_); !ref.isEmpty())
                 select_hotkeys(ref, true);
-            if (auto* choice = layout_choice->currentData().value<QAction*>())
-                choice->trigger();
+            if (layout_choice->currentIndex() > 0) {
+                for (auto* action : layout_menu_->actions()) {
+                    if (action->data() == layout_choice->currentData()) {
+                        action->trigger();
+                        break;
+                    }
+                }
+            }
             if (separate->isChecked() != split_display_ &&
                 (layout_choice->currentIndex() == 0 ||
                  separate->isChecked() != split_display_before))
                 set_split_display(separate->isChecked());
             for (std::size_t i = 0; i < angles.size(); ++i)
-                if (angles[i]->currentData().toInt() != rotations_[i] && !angles[i]->isHidden())
+                if (angles[i]->currentData().toInt() != rotations_[i] &&
+                    (i != 0) == separate->isChecked())
                     set_rotation(int(i), angles[i]->currentData().toInt());
             speed_->setCurrentIndex(rate->currentIndex());
-            if (const auto id = palette_choice->currentData().toString(); id != display_.selected)
+            if (edited_palettes)
+                display_.custom = display_draft.custom;
+            if (const auto id = palette_choice->currentData().toString();
+                edited_palettes || id != display_.selected)
                 select_lcd_palette(id);
+            if (edited_palettes && !test_mode_)
+                save_display_preferences(display_, true);
             if (backlight->isEnabled() && backlight->isChecked() != original_light &&
                 backlight->isChecked() != backlight_action_->isChecked())
                 toggle_backlight();
@@ -3946,7 +4097,7 @@ std::optional<CalculatorWindow::SdAction> CalculatorWindow::choose_sd_action(con
     add(SdAction::readonly, QStringLiteral("sd-open-readonly"), QStyle::SP_DialogOpenButton,
         ui("Read-only"), ui("The calculator cannot write to this card."));
     add(SdAction::direct, QStringLiteral("sd-open-direct"), QStyle::SP_DriveHDIcon,
-        ui("Direct write"), ui("Changes are saved directly to the SD image."));
+        ui("Read/write"), ui("Changes are saved directly to the SD image."));
     auto* cancel = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
     connect(cancel, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(cancel);
@@ -4012,15 +4163,25 @@ void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
             }
             backing_path = std::filesystem::path(path.toStdU16String());
         }
-        QString message = ui("Close any guest SD file operations first. Continue?");
-        if (mode == SdAction::create || mode == SdAction::direct)
-            message += QStringLiteral("\n\n") +
-                       ui("Guest writes are saved directly to this image. Detach it from the PC "
-                          "before inserting it; eject it from Emu98 before mounting it on the PC. "
-                          "A fixed VHD reserves its full capacity on disk.");
-        if (QMessageBox::question(this, ui("SD card"), message, QMessageBox::Yes | QMessageBox::No,
-                                  QMessageBox::No) != QMessageBox::Yes ||
-            !confirm_sd_discard()) {
+        const bool writing = mode == SdAction::create || mode == SdAction::direct;
+        const auto key = QStringLiteral("sd/hide-write-warning");
+        QSettings settings;
+        if (!writing || !settings.value(key, false).toBool()) {
+            QMessageBox confirm(QMessageBox::Information, ui("SD card"),
+                                writing ? ui("Changes are saved directly to the SD image.")
+                                        : ui("Close any guest SD file operations first. Continue?"),
+                                QMessageBox::Yes | QMessageBox::No, this);
+            confirm.setDefaultButton(QMessageBox::No);
+            if (writing)
+                confirm.setCheckBox(new QCheckBox(ui("Don't show again"), &confirm));
+            if (confirm.exec() != QMessageBox::Yes) {
+                set_running(running);
+                return;
+            }
+            if (writing && confirm.checkBox()->isChecked())
+                settings.setValue(key, true);
+        }
+        if (!confirm_sd_discard()) {
             set_running(running);
             return;
         }
@@ -4169,13 +4330,16 @@ void CalculatorWindow::save_state() {
     dialog.setDefaultSuffix(QStringLiteral("e98state"));
     if (dialog.exec() == QDialog::Accepted) {
         try {
-            const WaitCursor busy;
-            save_state_file(dialog.selectedFiles().front());
+            {
+                const WaitCursor busy;
+                save_state_file(dialog.selectedFiles().front());
+            }
             if (observation().sd_file_backed) {
                 const auto message =
                     ui("State saved. Restore with the same SD contents and access mode.");
                 note(message);
                 storage_panel_->on_status(message);
+                QMessageBox::information(this, ui("Save calculator state"), message);
             } else {
                 note(ui("State saved."));
             }
@@ -4222,7 +4386,7 @@ void CalculatorWindow::load_state(const QString& selected) {
         calculator_->setFocus(Qt::OtherFocusReason);
     } catch (const std::exception& e) {
         note(ui("Restore refused: %1").arg(localized_error(e.what())));
-        QMessageBox::critical(this, ui("State restore refused"), localized_error(e.what()));
+        QMessageBox::warning(this, ui("State restore refused"), localized_error(e.what()));
         set_running(running);
     }
 }
@@ -4335,6 +4499,7 @@ void CalculatorWindow::update_gif_action() {
     gif_action_->setText(gif_ ? ui("Stop GIF recording") : ui("Record LCD GIF…"));
     gif_action_->setIcon(menu_art(palette(), gif_ ? MenuArt::finish_film : MenuArt::film));
     gif_action_->setEnabled(gif_.has_value() || observation().loaded);
+    update_activity();
 }
 
 void CalculatorWindow::toggle_gif() {
@@ -4478,6 +4643,90 @@ void CalculatorWindow::exit_examination_mode() {
         storage_busy(false);
         report_error(localized_error(e.what()));
     }
+    refresh();
+}
+
+void CalculatorWindow::mount_sd() {
+    const auto state = observation();
+    if (!sd_mount_action_->isEnabled() || !state.sd_present || state.sd_busy ||
+        state.examination_mode || serial_connected() || storage_panel_->busy() || import_future_ ||
+        storage_dialog_active_)
+        return;
+    const auto title = ui("Mount SD card to system…");
+    storage_busy(true, ui("Preparing storage mount…"));
+    storage_panel_->set_available(false);
+    try {
+        QTemporaryDir temp;
+        if (!temp.isValid())
+            throw Fault("Cannot create temporary directory");
+        const auto path =
+            std::filesystem::path(temp.filePath(QStringLiteral("SD.vhd")).toStdU16String());
+        auto prepare = runtime_.submit([path](Session& session) {
+            const auto* card = session.machine().sd();
+            if (!card || !card->present() || card->busy())
+                throw Fault("SD card is busy");
+            const auto digest = card->writable() ? card->media_digest() : std::string{};
+            stage_sd_mount(*card, path);
+            return std::pair{session.media_generation(), digest};
+        });
+        const auto identity = wait_for_guest(this, prepare, title, ui("Preparing storage mount…"));
+#ifdef Q_OS_WIN
+        const bool manual = test_mode_;
+#else
+        const bool manual = true;
+#endif
+        const bool readonly = !state.sd_writable;
+        const auto visit = [this, &title, readonly, manual_mode = manual](const auto& location) {
+            const auto shown = QString::fromStdU16String(location.u16string());
+            if (!manual_mode)
+                QDesktopServices::openUrl(QUrl::fromLocalFile(shown));
+            QMessageBox dialog(QMessageBox::Information, title,
+                               (manual_mode ? ui("Unmount the VHD before continuing: %1")
+                                            : ui("Close all files on %1 before unmounting."))
+                                   .arg(QDir::toNativeSeparators(shown)),
+                               QMessageBox::NoButton, this);
+            dialog.setProperty("staging-location", shown);
+            if (readonly) {
+                dialog.addButton(ui("Unmount"), QMessageBox::AcceptRole);
+                dialog.exec();
+                return false;
+            }
+            auto* apply = dialog.addButton(ui("Apply and unmount"), QMessageBox::AcceptRole);
+            dialog.addButton(ui("Discard changes"), QMessageBox::RejectRole);
+            for (;;) {
+                dialog.exec();
+                if (dialog.clickedButton() == apply)
+                    return true;
+                if (QMessageBox::question(
+                        this, title, ui("Discard all changes to the mounted drive?"),
+                        QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+                    return false;
+            }
+        };
+        while (visit_host_volume(path, manual, readonly, visit)) {
+            try {
+                auto commit = runtime_.submit([path, identity](Session& session) {
+                    return session.apply_sd_mount(path, identity.first, identity.second);
+                });
+                if (wait_for_guest(this, commit, title, ui("Verifying storage…"))) {
+                    storage_panel_->invalidate();
+                    note(ui("Storage updated."));
+                }
+                break;
+            } catch (const std::exception& e) {
+                QMessageBox retry(QMessageBox::Warning, ui("Storage mount failed"),
+                                  localized_error(e.what()), QMessageBox::NoButton, this);
+                auto* again = retry.addButton(ui("Edit again"), QMessageBox::AcceptRole);
+                retry.addButton(ui("Discard changes"), QMessageBox::RejectRole);
+                retry.exec();
+                if (retry.clickedButton() != again)
+                    break;
+            }
+        }
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, ui("Storage mount failed"), localized_error(e.what()));
+    }
+    storage_busy(false);
     refresh();
 }
 

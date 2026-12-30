@@ -27,7 +27,7 @@ i, items[i] = 1, items[0] + 3
 print(items)  # [10, 13]
 ```
 
-The right-hand side produces `(1, 13)`. The second target’s index is evaluated after `i` has been assigned, so the assignment changes `items[1]`. A mismatch in the number of items during unpacking raises `ValueError`.
+The right-hand side produces `(1, 13)`. The second target’s index is evaluated after `i` has been assigned, so the assignment changes `items[1]`. A mismatch in the number of items during unpacking raises [`ValueError`](python-12-types-exceptions.en.md#api-ValueError).
 
 **Slice assignment**　A contiguous list slice can be replaced by a sequence of a different length. Assigning to an empty slice inserts items. Assigning an empty list deletes the selected region. The list retains its identity and all aliases see the new length.
 
@@ -40,7 +40,7 @@ a[1:3] = []
 print(b)  # [10, 40]
 ```
 
-A contiguous slice accepts a list or tuple as the replacement sequence. Assigning a generator directly raises `TypeError`. Convert it first with `list`. Reading `a[::2]` is supported, but assigning to it or executing `del a[::2]` raises `NotImplementedError`.
+A contiguous slice accepts a list or tuple as the replacement sequence. Assigning a generator directly raises [`TypeError`](python-12-types-exceptions.en.md#api-TypeError). Convert it first with [`list`](python-11-builtins.en.md#api-list). Reading `a[::2]` is supported, but assigning to it or executing `del a[::2]` raises [`NotImplementedError`](python-12-types-exceptions.en.md#api-NotImplementedError).
 
 <a id="section-2"></a>
 
@@ -71,15 +71,15 @@ except TypeError:
     print(row[0])  # [1, 2]
 ```
 
-The `TypeError` leaves the appended item in place. Use `row[0].extend([2])` to extend the list directly. For a new tuple that leaves the old list intact use `new = (row[0] + [2],)`.
+The [`TypeError`](python-12-types-exceptions.en.md#api-TypeError) leaves the appended item in place. Use `row[0].extend([2])` to extend the list directly. For a new tuple that leaves the old list intact use `new = (row[0] + [2],)`.
 
 <a id="section-3"></a>
 
 ## 7.3. del
 
-Deletion of a target list recursively deletes each target from left to right. Deleting a name removes its binding from the corresponding namespace. Attempting to delete an unbound name raises `NameError`. Other names can still refer to the same object.
+Deletion of a target list recursively deletes each target from left to right. Deleting a name removes its binding from the corresponding namespace. Attempting to delete an unbound name raises [`NameError`](python-12-types-exceptions.en.md#api-NameError). Other names can still refer to the same object.
 
-Deletion of an attribute or subscription is delegated to its object. `del seq[i]` removes a list item and shifts subsequent elements left. `del mapping[key]` removes one entry, raising `KeyError` if the key is absent.
+Deletion of an attribute or subscription is delegated to its object. `del seq[i]` removes a list item and shifts subsequent elements left. `del mapping[key]` removes one entry, raising [`KeyError`](python-12-types-exceptions.en.md#api-KeyError) if the key is absent.
 
 When deleting several known positions, process them from highest to lowest. Deleting a smaller index changes all larger indices. For example, deleting positions 1 and 3 in that order from a four-item list leaves the second index outside the shortened list.
 
@@ -103,21 +103,21 @@ The `pass` statement is a null operation. It can serve as a placeholder where sy
 pass_stmt ::= "pass"
 ```
 
-Indented comments and blank lines alone do not form a suite. A function with just `pass` as its body returns `None` in the usual way. If calling the function should signal an error, explicitly raise `NotImplementedError`.
+Indented comments and blank lines alone do not form a suite. A function with just `pass` as its body returns [`None`](python-12-constants.en.md#api-None) in the usual way. If calling the function should signal an error, explicitly raise [`NotImplementedError`](python-12-types-exceptions.en.md#api-NotImplementedError).
 
 <a id="section-5"></a>
 
 ## 7.5. The assert statement
 
-`assert test, message` evaluates the test first. A false result evaluates the message and raises `AssertionError` with that value. The message is optional.
+`assert test, message` evaluates the test first. A false result evaluates the message and raises [`AssertionError`](python-12-types-exceptions.en.md#api-AssertionError) with that value. The message is optional.
 
-Use an assertion to state a condition the preceding computation is intended to establish. A rejected reading is part of ordinary input processing. Use a conditional or raise `ValueError` for that case. Write the diagnostic expression after the comma, so its cost is incurred only on failure. The form `assert (test, message)` tests a nonempty tuple and therefore succeeds even when `test` is false.
+Use an assertion to state a condition the preceding computation is intended to establish. A rejected reading is part of ordinary input processing. Use a conditional or raise [`ValueError`](python-12-types-exceptions.en.md#api-ValueError) for that case. Write the diagnostic expression after the comma, so its cost is incurred only on failure. The form `assert (test, message)` tests a nonempty tuple and therefore succeeds even when `test` is false.
 
 <a id="section-6"></a>
 
 ## 7.6. The return and yield statements
 
-`return` terminates the call and passes its result to the caller. The default result is `None`. `yield` delivers a value to the caller of a generator and suspends the frame. See [Generators](python-08-functions.en.md).
+`return` terminates the call and passes its result to the caller. The default result is [`None`](python-12-constants.en.md#api-None). `yield` delivers a value to the caller of a generator and suspends the frame. See [Generators](python-08-functions.en.md).
 
 ```text
 return_stmt ::= "return" [expression_list]
@@ -125,7 +125,7 @@ yield_stmt  ::= yield_expression
 yield_expression ::= "yield" [expression_list | "from" expression]
 ```
 
-`return` must occur in a function body. Any pending `finally` clauses run after the return expression is evaluated and before the caller receives its value. `yield` can be used as an expression. `v = yield x` hands `x` to the caller first and binds `v` only upon resumption. Its value comes from [send](python-12-methods.en.md#api-generator.send).
+`return` must occur in a function body. Any pending [`finally`](python-09-errors.en.md#section-5) clauses run after the return expression is evaluated and before the caller receives its value. `yield` can be used as an expression. `v = yield x` hands `x` to the caller first and binds `v` only upon resumption. Its value comes from [send](python-12-methods.en.md#api-generator.send).
 
 The expression of a `return` is evaluated before leaving the function. If control passes through a `finally`, the pending return object is retained until cleanup finishes. Reassigning its former name in `finally` does not replace the selected object. Mutating the object there is visible to the caller. See [cleanup and control flow](python-09-errors.en.md#section-5).
 
@@ -145,9 +145,9 @@ global_stmt   ::= "global" identifier ("," identifier)*
 nonlocal_stmt ::= "nonlocal" identifier ("," identifier)*
 ```
 
-`raise` takes an exception class or instance. Omitting its argument while handling an exception raises the active exception again. See [Exceptions](python-09-errors.en.md) for propagation and handler matching.
+[`raise`](python-09-errors.en.md#section-1) takes an exception class or instance. Omitting its argument while handling an exception raises the active exception again. See [Exceptions](python-09-errors.en.md) for propagation and handler matching.
 
-A `global` or `nonlocal` declaration applies to the whole block. `global` directs references to the named module globals. `nonlocal` refers to existing bindings in enclosing function scopes. If several scopes bind the same name, the nearest binding is used. If none exists, compilation raises `SyntaxError`. See [Name resolution](python-04-scope.en.md#section-3).
+A `global` or `nonlocal` declaration applies to the whole block. `global` directs references to the named module globals. `nonlocal` refers to existing bindings in enclosing function scopes. If several scopes bind the same name, the nearest binding is used. If none exists, compilation raises [`SyntaxError`](python-12-types-exceptions.en.md#api-SyntaxError). See [Name resolution](python-04-scope.en.md#section-3).
 
 `import m as n` binds the module to `n`. `from m import v as n` binds the current value of `m.v` to `n`. Failure of a later import leaves earlier successful imports in effect. See [The import system](python-10-modules.en.md) for search and initialization.
 
@@ -191,4 +191,4 @@ expression_stmt ::= expression_list
 
 An expression statement evaluates the expression list. In file input the result is discarded while effects of the evaluation remain. For example, `values.sort()` changes a list and `sorted(values)` creates a new one. As standalone expression statements only the first changes `values`.
 
-The shell displays expression results other than `None`. `print("A")` writes the letter and returns `None`, so no additional result line appears. See [Interactive input](python-toplevel.en.md#section-3).
+The shell displays expression results other than [`None`](python-12-constants.en.md#api-None). `print("A")` writes the letter and returns `None`, so no additional result line appears. See [Interactive input](python-toplevel.en.md#section-3).

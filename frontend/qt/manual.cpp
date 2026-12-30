@@ -1,3 +1,4 @@
+#include "desktop_shell.hpp"
 #include "manual.hpp"
 #include "workbench.hpp"
 #include <QMouseEvent>
@@ -298,7 +299,7 @@ class Manual final : public QDialog {
     explicit Manual(QWidget* parent) : QDialog(parent, Qt::Window) {
         setObjectName(QStringLiteral("user-manual-dialog"));
         setAttribute(Qt::WA_DeleteOnClose);
-        resize(QSize(1100, 750).boundedTo(screen()->availableGeometry().size() - QSize(40, 70)));
+        size_desktop_window(*this, {650, 430}, {1100, 750});
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(3, 0, 3, 3);
         layout->setSpacing(2);
@@ -437,6 +438,30 @@ class Manual final : public QDialog {
             if (!url.isRelative() || url.path() != url.fileName())
                 return;
             for (int i = 0; i < topics.size(); ++i) {
+                if (url.path().isEmpty() && documents.at(i) == reader->document()) {
+                    // Footnotes and their return links are local to this page.
+                    int section = items.at(i)->data(0, Qt::UserRole).toInt();
+                    for (auto block = documents.at(i)->begin(); block.isValid();
+                         block = block.next()) {
+                        if (block.blockFormat().headingLevel())
+                            section = int(sections.indexOf(block));
+                        for (auto it = block.begin(); !it.atEnd(); ++it) {
+                            const auto fragment = it.fragment();
+                            if (fragment.charFormat().anchorNames().contains(url.fragment())) {
+                                // Qt places a named anchor only on the first character.
+                                // Select the whole bracketed number and bring its text into view.
+                                const auto end = block.text().indexOf(']', fragment.position() -
+                                                                               block.position());
+                                visit(section, fragment.position(),
+                                      end < 0 ? fragment.position() + fragment.length()
+                                              : block.position() + int(end) + 1);
+                                reader->scrollToAnchor(url.fragment());
+                                return;
+                            }
+                        }
+                    }
+                    return;
+                }
                 if (topics.at(i).file == url.fileName()) {
                     const int first = items.at(i)->data(0, Qt::UserRole).toInt();
                     if (url.fragment().startsWith("api-")) {
@@ -834,6 +859,9 @@ class Manual final : public QDialog {
     KeyImages keys;
     QList<QTextBlock> sections;
     int current_section = 0;
+    // The book tree owns page items. Only the page being read gets an outline.
+    QTreeWidgetItem* active_page = nullptr;
+    QList<QTreeWidgetItem*> outline;
     struct Location {
         int section = 0, from = -1, to = -1;
         int visible = -1, offset = 0, horizontal = 0;
@@ -855,6 +883,32 @@ class Manual final : public QDialog {
                           .top()) -
                14;
     }
+    void select_heading(int section) {
+        const int first = active_page->data(0, Qt::UserRole).toInt();
+        auto* entry = section == first ? active_page : outline.at(section - first - 1);
+        contents->setCurrentItem(entry);
+        contents->scrollToItem(entry);
+    }
+    void show_outline(QTreeWidgetItem* page) {
+        if (active_page != page) {
+            qDeleteAll(outline);
+            outline.clear();
+            active_page = page;
+            const int first = page->data(0, Qt::UserRole).toInt();
+            for (int j = first + 1;
+                 j < sections.size() && sections.at(j).document() == reader->document(); ++j) {
+                auto* item = new QTreeWidgetItem(page);
+                item->setData(0, Qt::UserRole, j);
+                item->setData(0, Qt::UserRole + 1, true);
+                item->setText(0, sections.at(j).text());
+                item->setToolTip(0, item->text(0));
+                outline.append(item);
+            }
+        }
+        for (auto* parent = page; parent; parent = parent->parent())
+            parent->setExpanded(true);
+        select_heading(current_section);
+    }
     void jump(int section) {
         if (section < 0 || section >= sections.size())
             return;
@@ -870,10 +924,7 @@ class Manual final : public QDialog {
             if (reader->document() != documents[i])
                 reader->setDocument(documents[i]);
             fit_screenshots();
-            for (auto* parent = items.at(i)->parent(); parent; parent = parent->parent())
-                parent->setExpanded(true);
-            contents->setCurrentItem(items.at(i));
-            contents->scrollToItem(items.at(i));
+            show_outline(items.at(i));
             break;
         }
         auto* scroll = reader->verticalScrollBar();
@@ -944,7 +995,10 @@ class Manual final : public QDialog {
                 (bar->value() > 0 && bar->value() == bar->maximum())))
             ++section;
         const QSignalBlocker blocker(contents);
-        current_section = section;
+        if (active_page && current_section != section) {
+            current_section = section;
+            select_heading(section);
+        }
     }
     void filter_index() {
         // Platform collation can place "Example and execution trace"
@@ -1058,9 +1112,9 @@ class Manual final : public QDialog {
              ++page) {
             const auto* doc = documents.at(page);
             if (topics.at(page).parent < 0)
-                manual = topics.at(page).file.startsWith("python")  ? "Python"
-                         : topics.at(page).file.startsWith("basic") ? "CASIO BASIC"
-                         : topics.at(page).file.startsWith("macro") ? "E98MACRO"
+                manual = topics.at(page).file.startsWith("python")  ? "MicroPython"
+                         : topics.at(page).file.startsWith("basic") ? "Casio BASIC"
+                         : topics.at(page).file.startsWith("macro") ? "e98macro BASIC"
                                                                     : "Emu98";
             for (auto block = doc->begin(); block.isValid(); block = block.next()) {
                 if (block.blockFormat().headingLevel())
@@ -1154,6 +1208,8 @@ class Manual final : public QDialog {
         snippet_actions->hide();
         examples.clear();
         figures.clear();
+        active_page = nullptr;
+        outline.clear();
         contents->clear();
         items.clear();
         sections.clear();
@@ -1169,11 +1225,17 @@ class Manual final : public QDialog {
             const bool dark = reader->palette().base().color().lightness() < 128;
             doc->setDefaultStyleSheet(
                 QStringLiteral("h1 { font-size:%1pt; color:%3; margin:0px 0px 8px; }"
-                               "h2 { font-size:%2pt; color:%3; margin:16px 0px 5px; }"
-                               "p { line-height:135%; margin:7px 0px; }"
+                               "h2 { font-size:%2pt; color:%3; margin:22px 0px 8px; }"
+                               "p { line-height:135%; margin:14px 0px; }"
+                               "p.toc-entry{margin:9px 0px 3px;font-weight:bold;}"
+                               "p.toc-child{margin:2px 0px 2px 24px;}"
+                               "td.note{background-color:%7;border-left:4px solid %4;}"
+                               "td.warning{background-color:%9;border-left:4px solid #c87700;}"
                                "p.figure { line-height:100%; }"
                                "a { color:%4; text-decoration:underline; }"
                                "code { color:%5; }"
+                               "a code { color:%4; text-decoration:underline; }"
+                               "td.part { border:0px; }"
                                "pre { background-color:%6; margin:8px 0px; }"
                                "th { background-color:%7; color:%3; }"
                                "td,th { border:1px solid %8; }")
@@ -1181,7 +1243,8 @@ class Manual final : public QDialog {
                     .arg(size + 2)
                     .arg(dark ? "#c8def7" : "#203c5a", dark ? "#83c9ff" : "#0058a3",
                          dark ? "#a1d8b9" : "#075637", dark ? "#262e36" : "#f1f4f7",
-                         dark ? "#303f50" : "#e3ebf4", dark ? "#526070" : "#c9d2db"));
+                         dark ? "#303f50" : "#e3ebf4", dark ? "#526070" : "#c9d2db",
+                         dark ? "#493520" : "#fff1d8"));
             auto rich = topics.at(pageNumber).html;
             if (rich.contains(QStringLiteral("class=\"model\"")))
                 insert_models(doc, rich);
@@ -1210,11 +1273,8 @@ class Manual final : public QDialog {
             if (topics.at(pageNumber).file.startsWith("python")) {
                 doc->setDefaultStyleSheet(
                     doc->defaultStyleSheet() +
-                    QStringLiteral(
-                        "p.toc-entry{margin:9px 0px 3px;font-weight:bold;}"
-                        "p.toc-child{margin:2px 0px 2px 24px;}"
-                        "dt{margin-top:14px;font-size:105%;font-weight:bold;}"
-                        "dd{margin-left:24px;}p.admonition{margin:10px 0px 10px 18px;}"));
+                    QStringLiteral("dt{margin-top:14px;font-size:105%;font-weight:bold;}"
+                                   "dd{margin-left:24px;}"));
                 rich = python_examples(doc, rich);
             }
             const auto& shots = topics.at(pageNumber).screenshots;
@@ -1246,8 +1306,8 @@ class Manual final : public QDialog {
                 const int level = block.blockFormat().headingLevel();
                 if (!level)
                     continue;
-                // The TOC describes help pages. Headings remain targets for the
-                // index, search and navigation history within the current page.
+                // Persistent entries come from the TOC. show_outline() creates
+                // child entries for the current page's headings on demand.
                 if (level == 1) {
                     const int parent = topics.at(pageNumber).parent;
                     auto* page = parent < 0 ? new QTreeWidgetItem(contents)

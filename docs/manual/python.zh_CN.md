@@ -1,30 +1,21 @@
-# CASIO Python 文档
+# MicroPython 文档
 
-- [Python 教程](python-tutorial.zh_CN.md)　从这里开始：Python 语法和特性之旅
+本手册介绍计算器上的 Python 语言、内置对象和标准库，以及如何在 Emu98 中编写和调试程序。
 
-在 PYTHON 的文件列表中按 [[key:F4]] (SHELL) 打开解释器。输入表达式后按 [[key:EXE]] 即可求值。提示符 `>>>` 由解释器显示。
+> [!NOTE]
+> 本手册仅适用于 GIII 系列。不同机型提供的绘图模块有所不同。
 
-```pycon
->>> divmod(367, 60)
-(6, 7)
-```
+**文档章节**
 
-要将计算保存为程序，请参阅[创建和执行文件](python-files.zh_CN.md)。
+- [Python 教程](python-tutorial.zh_CN.md)　Python 语法和特性之旅
+- [Emu98 中 Python 的使用](python-using.zh_CN.md)　交互、编辑、传输与调试
+- [Python 语言参考手册](python-language.zh_CN.md)　语法与语言元素
+- [Python 内置对象参考](python-builtins.zh_CN.md)　内置函数、类型、常量和异常
+- [Python 标准库](python-library.zh_CN.md)　数学、随机数和绘图模块
+- [主题指南](python-howto.zh_CN.md)　通过实例介绍程序设计方法
+- [常见问题](python-faq.zh_CN.md)　使用解释器和编写程序时的常见问题
+- [术语对照表](python-glossary.zh_CN.md)　术语的解释和中英文对照
 
-<a id="section-1"></a>
+在 PYTHON 文件列表中按 [[key:F4]] (SHELL) 打开解释器。输入表达式后按 [[key:EXE]] 求值。提示符 `>>>` 由解释器显示。
 
-## 使用指南
-
-- [计算器与 Emu98 的使用](python-using.zh_CN.md)
-- [专题指南](python-howto.zh_CN.md)
-- [常见问题](python-faq.zh_CN.md)
-
-<a id="section-2"></a>
-
-## 参考手册
-
-- [语言参考](python-language.zh_CN.md)
-- [库参考](python-library.zh_CN.md)
-- [静态类型与标注](python-16-types.zh_CN.md)
-- [术语表](python-glossary.zh_CN.md)
-- [版本与兼容性](python-versions.zh_CN.md)
+[关于本文档](python-versions.zh_CN.md#section-4)

@@ -13,7 +13,7 @@ Syntax errors, also known as parsing errors, are perhaps the most common complai
 SyntaxError: invalid syntax
 ```
 
-The place where the parser detects an error is not always the place that needs correction. In this example the error is detected at `print` because a colon is missing just before it.
+The place where the parser detects an error is not always the place that needs correction. In this example the error is detected at [`print`](python-11-builtins.en.md#api-print) because a colon is missing just before it.
 
 Even if a statement or expression is syntactically correct it may cause an error when executed. Errors detected during execution are called exceptions. We will soon see how to handle them. Most exceptions go unhandled, resulting in messages like these.
 
@@ -32,7 +32,7 @@ Only exception types are shown here. The last line of an error message indicates
 
 ## 9.2. Handling Exceptions
 
-A program can handle selected exceptions. This example asks for input until the user enters a valid integer. You can interrupt it with [[key:AC/ON]], which raises `KeyboardInterrupt`.
+A program can handle selected exceptions. This example asks for input until the user enters a valid integer. You can interrupt it with [[key:AC/ON]], which raises [`KeyboardInterrupt`](python-12-types-exceptions.en.md#api-KeyboardInterrupt).
 
 ```python
 while True:
@@ -43,7 +43,7 @@ while True:
         print("Oops!  That was no valid number.  Try again...")
 ```
 
-The `try` statement works as follows.
+The [`try`](python-09-errors.en.md#section-2) statement works as follows.
 
 - First, the `try` clause between `try` and `except` is executed.
 - If no exception occurs, the `except` clause is skipped.
@@ -83,7 +83,7 @@ Reversing the handlers so that `except B` came first would print B, B, B. The fi
 
 An exception may have an associated value known as its argument. Its presence and type depend on the exception.
 
-An `except` clause can name a variable after the exception type. The variable is bound to the exception instance. Its `args` attribute usually stores the arguments. Built-in exception types have a string representation that lets you print the arguments without explicitly accessing `args`.
+An [`except`](python-09-errors.en.md#section-2) clause can name a variable after the exception type. The variable is bound to the exception instance. Its `args` attribute usually stores the arguments. Built-in exception types have a string representation that lets you print the arguments without explicitly accessing `args`.
 
 ```python
 try:
@@ -124,14 +124,14 @@ Handling run-time error: division by zero
 
 ## 9.4. Raising Exceptions
 
-Use the `raise` statement to force a particular exception to occur.
+Use the [`raise`](python-09-errors.en.md#section-1) statement to force a particular exception to occur.
 
 ```pycon
 >>> raise NameError('HiThere')
 NameError: HiThere
 ```
 
-The argument to `raise` must be an exception instance or a class derived from `BaseException`. An exception class is implicitly instantiated by calling its constructor without arguments.
+The argument to `raise` must be an exception instance or a class derived from [`BaseException`](python-12-types-exceptions.en.md#api-BaseException). An exception class is implicitly instantiated by calling its constructor without arguments.
 
 ```text
 raise ValueError
@@ -151,7 +151,7 @@ except NameError:
 
 ## 9.5. User-defined Exceptions
 
-Programs may name their own exceptions by defining a new exception class. User exceptions should normally derive from `Exception`, directly or indirectly.
+Programs may name their own exceptions by defining a new exception class. User exceptions should normally derive from [`Exception`](python-12-types-exceptions.en.md#api-Exception), directly or indirectly.
 
 Exception classes can do anything other classes can do. They are usually kept simple, with attributes that let handlers obtain information about the error.
 
@@ -176,13 +176,13 @@ except RangeError as error:
 
 ## 9.6. Defining Clean-up Actions
 
-When present, the `finally` clause is the last task performed before the `try` statement completes. It executes whether or not an exception occurs.
+When present, the [`finally`](python-09-errors.en.md#section-5) clause is the last task performed before the [`try`](python-09-errors.en.md#section-2) statement completes. It executes whether or not an exception occurs.
 
 An exception that is not handled by any `except` clause is raised again after `finally` completes.
 
 Exceptions raised during `except` or `else` clauses are also raised again after `finally`.
 
-If the `try` statement reaches a `break`, `continue` or `return`, the `finally` clause runs before that transfer of control.
+If the `try` statement reaches a [`break`](python-06-statements.en.md#section-7), `continue` or [`return`](python-06-statements.en.md#section-6), the `finally` clause runs before that transfer of control.
 
 A `try` ... `except` statement may also have an `else` clause after all the handlers. It runs if the `try` clause finishes without an exception.
 
@@ -212,4 +212,4 @@ executing finally clause
 TypeError
 ```
 
-In all three calls the `finally` clause executes. The `except` clause cannot handle the `TypeError` raised by dividing two strings, so that exception propagates after `finally`.
+In all three calls the `finally` clause executes. The `except` clause cannot handle the [`TypeError`](python-12-types-exceptions.en.md#api-TypeError) raised by dividing two strings, so that exception propagates after `finally`.

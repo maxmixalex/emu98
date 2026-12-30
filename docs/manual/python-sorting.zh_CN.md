@@ -1,12 +1,12 @@
 # 排序技巧
 
-内置列表方法 `list.sort()` 原地修改列表，而内置函数 `sorted()` 由可迭代对象新建有序列表。
+内置列表方法 [`list.sort()`](python-12-methods.zh_CN.md#api-list.sort) 原地修改列表，而内置函数 [`sorted()`](python-11-builtins.zh_CN.md#api-sorted) 由可迭代对象新建有序列表。
 
 <a id="section-1"></a>
 
 ## 排序的基础知识
 
-普通的升序排序非常容易：只需调用 `sorted()` 函数。它返回新有序列表：
+普通的升序排序非常容易：只需调用 [`sorted()`](python-11-builtins.zh_CN.md#api-sorted) 函数。它返回新有序列表：
 
 ```pycon
 >>> sorted([5, 2, 3, 1, 4])
@@ -22,7 +22,7 @@
 [1, 2, 3, 4, 5]
 ```
 
-另一个区别是 `list.sort()` 方法只为列表定义，而 `sorted()` 函数接受任何可迭代对象。
+另一个区别是 [`list.sort()`](python-12-methods.zh_CN.md#api-list.sort) 方法只为列表定义，而 [`sorted()`](python-11-builtins.zh_CN.md#api-sorted) 函数接受任何可迭代对象。
 
 ```pycon
 >>> sorted({1: 'D', 2: 'B', 3: 'B', 4: 'E', 5: 'A'})
@@ -71,7 +71,7 @@
 
 ## 升序与降序
 
-`list.sort()` 和 `sorted()` 接受布尔形参 reverse 用于标记降序排序。例如，将学生数据按 age 倒序排序：
+[`list.sort()`](python-12-methods.zh_CN.md#api-list.sort) 和 [`sorted()`](python-11-builtins.zh_CN.md#api-sorted) 接受布尔形参 *reverse* 用于标记降序排序。例如，将学生数据按 *age* 倒序排序：
 
 ```pycon
 >>> sorted(student_tuples, key=lambda student: student[2], reverse=True)
@@ -92,7 +92,7 @@
 
 最后，去除装饰即得按新顺序排列的初始值的列表。
 
-例如，用 DSU 方法按 grade 排序学生数据：
+例如，用 DSU 方法按 *grade* 排序学生数据：
 
 ```pycon
 >>> rows = [(student_objects[i].grade, i, student_objects[i])
@@ -104,7 +104,7 @@
 
 这个方法之所以有效是因为元组按字典顺序进行比较，先比较第一项。如果它们相同则比较第二个项目，依此类推。
 
-不一定在所有情况下都要在装饰列表中包含索引 i ，但包含它有两个好处：
+不一定在所有情况下都要在装饰列表中包含索引 *i* ，但包含它有两个好处：
 
 排序是稳定的，如果两个项具有相同的键，它们的顺序将保留在排序列表中。
 

@@ -23,6 +23,41 @@ void save(const QString& path, const QByteArray& data) {
         throw std::runtime_error("Cannot write desktop asset");
 }
 
+// Qt Markdown does not retain GitHub alerts or footnotes. Protect these
+// markers during import, leaving their contents to the regular inline parser.
+constexpr QChar note_start(0xe000), note_end(0xe001), foot_start(0xe002), foot_end(0xe003);
+QString prepare_notes(const QString& markdown, bool chinese) {
+    static const QRegularExpression alert(R"(^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$)");
+    static const QRegularExpression foot(R"(\[\^([0-9]+)\])");
+    const auto lines = markdown.split('\n');
+    QStringList result;
+    bool fenced = false;
+    for (int i = 0; i < lines.size(); ++i) {
+        QString line = lines.at(i);
+        if (line.startsWith("```"))
+            fenced = !fenced;
+        if (!fenced) {
+            line.replace("[[key:*]]", "[[key:\\*]]");
+            const auto match = alert.match(line);
+            if (match.hasMatch()) {
+                const auto kind = match.captured(1);
+                const QString label = kind == "NOTE"        ? (chinese ? "注解" : "Note")
+                                      : kind == "TIP"       ? (chinese ? "提示" : "Tip")
+                                      : kind == "IMPORTANT" ? (chinese ? "重要" : "Important")
+                                      : kind == "WARNING"   ? (chinese ? "警告" : "Warning")
+                                                            : (chinese ? "注意" : "Caution");
+                line = note_start + kind + note_end + label + note_end;
+                while (i + 1 < lines.size() && lines.at(i + 1).startsWith('>'))
+                    line += ' ' + lines.at(++i).mid(1).trimmed();
+            }
+            if (line.contains("[^"))
+                line.replace(foot, foot_start + QStringLiteral("\\1") + foot_end);
+        }
+        result.append(line);
+    }
+    return result.join('\n');
+}
+
 QString inline_html(const QTextBlock& block) {
     QString text;
     for (auto it = block.begin(); !it.atEnd(); ++it) {
@@ -31,9 +66,9 @@ QString inline_html(const QTextBlock& block) {
         auto content = fragment.text().toHtmlEscaped();
         if (format.fontFixedPitch())
             content = QStringLiteral("<code>%1</code>").arg(content);
-        else if (format.fontWeight() >= QFont::Bold)
+        if (format.fontWeight() >= QFont::Bold)
             content = QStringLiteral("<strong>%1</strong>").arg(content);
-        else if (format.fontItalic())
+        if (format.fontItalic())
             content = QStringLiteral("<em>%1</em>").arg(content);
         if (format.isAnchor()) {
             auto href = format.anchorHref();
@@ -45,7 +80,12 @@ QString inline_html(const QTextBlock& block) {
         }
         text += content;
     }
-    static const QRegularExpression physical_key(R"(\[\[key:([A-Za-z0-9/+.^-]+)\]\])");
+    static const QRegularExpression definition(R"(^\x{e002}([0-9]+)\x{e003}:\s*)");
+    static const QRegularExpression reference(R"(\x{e002}([0-9]+)\x{e003})");
+    text.replace(definition, QStringLiteral("<a name=\"fn-\\1\" href=\"#fnref-\\1\">[\\1]</a> "));
+    text.replace(reference,
+                 QStringLiteral("<sup><a name=\"fnref-\\1\" href=\"#fn-\\1\">[\\1]</a></sup>"));
+    static const QRegularExpression physical_key(R"(\[\[key:([A-Za-z0-9/+*.^-]+)\]\])");
     static const QRegularExpression model(R"(\[\[model:([A-Za-z0-9][A-Za-z0-9+ .-]*)\]\])");
     text.replace(model, QStringLiteral("<span class=\"model\">\\1</span>"));
     return text.replace(physical_key, QStringLiteral("<kbd>\\1</kbd>"));
@@ -81,8 +121,8 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
     auto markdown = QString::fromUtf8(md.readAll());
     // Only the desktop manual ships the Python reference.
     if (file == "zh_CN.html" || file == "en.html")
-        markdown.replace("CASIO Python",
-                         QStringLiteral("[CASIO Python](python.%1.md)").arg(file.chopped(5)));
+        markdown.replace("MicroPython",
+                         QStringLiteral("[MicroPython](python.%1.md)").arg(file.chopped(5)));
     if (file.startsWith("python")) {
         // Qt Help emits matching named anchors below.
         static const QRegularExpression web_anchor(
@@ -97,7 +137,7 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
                                                     QRegularExpression::MultilineOption);
     const QString separator(QChar(0x2063));
     markdown.replace(adjacent_fences, "```\n\n" + separator + "\n\n");
-    document.setMarkdown(markdown);
+    document.setMarkdown(prepare_notes(markdown, file.endsWith("zh_CN.html")));
     const auto title = document.begin().text().toHtmlEscaped();
     if (title.isEmpty() || document.begin().blockFormat().headingLevel() != 1)
         throw std::runtime_error("Missing manual title");
@@ -114,6 +154,8 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
     const bool reference = file.startsWith("python-11-builtins") || file.startsWith("python-12-") ||
                            file.startsWith("python-13-") || file.startsWith("python-14-") ||
                            file.startsWith("python-15-");
+    const bool home = file == "python.zh_CN.html" || file == "python.en.html";
+    int home_entry = 0;
     int index = 0;
     bool definition = false;
     QSet<QString> signatures;
@@ -121,7 +163,9 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
         if (block.text() == separator)
             continue;
         const int level = block.blockFormat().headingLevel();
-        const auto paragraph = (python && !level) ? inline_html(block) : QString{};
+        const auto paragraph = level || block.blockFormat().hasProperty(QTextFormat::BlockCodeFence)
+                                   ? QString{}
+                                   : inline_html(block);
         // Only standalone code spans in the reference define API symbols.
         // In particular, prose may start with a name and end with a call.
         static const QRegularExpression api(
@@ -138,7 +182,7 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             if (level == 2 && symbol.match(heading).hasMatch())
                 heading = QStringLiteral("<a name=\"%1\">%2</a>")
                               .arg(QString(heading).toLower().replace(' ', '-'), heading);
-            if (level == 2 && python)
+            if (level == 2)
                 heading = QStringLiteral("<a name=\"%1\"></a>").arg(id) + heading;
             html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n").arg(level).arg(id, heading);
         } else if (!block.begin().atEnd() &&
@@ -172,18 +216,48 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             html += QStringLiteral("</pre>\n");
             if (python)
                 html += "</div>\n";
-        } else if (python && block.textList()) {
+        } else if (paragraph.startsWith(note_start)) {
+            const auto kind = paragraph.section(note_end, 0, 0).mid(1);
+            const auto label = paragraph.section(note_end, 1, 1);
+            const auto body = paragraph.section(note_end, 2).trimmed();
+            const bool warning = kind == "WARNING" || kind == "CAUTION";
+            html += QStringLiteral("<table class=\"admonition\" width=\"100%\" cellspacing=\"0\" "
+                                   "cellpadding=\"9\"><tr><td class=\"%1\"><strong>%2</strong>"
+                                   "<br />%3</td></tr></table>\n")
+                        .arg(warning ? "warning" : "note", label, body);
+        } else if (block.textList()) {
             const auto indent = block.textList()->format().indent();
-            // A Python contents page lists its child pages in reading order.
+            // A contents page lists its child pages in reading order.
             // A fragment link goes to a section and never creates a tree item.
             const auto child = block.begin().atEnd()
                                    ? QString{}
                                    : block.begin().fragment().charFormat().anchorHref();
-            if (child.startsWith("python-")) {
+            if (child.startsWith("python-") || child.startsWith("basic-") ||
+                child.startsWith("macro-")) {
                 if (pending && indent == 1 && child.endsWith(".md"))
                     children.append(child);
-                html += QStringLiteral("<p class=\"%1\">%2</p>\n")
-                            .arg(indent <= 1 ? "toc-entry" : "toc-child", paragraph);
+                if (home) {
+                    // Like the Python manual, each chapter has a short description
+                    // immediately beneath its link. Keep the document reading order.
+                    if (home_entry == 0)
+                        html += "<table width=\"100%\" cellpadding=\"6\" cellspacing=\"0\">\n";
+                    if (home_entry % 2 == 0)
+                        html += "<tr>";
+                    const auto end = paragraph.indexOf("</a>") + 4;
+                    html += QStringLiteral(
+                                "<td class=\"part\" width=\"50%\"><strong>%1</strong><br />%2</td>")
+                                .arg(paragraph.left(end), paragraph.mid(end).trimmed());
+                    if (++home_entry % 2 == 0)
+                        html += "</tr>\n";
+                    if (!block.next().textList()) {
+                        if (home_entry % 2)
+                            html += "</tr>\n";
+                        html += "</table>\n";
+                        home_entry = 0;
+                    }
+                } else
+                    html += QStringLiteral("<p class=\"%1\">%2</p>\n")
+                                .arg(indent <= 1 ? "toc-entry" : "toc-child", paragraph);
             } else {
                 // Source lists in the reference are body text, not chapter links.
                 const auto* list = block.textList();
@@ -205,10 +279,8 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             html += "<dl class=\"py function\"><dt class=\"sig sig-object py\">" + anchor +
                     paragraph + "</dt><dd>\n";
             definition = true;
-        } else if (python && paragraph.startsWith("<strong>")) {
-            html += "<p class=\"admonition\">" + paragraph + "</p>\n";
         } else if (!block.text().isEmpty())
-            html += QStringLiteral("<p>%1</p>\n").arg(inline_html(block));
+            html += QStringLiteral("<p>%1</p>\n").arg(paragraph);
     }
     if (definition)
         html += "</dd></dl>\n";
@@ -231,20 +303,17 @@ void manual(const QDir& source, const QDir& out) {
     for (const QString& language : {QStringLiteral("en"), QStringLiteral("zh_CN")}) {
         const auto suffix = language + QStringLiteral(".md");
         sections += topic(source, out, suffix, files);
-        for (const QString& category : {QStringLiteral("macro"), QStringLiteral("basic")}) {
-            sections += topic(source, out, category + "." + suffix, files);
-            const auto children =
-                source.entryList({category + "-*." + suffix}, QDir::Files, QDir::Name);
-            for (const auto& child : children)
-                sections += topic(source, out, child, files) + QStringLiteral("</section>");
+        for (const QString& category :
+             {QStringLiteral("macro"), QStringLiteral("basic"), QStringLiteral("python")}) {
+            const auto children = source.entryList({category + "-*." + suffix}, QDir::Files);
+            QSet<QString> pending(children.begin(), children.end());
+            sections += topic(source, out, category + "." + suffix, files, &pending);
+            if (!pending.isEmpty())
+                throw std::runtime_error("Unlinked manual topic: " +
+                                         pending.begin()->toStdString());
             sections += QStringLiteral("</section>");
         }
-        const auto python = source.entryList({"python-*." + suffix}, QDir::Files);
-        QSet<QString> pending(python.begin(), python.end());
-        sections += topic(source, out, "python." + suffix, files, &pending);
-        if (!pending.isEmpty())
-            throw std::runtime_error("Unlinked manual topic: " + pending.begin()->toStdString());
-        sections += QStringLiteral("</section></section>");
+        sections += QStringLiteral("</section>");
     }
     const QDir images(source.filePath("images"));
     for (const auto& name : images.entryList({"*.png"}, QDir::Files)) {

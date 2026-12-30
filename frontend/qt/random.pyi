@@ -1,4 +1,4 @@
-"""Pseudo-random functions of the monochrome CASIO Python interpreter."""
+"""Pseudo-random functions of the monochrome MicroPython interpreter."""
 from typing import Sequence as _Sequence, TypeVar as _TypeVar, overload as _overload
 
 _T = _TypeVar("_T")

@@ -337,7 +337,9 @@ void Machine::debug_python_module(std::string_view file, std::string_view source
         throw Fault("Program file is too large.");
     s.modules.push_back(std::move(module));
 }
-void Machine::debug_python_break(u32 line, std::string_view file) {
+void Machine::debug_python_break(u32 line, std::string_view file, SourceCondition condition) {
+    if (!condition.valid())
+        throw Fault("Invalid breakpoint condition.");
     if (!python_ || !line || line > 1048576)
         throw Fault("Select a Python source line.");
     auto& s = breakpoint_script(python_->state, file);
@@ -345,15 +347,22 @@ void Machine::debug_python_break(u32 line, std::string_view file) {
         throw Fault("Select a Python source line.");
     auto& breaks = s.breakpoints;
     auto where = std::ranges::lower_bound(breaks, line);
-    if (where != breaks.end() && *where == line)
-        return;
-    if (breaks.size() >= 256)
-        throw Fault("Too many Python breakpoints.");
-    breaks.insert(where, line);
+    if (where == breaks.end() || *where != line) {
+        if (breaks.size() >= 256)
+            throw Fault("Too many Python breakpoints.");
+        breaks.insert(where, line);
+    }
+    if (condition.expression.empty())
+        s.conditions.erase(line);
+    else
+        s.conditions[line] = std::move(condition);
 }
 void Machine::debug_python_remove(u32 line, std::string_view file) {
-    if (python_)
-        std::erase(breakpoint_script(python_->state, file).breakpoints, line);
+    if (python_) {
+        auto& s = breakpoint_script(python_->state, file);
+        std::erase(s.breakpoints, line);
+        s.conditions.erase(line);
+    }
 }
 void Machine::debug_python_step(BasicStep step) {
     if (!python_)
@@ -592,10 +601,15 @@ void Machine::observe_python_execution() {
                     call.locals[index] = {std::move(label), frame.function, PythonScope::local};
             }
         }
-        if (boundary && (std::ranges::binary_search(script(s, call.document).breakpoints, line) ||
-                         s.step == BasicStep::into ||
-                         (s.step == BasicStep::over && p.calls.size() <= p.step_depth) ||
-                         (s.step == BasicStep::out && p.calls.size() < p.step_depth)))
+        if (!boundary)
+            return;
+        const auto& doc = script(s, call.document);
+        const bool hit =
+            std::ranges::binary_search(doc.breakpoints, line) &&
+            (!doc.conditions.contains(line) || doc.conditions.at(line).matches(*this, true));
+        if (hit || s.step == BasicStep::into ||
+            (s.step == BasicStep::over && p.calls.size() <= p.step_depth) ||
+            (s.step == BasicStep::out && p.calls.size() < p.step_depth))
             pause();
     } catch (const InvalidFrame&) {
         // Unknown or partially initialized runtime. Never stop on a guess.

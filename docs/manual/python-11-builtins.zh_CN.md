@@ -213,7 +213,7 @@ print(Interval.seconds(90).minutes)  # 1.5
 
 `divmod(a, b)`
 
-接受两个（非复数）数字作为参数并返回由当对其使用整数除法时的商和余数组成的数字对。在混用不同的操作数类型时，则会应用二元算术运算符的规则。对于整数来说，结果与 `(a // b, a % b)` 相同。对于浮点数来说则结果为 `(q, a % b)`，其中 `q` 通常为 `math.floor(a / b)` 但可能会比它小 1。在任何情况下 `q * b + a % b` 都非常接近 `a`，如果 `a % b` 为非零值则它将具有与 `b` 相同的正负号，并且 `0 <= abs(a % b) < abs(b)`。
+接受两个（非复数）数字作为参数并返回由当对其使用整数除法时的商和余数组成的数字对。在混用不同的操作数类型时，则会应用二元算术运算符的规则。对于整数来说，结果与 `(a // b, a % b)` 相同。对于浮点数来说则结果为 `(q, a % b)`，其中 *`q`* 通常为 `math.floor(a / b)` 但可能会比它小 1。在任何情况下 `q * b + a % b` 都非常接近 *`a`*，如果 `a % b` 为非零值则它将具有与 *`b`* 相同的正负号，并且 `0 <= abs(a % b) < abs(b)`。
 
 除数为零时引发 `ZeroDivisionError`。
 
@@ -289,7 +289,7 @@ except SyntaxError:
 
 `hasattr(obj, name)`
 
-该实参是一个对象和一个字符串。如果字符串是对象的属性之一的名称，则返回 `True`，否则返回 `False`。（此功能是通过调用 `getattr(object, name)` 看是否有 `AttributeError` 异常来实现的。）
+该实参是一个对象和一个字符串。如果字符串是对象的属性之一的名称，则返回 `True`，否则返回 `False`。（此功能是通过调用 `getattr(object, name)` 看是否有 [`AttributeError`](python-12-types-exceptions.zh_CN.md#api-AttributeError) 异常来实现的。）
 
 属性名以字符串给出。查字典条目时使用成员检测。若 `d = {"x": 7}`，则 `"x" in d` 为真，而 `hasattr(d, "x")` 为假。
 
@@ -322,7 +322,7 @@ except SyntaxError:
 
 `id(obj)`
 
-返回对象的“标识值”。该值是一个整数，在此对象的生命周期中保证是唯一且恒定的。两个生命期不重叠的对象可能具有相同的 `id()` 值。
+返回对象的“标识值”。该值是一个整数，在此对象的生命周期中保证是唯一且恒定的。两个生命期不重叠的对象可能具有相同的 [`id()`](python-11-builtins.zh_CN.md#api-id) 值。
 
 比较两个现存对象的标识时，可直接使用 `is` 运算符。
 
@@ -645,7 +645,7 @@ print(list(range(5, 0)))      # []
 
 `setattr(obj, name, value)`
 
-本函数与 `getattr()` 相对应。其参数为一个对象、一个字符串和一个任意值。字符串可以为某现有属性的名称，或为新属性。只要对象允许，函数会将值赋给属性。如 `setattr(x, 'foobar', 123)` 等价于 `x.foobar = 123`。
+本函数与 [`getattr()`](python-11-builtins.zh_CN.md#api-getattr) 相对应。其参数为一个对象、一个字符串和一个任意值。字符串可以为某现有属性的名称，或为新属性。只要对象允许，函数会将值赋给属性。如 `setattr(x, 'foobar', 123)` 等价于 `x.foobar = 123`。
 
 该操作返回 `None`。属性可写时，`setattr(point, "x", 4)` 的效果与 `point.x = 4` 相同。要修改键为字符串 `"x"` 的字典条目，应使用 `d["x"] = 4`。
 
@@ -659,13 +659,13 @@ print(list(range(5, 0)))      # []
 
 `sorted(iterable, *, key=None, reverse=False)`
 
-根据 `iterable` 中的项返回一个新的已排序列表。
+根据 *`iterable`* 中的项返回一个新的已排序列表。
 
 具有两个可选参数，它们都必须指定为关键字参数。
 
-`key` 指定带有单个参数的函数，用于从 `iterable` 的每个元素中提取用于比较的键 (例如 `key=str.lower`)。默认值为 `None` (直接比较元素)。
+*`key`* 指定带有单个参数的函数，用于从 *`iterable`* 的每个元素中提取用于比较的键 (例如 `key=str.lower`)。默认值为 `None` (直接比较元素)。
 
-`reverse` 为一个布尔值。如果设为 `True`，则每个列表元素将按反向顺序比较进行排序。
+*`reverse`* 为一个布尔值。如果设为 `True`，则每个列表元素将按反向顺序比较进行排序。
 
 `key` 和 `reverse` 必须按关键字传入。传入第二个位置实参，如 `sorted([2, 1], None)`，会引发 `TypeError`。将两个整数降序排列可写成 `sorted([1, 2], reverse=True)`。
 
@@ -769,7 +769,7 @@ print(Adjusted().value())  # 5
 
 传入一个参数时，返回 `obj` 的类型。
 
-推荐使用 `isinstance()` 内置函数来检测对象的类型，因为它会考虑子类的情况。
+推荐使用 [`isinstance()`](python-11-builtins.zh_CN.md#api-isinstance) 内置函数来检测对象的类型，因为它会考虑子类的情况。
 
 例如 `type(7) is int` 为真，`type(7 / 1) is float` 也为真。仅看显示的数值，有时难以区分大小相同的整数和浮点结果。
 
@@ -802,9 +802,9 @@ print(p.x)                 # 0
 (3, 'everything nice')
 ```
 
-更正式的说法： `zip()` 返回元组的迭代器，其中第 `i` 个元组包含的是每个参数迭代器的第 `i` 个元素。
+更正式的说法： [`zip()`](python-11-builtins.zh_CN.md#api-zip) 返回元组的迭代器，其中第 *`i`* 个元组包含的是每个参数迭代器的第 *`i`* 个元素。
 
-`zip()` 是延迟执行的：直至迭代时才会对元素进行处理，比如 `for` 循环或放入 `list` 中。
+[`zip()`](python-11-builtins.zh_CN.md#api-zip) 是延迟执行的：直至迭代时才会对元素进行处理，比如 `for` 循环或放入 [`list`](python-11-builtins.zh_CN.md#api-list) 中。
 
 在默认情况下，`zip()` 会在最短可迭代对象耗尽时停止。它将忽略较长可迭代对象中剩余的条目，将结果裁切至最短可迭代对象的长度：
 

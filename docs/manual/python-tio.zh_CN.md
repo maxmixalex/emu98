@@ -1,12 +1,12 @@
 # 8. 输入与输出
 
-到目前为止我们已遇到过两种写入值的方式: 表达式语句和 `print()` 函数。在计算器上，表达式的值在 SHELL 中回显。脚本用 `print()` 输出结果。
+到目前为止我们已遇到过两种写入值的方式: 表达式语句和 [`print()`](python-11-builtins.zh_CN.md#api-print) 函数。在计算器上，表达式的值在 SHELL 中回显。脚本用 `print()` 输出结果。
 
 <a id="section-1"></a>
 
 ## 8.1. str 和 repr
 
-如果不需要花哨的输出，只想快速显示变量进行调试，可以用 `repr()` 或 `str()` 函数把值转化为字符串。
+如果不需要花哨的输出，只想快速显示变量进行调试，可以用 [`repr()`](python-11-builtins.zh_CN.md#api-repr) 或 [`str()`](python-11-builtins.zh_CN.md#api-str) 函数把值转化为字符串。
 
 `str()` 函数返回供人阅读的值，`repr()` 则生成适于解释器读取的值。对于没有支持供人阅读展示结果的对象， `str()` 返回与 `repr()` 相同的值。 一般情况下，数字、列表或字典等结构的值，使用这两个函数输出的表现形式是一样的。 字符串有两种不同的表现形式。
 
@@ -35,14 +35,14 @@ The value of x is 32.5, and y is 40000...
 
 ## 8.2. 字符串的 format() 方法
 
-`str.format()` 方法的基本用法如下所示：
+[`str.format()`](python-12-methods.zh_CN.md#api-str.format) 方法的基本用法如下所示：
 
 ```pycon
 >>> print('We are the {} who say "{}!"'.format('knights', 'Ni'))
 We are the knights who say "Ni!"
 ```
 
-花括号及之内的字符（称为格式字段）被替换为传递给 `str.format()` 方法的对象。花括号中的数字表示传递给 `str.format()` 方法的对象所在的位置。
+花括号及之内的字符（称为格式字段）被替换为传递给 [`str.format()`](python-12-methods.zh_CN.md#api-str.format) 方法的对象。花括号中的数字表示传递给 `str.format()` 方法的对象所在的位置。
 
 ```pycon
 >>> print('{0} and {1}'.format('spam', 'eggs'))
@@ -51,7 +51,7 @@ spam and eggs
 eggs and spam
 ```
 
-`str.format()` 方法中使用关键字参数名引用值。
+[`str.format()`](python-12-methods.zh_CN.md#api-str.format) 方法中使用关键字参数名引用值。
 
 ```python
 print('This {food} is {adjective}.'.format(
@@ -101,7 +101,7 @@ for x in range(1, 11):
 
 ## 8.3. 从键盘读取数据
 
-`input` 显示提示，读入以 [[key:EXE]] 提交的一行，返回去掉行结束符的字符串。站号 `025` 的前导零是标识符的一部分，保留为字符串即可。要用高度做算术运算，先将其转换为整数。
+[`input`](python-11-builtins.zh_CN.md#api-input) 显示提示，读入以 [[key:EXE]] 提交的一行，返回去掉行结束符的字符串。站号 `025` 的前导零是标识符的一部分，保留为字符串即可。要用高度做算术运算，先将其转换为整数。
 
 ```python
 station = input("Station? ")
@@ -109,7 +109,7 @@ height = int(input("Height mm? "))
 print(station, "{:.3f} m".format(height / 1000))
 ```
 
-同一行可以输入多个字段。`split(",")` 按逗号分割字符串。以下代码要求输入恰好两个整数，例如 `14,28`。字段数不符或整数转换失败都会引发 `ValueError`。
+同一行可以输入多个字段。`split(",")` 按逗号分割字符串。以下代码要求输入恰好两个整数，例如 `14,28`。字段数不符或整数转换失败都会引发 [`ValueError`](python-12-types-exceptions.zh_CN.md#api-ValueError)。
 
 ```python
 x, y = input("x,y? ").split(",")
@@ -120,7 +120,7 @@ print(int(x) + int(y))
 
 ## 8.4. 从模块读取数据
 
-计算器中的 `open` 不提供桌面 Python 的普通文件流接口。对于多次运行都要使用的一组固定数据，可以将它单独保存为 Python 模块。例如，将下列定义保存为 `levels.py`。
+计算器中的 [`open`](python-11-builtins.zh_CN.md#api-open) 不提供桌面 Python 的普通文件流接口。对于多次运行都要使用的一组固定数据，可以将它单独保存为 Python 模块。例如，将下列定义保存为 `levels.py`。
 
 ```python
 sites = [("025", 780), ("026", 912), ("031", 568)]

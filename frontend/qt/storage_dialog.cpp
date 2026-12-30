@@ -1,3 +1,4 @@
+#include "validated_input.hpp"
 #include "rom_dialogs.hpp"
 #include <QSaveFile>
 #include "resource_library.hpp"
@@ -52,7 +53,7 @@
 #include <QTemporaryFile>
 #include <QFileInfo>
 #include <QDropEvent>
-#include <QHoverEvent>
+#include <QPainterPath>
 #include <QDragEnterEvent>
 #include <QMimeData>
 #include <QPersistentModelIndex>
@@ -69,6 +70,27 @@
 #include <utility>
 
 namespace emu98::desktop {
+QIcon sd_card_icon() {
+    QPixmap image(64, 64);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPainterPath path;
+    path.moveTo(10, 6);
+    path.lineTo(40, 6);
+    path.lineTo(54, 20);
+    path.lineTo(54, 59);
+    path.lineTo(10, 59);
+    path.closeSubpath();
+    p.setBrush(QColor(47, 85, 133));
+    p.setPen(QPen(QColor(35, 53, 79), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawPath(path);
+    for (int x = 15; x < 40; x += 7)
+        p.fillRect(x, 10, 4, 13, QColor(255, 199, 81));
+    p.fillRect(15, 31, 34, 21, QColor(236, 243, 248));
+    p.fillRect(15, 31, 34, 6, QColor(66, 162, 221));
+    return QIcon(image);
+}
 class CapacityChart final : public QWidget {
   public:
     explicit CapacityChart(QWidget* parent) : QWidget(parent) {
@@ -170,14 +192,7 @@ class StorageDropTree final : public QTreeWidget {
             return;
         target_ = index;
         expand_timer_.stop();
-        // Use the same hover-index machinery as normal mouse movement. A
-        // native selection is not a hover and can obscure the platform style's
-        // MouseOver feedback. Do not alter the user's export/delete selection.
-        const auto pos = item ? visualItemRect(item).center() : QPoint(-1, -1);
-        QHoverEvent event(item ? QEvent::HoverMove : QEvent::HoverLeave, QPointF(pos),
-                          QPointF(viewport()->mapToGlobal(pos)), QPointF(previous_hover_));
-        QTreeWidget::viewportEvent(&event);
-        previous_hover_ = pos;
+        viewport()->update();
         hovering_ = item != nullptr;
         if (item && item->childCount() && !item->isExpanded())
             expand_timer_.start();
@@ -186,7 +201,21 @@ class StorageDropTree final : public QTreeWidget {
   private:
     QString message_;
     QPersistentModelIndex target_;
-    QPoint previous_hover_{-1, -1};
+    void drawRow(QPainter* painter, const QStyleOptionViewItem& option,
+                 const QModelIndex& index) const override {
+        QTreeWidget::drawRow(painter, option, index);
+        if (index != target_)
+            return;
+        painter->save();
+        const auto outline = palette().highlight().color();
+        auto tint = outline;
+        tint.setAlpha(55);
+        const auto row = option.rect.adjusted(0, 0, -1, -1);
+        painter->setBrush(tint);
+        painter->setPen(outline);
+        painter->drawRect(row);
+        painter->restore();
+    }
     bool hovering_ = false;
     QTimer expand_timer_;
 };
@@ -649,6 +678,19 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     });
     tree_->setAlternatingRowColors(true);
     layout->addWidget(tree_, 1);
+    stale_banner_ = new QWidget(this);
+    stale_banner_->setObjectName(QStringLiteral("storage-stale-banner"));
+    auto* warning_row = new QHBoxLayout(stale_banner_);
+    warning_row->setContentsMargins(4, 2, 4, 2);
+    auto* warning_icon = new QLabel(stale_banner_);
+    warning_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning).pixmap(18, 18));
+    warning_row->addWidget(warning_icon);
+    auto* warning =
+        caption(new QLabel(stale_banner_), "Storage has changed. Refresh to see the latest files.");
+    warning->setWordWrap(true);
+    warning_row->addWidget(warning, 1);
+    stale_banner_->hide();
+    layout->addWidget(stale_banner_);
     capacity_panel_ = new QWidget(this);
     auto* capacity_layout = new QVBoxLayout(capacity_panel_);
     capacity_layout->setContentsMargins(0, 4, 0, 4);
@@ -879,8 +921,8 @@ void StoragePanel::set_mount_action(QAction* action) {
     connect(action, &QAction::changed, this, [this] { update_controls(); });
 }
 void StoragePanel::set_sd_actions(QAction* create, QAction* attach, QAction* readonly,
-                                  QAction* export_image, QAction* eject) {
-    sd_actions_ = {create, attach, readonly, export_image, eject};
+                                  QAction* export_image, QAction* eject, QAction* mount) {
+    sd_actions_ = {create, attach, readonly, mount, export_image, eject};
 }
 
 void StoragePanel::set_sd_filename(const QString& name) {
@@ -908,7 +950,7 @@ void StoragePanel::refresh_media() {
     if (!sd_item_) {
         sd_item_ = new QTreeWidgetItem(tree_);
         sd_item_->setData(0, path_role, QStringLiteral("@sd"));
-        sd_item_->setIcon(0, style()->standardIcon(QStyle::SP_DriveFDIcon));
+        sd_item_->setIcon(0, sd_card_icon());
     }
     if (!state.sd_present) {
         sd_usage_.reset();
@@ -917,9 +959,10 @@ void StoragePanel::refresh_media() {
         sd_error_.clear();
     }
     const auto access = !state.sd_writable     ? ui("Read-only")
-                        : state.sd_file_backed ? ui("Direct write")
+                        : state.sd_file_backed ? QString{}
                                                : ui("Temporary");
-    sd_item_->setText(0, state.sd_present ? ui("SD card (%1)").arg(access) : ui("SD card"));
+    sd_item_->setText(0, state.sd_present && !access.isEmpty() ? ui("SD card (%1)").arg(access)
+                                                               : ui("SD card"));
     sd_item_->setText(1, state.sd_present ? display_size(state.sd_capacity, size_style_)
                                           : ui("Not inserted"));
     auto tip = !state.sd_present      ? ui("Right-click to insert an SD card")
@@ -1134,8 +1177,7 @@ void StoragePanel::request_refresh() {
 
 void StoragePanel::update_refresh_indicator() {
     const bool warn = catalog_stale_ && !auto_refresh_->isChecked();
-    refresh_->setIcon(
-        style()->standardIcon(warn ? QStyle::SP_MessageBoxWarning : QStyle::SP_BrowserReload));
+    stale_banner_->setVisible(warn);
     refresh_->setToolTip(warn ? ui("Storage has changed. Refresh to see the latest files.")
                               : ui("Refresh"));
 }
@@ -2069,8 +2111,12 @@ void StoragePanel::paste_selected() {
             };
             if (!valid(name)) {
                 bool accepted = false;
-                name = QInputDialog::getText(this, ui("Copy"), ui("Choose a new filename"),
-                                             QLineEdit::Normal, name, &accepted);
+                name = input_name(this, ui("Copy"), ui("Choose a new filename"), name, &accepted,
+                                  [&](const QString& candidate) {
+                                      return valid(fat ? candidate : candidate.toUpper())
+                                                 ? QString{}
+                                                 : ui("Invalid or existing filename");
+                                  });
                 if (!accepted)
                     return false;
                 if (!fat)
@@ -2238,42 +2284,21 @@ void StoragePanel::export_selected() {
     update_controls();
 }
 
+static QString fat_name_error(const QString& text) {
+    if (text.contains('/') || text.contains('\\'))
+        return ui("A name cannot contain path separators.");
+    const auto parsed = fat_storage_path(text.toStdString());
+    return parsed && parsed->size() == 1 ? QString{}
+                                         : ui("Use up to 255 characters. Avoid reserved characters "
+                                              "and trailing spaces or dots.");
+}
 static std::optional<std::string> fat_name_dialog(QWidget* parent, const QString& title,
                                                   const QString& initial = {}) {
-    QDialog dialog(parent);
-    dialog.setWindowTitle(title);
-    dialog.setObjectName(QStringLiteral("storage-fat-name"));
-    auto* layout = new QVBoxLayout(&dialog);
-    layout->addWidget(new QLabel(ui("New name"), &dialog));
-    auto* field = new QLineEdit(initial, &dialog);
-    field->selectAll();
-    layout->addWidget(field);
-    auto* error = new QLabel(&dialog);
-    error->setWordWrap(true);
-    layout->addWidget(error);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    layout->addWidget(buttons);
-    const auto check = [&] {
-        const auto text = field->text();
-        const auto parsed = fat_storage_path(text.toStdString());
-        const bool valid = parsed && parsed->size() == 1;
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(valid && text != initial);
-        if (!valid && !text.isEmpty()) {
-            error->setText(text.contains('/') || text.contains('\\')
-                               ? ui("A name cannot contain path separators.")
-                               : ui("Use up to 255 characters. Avoid reserved characters and "
-                                    "trailing spaces or dots."));
-        }
-        error->setVisible(!valid && !text.isEmpty());
-    };
-    QObject::connect(field, &QLineEdit::textChanged, &dialog, check);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    check();
-    dialog.setMinimumWidth(320);
-    if (dialog.exec() != QDialog::Accepted)
+    const auto name = input_name(parent, title, ui("New name"), initial, nullptr, fat_name_error,
+                                 QStringLiteral("storage-fat-name"));
+    if (name.isEmpty() || name == initial)
         return std::nullopt;
-    return field->text().toStdString();
+    return name.toStdString();
 }
 
 void StoragePanel::create_directory() {
@@ -2281,8 +2306,8 @@ void StoragePanel::create_directory() {
         return;
     if (auto directory = sd_destination()) {
         bool ok = false;
-        const auto name = QInputDialog::getText(this, ui("New folder…"), ui("New name"),
-                                                QLineEdit::Normal, {}, &ok);
+        const auto name =
+            input_name(this, ui("New folder…"), ui("New name"), {}, &ok, fat_name_error);
         if (ok && !name.isEmpty()) {
             directory->push_back(name.toStdU16String());
             start_sd_edit(
@@ -2301,18 +2326,18 @@ void StoragePanel::create_directory() {
     }
     bool ok = false;
     const auto name =
-        QInputDialog::getText(this, ui("New folder…"),
-                              ui("Folder name (1-8 ASCII letters, digits or underscores)"),
-                              QLineEdit::Normal, {}, &ok)
+        input_name(this, ui("New folder…"),
+                   ui("Folder name (1-8 ASCII letters, digits or underscores)"), {}, &ok,
+                   [](const QString& value) {
+                       return component(value.trimmed().toUpper().toStdString(), 8)
+                                  ? QString{}
+                                  : ui("Invalid folder name");
+                   })
             .trimmed()
             .toUpper();
     if (!ok)
         return;
     const auto guest = name.toStdString();
-    if (!component(guest, 8)) {
-        QMessageBox::warning(this, ui("New folder…"), ui("Invalid folder name"));
-        return;
-    }
     start_edit({StorageEdit::create_directory, {guest}});
 }
 
@@ -2353,8 +2378,8 @@ void StoragePanel::rename_selected() {
     if (auto item = sd_item_selection(); item && !item->path.empty()) {
         bool ok = false;
         const auto next =
-            QInputDialog::getText(this, ui("Rename…"), ui("New name"), QLineEdit::Normal,
-                                  QString::fromStdU16String(item->path.back()), &ok);
+            input_name(this, ui("Rename…"), ui("New name"),
+                       QString::fromStdU16String(item->path.back()), &ok, fat_name_error);
         if (ok && !next.isEmpty() && next.toStdU16String() != item->path.back())
             start_sd_edit(
                 {{SdEdit::rename, std::move(item->path), next.toStdU16String(), {}, item->size}});
@@ -2375,18 +2400,20 @@ void StoragePanel::rename_selected() {
         return;
     }
     bool ok = false;
-    const auto next = QInputDialog::getText(this, ui("Rename…"), ui("New name"), QLineEdit::Normal,
-                                            QString::fromStdString(name), &ok)
-                          .trimmed()
-                          .toUpper()
-                          .toStdString();
+    const auto next =
+        input_name(this, ui("Rename…"), ui("New name"), QString::fromStdString(name), &ok,
+                   [&](const QString& value) {
+                       const auto proposed = value.trimmed().toUpper().toStdString();
+                       const bool valid = selection->edit == StorageEdit::rename_directory
+                                              ? component(proposed, 8)
+                                              : filename_component(proposed);
+                       return valid ? QString{} : ui("Invalid name");
+                   })
+            .trimmed()
+            .toUpper()
+            .toStdString();
     if (!ok || next == name)
         return;
-    if (!(selection->edit == StorageEdit::rename_directory ? component(next, 8)
-                                                           : filename_component(next))) {
-        QMessageBox::warning(this, ui("Rename…"), ui("Invalid name"));
-        return;
-    }
     selection->paths.push_back(slash == std::string::npos ? next
                                                           : source.substr(0, slash + 1) + next);
     start_edit(std::move(*selection));

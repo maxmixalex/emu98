@@ -11,6 +11,7 @@ These built-in shortcuts apply while the source editor has focus.
 | Action | Control |
 | --- | --- |
 | Open the reference for the current symbol | F1 |
+| [Find and replace](python-17-editor.en.md#section-7) | Ctrl+F / Ctrl+H |
 | Request suggestions | Ctrl+Space |
 | Visit the next or previous diagnostic | F8 / Shift+F8 |
 | Indent or unindent selected lines | Tab / Shift+Tab |
@@ -64,7 +65,7 @@ Select a scheme per language on the editor page in settings. The scheme manager 
 
 ## Inlay type hints
 
-Enable inlay type hints under **Preferences → Editor → Python**. Open the current CASIO Python scheme under **Color schemes** to change hint foreground, background and font style. Hints follow analysis and are excluded from copied text, searches and program transfers.
+Enable inlay type hints under **Preferences → Editor → Python**. Open the current MicroPython scheme under **Color schemes** to change hint foreground, background and font style. Hints follow analysis and are excluded from copied text, searches and program transfers.
 
 An inlay displays an inference. For example, `count` in `count = 3` is an integer, while `avg` in `avg = total / count` is normally a float even if the two integers divide evenly. Writing the displayed type into the source as `count: int = 3` changes the grammar of the program. See [runtime limitations](python-16-types.en.md#section-3) for variable annotations on the calculator.
 
@@ -87,3 +88,11 @@ A name can have several origins. The statement `from math import sqrt as root` b
 The scheme manager can assign installed fonts to ordinary text, comments, functions, parameters and inline type hints separately. Unset categories inherit the text font. If a font is absent on another computer the editor uses a fallback. These choices affect display only.
 
 An `.e98editor` file uses `fontName` for the font family and `fontStyle` for styling. To compare one token category, copy a built-in Catppuccin or Rosé Pine scheme to a user scheme and edit the copy.
+
+<a id="section-7"></a>
+
+## Find and replace
+
+Press Ctrl+F to search the current file or Ctrl+H to show the replacement field. F3 moves to the next match and Shift+F3 to the previous one. In the replacement field, Enter replaces the current match and Ctrl+Alt+Enter replaces all matches. Esc returns to the source.
+
+The find bar offers case, whole-word and regular expression options. To change names such as `sample_12` and `sample_37` to `reading_12` and `reading_37`, enable regular expressions, search for `sample_([0-9]+)` and replace with `reading_$1`. The replacement uses `$1` for the text matched by the first capturing group.

@@ -4,7 +4,7 @@
 
 ## 11.1. Iterators
 
-Most container objects can be looped over using a `for` statement.
+Most container objects can be looped over using a [`for`](python-07-flow.en.md#section-2) statement.
 
 ```python
 for element in [1, 2, 3]:
@@ -17,7 +17,7 @@ for char in "123":
     print(char)
 ```
 
-This style of access is clear, concise and convenient. Behind the scenes `for` calls `iter()` on the container. The function returns an iterator object with a method `__next__()` that provides access to successive elements. Once the elements are exhausted the method raises `StopIteration` to terminate the loop. You can call it through the built-in function `next()`.
+This style of access is clear, concise and convenient. Behind the scenes `for` calls [`iter()`](python-11-builtins.en.md#api-iter) on the container. The function returns an iterator object with a method `__next__()` that provides access to successive elements. Once the elements are exhausted the method raises [`StopIteration`](python-12-types-exceptions.en.md#api-StopIteration) to terminate the loop. You can call it through the built-in function [`next()`](python-11-builtins.en.md#api-next).
 
 ```pycon
 >>> s = 'abc'
@@ -66,7 +66,7 @@ s
 
 ## 11.2. Generators
 
-Generators are a simple and powerful tool for creating iterators. They are written like regular functions but use `yield` to return data. Each call to `next()` resumes execution where it left off, with all the data values remembered. Here is a simple example.
+Generators are a simple and powerful tool for creating iterators. They are written like regular functions but use [`yield`](python-06-statements.en.md#section-6) to return data. Each call to [`next()`](python-11-builtins.en.md#api-next) resumes execution where it left off, with all the data values remembered. Here is a simple example.
 
 ```python
 def reverse(data):
@@ -88,7 +88,7 @@ Anything that can be done with a generator can also be done with a class-based i
 
 Local variables and execution state are also saved automatically between calls. This makes the function easier to write and much clearer than an approach relying on instance variables such as `self.index` and `self.data`.
 
-When a generator terminates it automatically raises `StopIteration`. These features together make creating an iterator as easy as writing a regular function.
+When a generator terminates it automatically raises [`StopIteration`](python-12-types-exceptions.en.md#api-StopIteration). These features together make creating an iterator as easy as writing a regular function.
 
 <a id="section-3"></a>
 
@@ -123,7 +123,7 @@ A generator expression supplied as the sole argument to a function does not requ
 
 ## 11.4. Combining Iterators
 
-The `map` function applies a function to successive items. The `zip` function combines one item from each of several iterables into a tuple. Both return iterators, so one can supply the input for the other.
+The [`map`](python-11-builtins.en.md#api-map) function applies a function to successive items. The [`zip`](python-11-builtins.en.md#api-zip) function combines one item from each of several iterables into a tuple. Both return iterators, so one can supply the input for the other.
 
 ```python
 times = [8, 10, 12, 14]

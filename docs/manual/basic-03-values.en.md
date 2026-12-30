@@ -1,5 +1,7 @@
 # 3. Expressions and assignment
 
+An assignment makes the result of a calculation available to later statements. Its right-hand side must designate a destination that can hold that kind of value.
+
 ```text
 assignment ::= expression "→" target
 target     ::= variable | list_item | matrix_item | list | matrix | string_var
@@ -31,3 +33,25 @@ The **Imp Multi** setting can affect an implied product. Use `6÷(2×A)` for a d
 | `Fix`　`Sci`　`Norm` | Select decimal places, scientific significant digits or normal display. |
 | `Rnd` | Round to display precision. Display format alone retains extra internal digits. |
 | `Dec`　`Hex`　`Bin`　`Oct` | Select a base in base calculations. Lowercase bit operations have distinct tokens. |
+
+## Exchanging two values
+
+After `A→B:B→A` both variables contain the original value of A. The first assignment has already overwritten B. A temporary variable preserves both values.
+
+```basic
+A→T
+B→A
+T→B
+```
+
+T still holds the old value of A after the exchange. A caller can also read T if these statements run in a subprogram. Agree on which variables the subprogram may overwrite before using T as scratch space.
+
+## Elements and whole objects
+
+```basic
+{2,4,6}→List 1
+List 1[1]+List 1[3]→List 1[2]
+List 1◢
+```
+
+The braces construct a list. The first assignment replaces every element of List 1. The second writes only the existing second element, giving `{2,8,6}`. Indices start at 1. To address an element that does not yet exist, set the [dimensions](basic-10-arrays.en.md) first.

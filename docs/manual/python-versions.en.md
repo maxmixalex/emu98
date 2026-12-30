@@ -1,6 +1,6 @@
 # Versions and compatibility
 
-CASIO Python is based on MicroPython. The calculator operating system supplies the interpreter and built-in modules. Code completion and type checking run on the host computer and can recognize syntax and libraries unavailable on the calculator.
+The calculator operating system supplies the interpreter and built-in modules. Code completion and type checking run on the host computer and can recognize syntax and libraries unavailable on the calculator.
 
 <a id="section-1"></a>
 

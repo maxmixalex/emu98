@@ -2,7 +2,7 @@
 
 复合语句是包含其它语句（语句组）的语句；它们会以某种方式影响或控制所包含其它语句的执行。通常，复合语句会跨越多行，虽然在某些简单形式下整个复合语句也可能包含于一行之内。
 
-`if`, `while` 和 `for` 语句用来实现传统的控制流程构造。 `try` 语句为一组语句指定异常处理和/或清理代码，而 `with` 语句允许在一个代码块周围执行初始化和终结化代码。函数和类定义在语法上也属于复合语句。
+[`if`](python-07-flow.zh_CN.md#section-1), [`while`](python-07-flow.zh_CN.md#section-2) 和 [`for`](python-07-flow.zh_CN.md#section-2) 语句用来实现传统的控制流程构造。 [`try`](python-09-errors.zh_CN.md#section-2) 语句为一组语句指定异常处理和/或清理代码，而 [`with`](python-07-flow.zh_CN.md#section-4) 语句允许在一个代码块周围执行初始化和终结化代码。函数和类定义在语法上也属于复合语句。
 
 一条复合语句由一个或多个‘子句’组成。一个子句则包含一个句头和一个‘句体’。特定复合语句的子句头都处于相同的缩进层级。每个子句头以一个作为唯一标识的关键字开始并以一个冒号结束。子句体是由一个子句控制的一组语句。子句体可以是在子句头的冒号之后与其同处一行的一条或由分号分隔的多条简单语句，或者也可以是在其之后缩进的一行或多行语句。只有后一种形式的子句体才能包含嵌套的复合语句；以下形式是不合法的，这主要是因为无法分清某个后续的 `else` 子句应该属于哪个 `if` 子句：
 
@@ -10,7 +10,7 @@
 if test1: if test2: print(x)
 ```
 
-还要注意的是在这种情形下分号的绑定比冒号更紧密，因此在以下示例中，所有 `print()` 调用或者都不执行，或者都执行：
+还要注意的是在这种情形下分号的绑定比冒号更紧密，因此在以下示例中，所有 [`print()`](python-11-builtins.zh_CN.md#api-print) 调用或者都不执行，或者都执行：
 
 ```text
 if x < y < z: print(x); print(y); print(z)
@@ -27,7 +27,7 @@ with_stmt  ::= "with" item ("," item)* ":" suite
 item       ::= expression ["as" target]
 ```
 
-请注意语句总是以 `NEWLINE` 结束，之后可能跟随一个 `DEDENT`。还要注意可选的后续子句总是以一个不能作为语句开头的关键字作为开头，因此不会产生歧义（‘悬空的 `else`’问题在 Python 中是通过要求嵌套的 `if` 语句必须缩进来解决的)。
+请注意语句总是以 `NEWLINE` 结束，之后可能跟随一个 `DEDENT`。还要注意可选的后续子句总是以一个不能作为语句开头的关键字作为开头，因此不会产生歧义（‘悬空的 [`else`](python-07-flow.zh_CN.md#section-1)’问题在 Python 中是通过要求嵌套的 [`if`](python-07-flow.zh_CN.md#section-1) 语句必须缩进来解决的)。
 
 <a id="section-1"></a>
 
@@ -55,7 +55,7 @@ def first(values):
 print(first([]), first([0]))
 ```
 
-输入为空时，全程不会做下标运算。若交换前两个判断的顺序，空序列也会执行 `values[0]`，从而引发 `IndexError`。
+输入为空时，全程不会做下标运算。若交换前两个判断的顺序，空序列也会执行 `values[0]`，从而引发 [`IndexError`](python-12-types-exceptions.zh_CN.md#api-IndexError)。
 
 <a id="section-2"></a>
 
@@ -70,7 +70,7 @@ while_stmt ::= "while" expression ":" suite
 
 这将重复地检验表达式，并且如果其值为真就执行第一个子句体；如果表达式值为假（这可能在第一次检验时就发生）则如果 `else` 子句体存在就会被执行并终止循环。
 
-第一个子句体中的 `break` 语句在执行时将终止循环且不执行 `else` 子句体。第一个子句体中的 `continue` 语句在执行时将跳过子句体中的剩余部分并返回检验表达式。
+第一个子句体中的 [`break`](python-06-statements.zh_CN.md#section-7) 语句在执行时将终止循环且不执行 `else` 子句体。第一个子句体中的 [`continue`](python-06-statements.zh_CN.md#section-7) 语句在执行时将跳过子句体中的剩余部分并返回检验表达式。
 
 `for` 语句用于对序列（例如字符串、元组或列表）或其他可迭代对象中的元素进行迭代：
 
@@ -81,7 +81,7 @@ for_stmt ::= "for" target_list "in" expression_list ":" suite
 
 对 `in` 之后的表达式列表求值一次，得到一个可迭代对象。循环依次把各项赋给目标列表并执行语句体。迭代器耗尽时，执行可选的 `else` 子句。
 
-第一个子句体中的 `break` 语句在执行时将终止循环且不执行 `else` 子句体。第一个子句体中的 `continue` 语句在执行时将跳过子句体中的剩余部分并转往下一项继续执行，或者在没有下一项时转往 `else` 子句执行。
+第一个子句体中的 [`break`](python-06-statements.zh_CN.md#section-7) 语句在执行时将终止循环且不执行 `else` 子句体。第一个子句体中的 [`continue`](python-06-statements.zh_CN.md#section-7) 语句在执行时将跳过子句体中的剩余部分并转往下一项继续执行，或者在没有下一项时转往 `else` 子句执行。
 
 for 循环会对目标列表中的变量进行赋值。这将覆盖之前对这些变量的所有赋值，包括在 for 循环体中的赋值：
 
@@ -93,7 +93,7 @@ for i in range(10):
                       # 所覆盖
 ```
 
-目标列表中的名称在循环结束时不会被删除，但是如果序列为空，则它们将根本不会被循环所赋值。提示：内置类型 `range()` 代表由整数组成的不可变算术序列。例如，迭代 `range(3)` 将依次产生 0, 1 和 2。
+目标列表中的名称在循环结束时不会被删除，但是如果序列为空，则它们将根本不会被循环所赋值。提示：内置类型 [`range()`](python-11-builtins.zh_CN.md#api-range) 代表由整数组成的不可变算术序列。例如，迭代 `range(3)` 将依次产生 0, 1 和 2。
 
 | 形式 | 规则 |
 | --- | --- |
@@ -135,7 +135,7 @@ print(used, number)  # [1, 2] -1
 
 ## 8.3. 循环的 else 子句
 
-当 `while` 的条件为假或 `for` 耗尽迭代器时执行 `else`，即使一次也未进入循环体。通过 `break` 离开时跳过该子句。
+当 `while` 的条件为假或 `for` 耗尽迭代器时执行 `else`，即使一次也未进入循环体。通过 [`break`](python-06-statements.zh_CN.md#section-7) 离开时跳过该子句。
 
 ```python
 n = 17
@@ -171,7 +171,7 @@ else:
 
 ## 8.4. with 语句
 
-`with` 语句将代码块的执行过程封装在上下文管理器定义的两个方法调用之间。这允许对普通的 `try`...`except`...`finally` 使用模式进行封装以方便地重用。
+`with` 语句将代码块的执行过程封装在上下文管理器定义的两个方法调用之间。这允许对普通的 [`try`](python-09-errors.zh_CN.md#section-2)...`except`...[`finally`](python-09-errors.zh_CN.md#section-5) 使用模式进行封装以方便地重用。
 
 带有一个“项目”的 `with` 语句的执行过程如下：
 
@@ -191,7 +191,7 @@ else:
 
 `with` 语句会保证如果 `__enter__()` 方法未发生错误地返回，则 `__exit__()` 将一定被调用。因此，如果在对目标列表赋值期间发生错误，它将被当作在语句体内部发生的错误来处理。
 
-正常离开时，`__exit__` 在 `self` 之后接收的三个参数均为 `None`。因异常离开时，这些参数描述所发生的异常。返回假值会让异常继续传播。如果 `__enter__` 自身引发异常，受保护的语句组还没开始，该管理器的退出方法不会执行。
+正常离开时，`__exit__` 在 `self` 之后接收的三个参数均为 [`None`](python-12-constants.zh_CN.md#api-None)。因异常离开时，这些参数描述所发生的异常。返回假值会让异常继续传播。如果 `__enter__` 自身引发异常，受保护的语句组还没开始，该管理器的退出方法不会执行。
 
 ```python
 class Mark:
@@ -241,7 +241,7 @@ except ValueError:
 classdef ::= "class" identifier ["(" [bases] ")"] ":" suite
 ```
 
-类定义是一条可执行语句。其中继承列表通常给出基类的列表，列表中的每一项都应当被求值为一个允许子类的类对象。没有继承列表的类默认继承自基类 `object`；因此：
+类定义是一条可执行语句。其中继承列表通常给出基类的列表，列表中的每一项都应当被求值为一个允许子类的类对象。没有继承列表的类默认继承自基类 [`object`](python-11-builtins.zh_CN.md#api-object)；因此：
 
 ```text
 class Foo:
@@ -306,7 +306,7 @@ g = Fixed()
 print(g.doubled())  # 14
 ```
 
-`Gauge` 里没有 `read` 的定义。类体执行时只建立 `doubled`，实际的属性查找要等到调用这个方法时才发生。直接调用 `Gauge().doubled()` 会在求值 `self.read` 时引发 `AttributeError`。
+`Gauge` 里没有 `read` 的定义。类体执行时只建立 `doubled`，实际的属性查找要等到调用这个方法时才发生。直接调用 `Gauge().doubled()` 会在求值 `self.read` 时引发 [`AttributeError`](python-12-types-exceptions.zh_CN.md#api-AttributeError)。
 
 - [8.7. 函数定义与调用](python-08-functions.zh_CN.md)
 

@@ -74,13 +74,13 @@ for i in range(4):
 print(abs(z))
 ```
 
-The points are `(3, 4)`, `(-4, 3)`, `(-3, -4)` and `(4, -3)`. Four rotations return to the starting point. The built-in `abs` accepts a complex number and returns its magnitude, here `5.0`. Real functions such as `math.sqrt` require real arguments.
+The points are `(3, 4)`, `(-4, 3)`, `(-3, -4)` and `(4, -3)`. Four rotations return to the starting point. The built-in [`abs`](python-11-builtins.en.md#api-abs) accepts a complex number and returns its magnitude, here `5.0`. Real functions such as [`math.sqrt`](python-13-math.en.md#api-math.sqrt) require real arguments.
 
 <a id="section-4"></a>
 
 ## 12.4. The dir() Function
 
-The built-in function `dir` lists names defined by a module. This generator expression selects names in `math` beginning with `si` and the call to `sorted` displays them alphabetically.
+The built-in function [`dir`](python-11-builtins.en.md#api-dir) lists names defined by a module. This generator expression selects names in `math` beginning with `si` and the call to [`sorted`](python-11-builtins.en.md#api-sorted) displays them alphabetically.
 
 ```pycon
 >>> import math
@@ -88,4 +88,4 @@ The built-in function `dir` lists names defined by a module. This generator expr
 ['sin', 'sinh']
 ```
 
-The list of names does not give function signatures. Consult the [Library Reference](python-library.en.md) for arguments, return values and exceptions. For the graphics modules available on each calculator, see [Graphics and display](python-graphics.en.md).
+The list of names does not give function signatures. Consult the [Python Standard Library](python-library.en.md) for arguments, return values and exceptions. For the graphics modules available on each calculator, see [Graphics and display](python-graphics.en.md).

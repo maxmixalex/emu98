@@ -1,6 +1,6 @@
-# Language reference
+# The Python Language Reference
 
-This reference describes the syntax and core semantics of CASIO Python. Formal notation is used for lexical and syntactic rules. Evaluation, name binding and exception handling are described in prose. The [Library reference](python-library.en.md) covers built-in functions, types and modules.
+This reference describes the syntax and core semantics of MicroPython. Formal notation is used for lexical and syntactic rules. Evaluation, name binding and exception handling are described in prose. For descriptions of built-ins and modules see [The Python Built-in Objects Reference](python-builtins.en.md) and [The Python Standard Library](python-library.en.md).
 
 - [1. Introduction](python-01-files.en.md)
 

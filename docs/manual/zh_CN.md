@@ -30,4 +30,4 @@
 
 ## 编程参考
 
-[E98MACRO BASIC](macro.zh_CN.md)　[CASIO BASIC](basic.zh_CN.md)　CASIO Python
+[e98macro BASIC](macro.zh_CN.md)　[Casio BASIC](basic.zh_CN.md)　MicroPython

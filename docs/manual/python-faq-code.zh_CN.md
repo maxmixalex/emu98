@@ -4,9 +4,9 @@
 
 ## 为什么 input 得到的 12 加 3 会出错？
 
-对于整数，可使用内置的 `int()` 类型构造器，例如 `int('144') == 144`。 类似地，可使用 `float()` 转换为浮点数，例如 `float('144') == 144.0`。
+对于整数，可使用内置的 [`int()`](python-11-builtins.zh_CN.md#api-int) 类型构造器，例如 `int('144') == 144`。 类似地，可使用 [`float()`](python-11-builtins.zh_CN.md#api-float) 转换为浮点数，例如 `float('144') == 144.0`。
 
-默认情况下，这些操作会将数字按十进制来解读，因此 `int('0144') == 144` 为真值，而 `int('0x144')` 会引发 `ValueError`。`int(string, base)` 接受第二个可选参数指定转换的基数，例如 `int( '0x144', 16) == 324`。如果指定基数为 0，则按 Python 规则解读数字：前缀 '0o' 表示八进制，而 '0x' 表示十六进制。
+默认情况下，这些操作会将数字按十进制来解读，因此 `int('0144') == 144` 为真值，而 `int('0x144')` 会引发 [`ValueError`](python-12-types-exceptions.zh_CN.md#api-ValueError)。`int(string, base)` 接受第二个可选参数指定转换的基数，例如 `int( '0x144', 16) == 324`。如果指定基数为 0，则按 Python 规则解读数字：前缀 '0o' 表示八进制，而 '0x' 表示十六进制。
 
 `input` 返回文本。`"12" + "3"` 会拼成 `"123"`，`"12" + 3` 则引发 `TypeError`。要做加法，应先用 `int` 或 `float` 转换。格式错误会引发 `ValueError`。参见[输入检查](python-terrors.zh_CN.md#section-2)。
 

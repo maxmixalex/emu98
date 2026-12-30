@@ -21,13 +21,13 @@ fib(2000)
 0 1 1 2 3 5 8 13 21 34 55 89 144 233 377 610 987 1597
 ```
 
-The keyword `def` introduces a function definition. It must be followed by a function name and the parenthesised list of formal parameters. The statements that form the body start on the next line and must be indented.
+The keyword [`def`](python-08-functions.en.md#section-1) introduces a function definition. It must be followed by a function name and the parenthesised list of formal parameters. The statements that form the body start on the next line and must be indented.
 
 The first statement of a function body can optionally be a string literal. This is the function’s documentation string or docstring. It can be used to produce documentation and is visible to anyone reading the source.
 
-Execution of a function introduces a local symbol table. Variable assignments in the function are stored there. References first look there, then in the local symbol tables of enclosing functions, then in the global symbol table, and finally in the table of built-in names. To assign directly to an outer binding, declare it `global` or `nonlocal` as appropriate.
+Execution of a function introduces a local symbol table. Variable assignments in the function are stored there. References first look there, then in the local symbol tables of enclosing functions, then in the global symbol table, and finally in the table of built-in names. To assign directly to an outer binding, declare it [`global`](python-06-statements.en.md#section-8) or `nonlocal` as appropriate.
 
-The actual arguments to a call are introduced in the local symbol table of the called function. The value passed is always an object reference. When a function calls another function, a new local table is created for that call.
+The actual arguments to a call are introduced in the local symbol table of the called function. The value passed is always an object reference.[^1] When a function calls another function, a new local table is created for that call.
 
 A function definition associates its name with a function object in the current symbol table. Other names can refer to this same object and can also be used to call the function.
 
@@ -37,7 +37,7 @@ A function definition associates its name with a function object in the current 
 0 1 1 2 3 5 8 13 21 34 55 89
 ```
 
-Even a function with no `return` statement returns a value. That value is called `None`. The interpreter normally suppresses the display of a lone `None` result, but it can be seen using `print()`.
+Even a function with no [`return`](python-06-statements.en.md#section-6) statement returns a value. That value is called [`None`](python-12-constants.en.md#api-None). The interpreter normally suppresses the display of a lone `None` result, but it can be seen using [`print()`](python-11-builtins.en.md#api-print).
 
 ```pycon
 >>> fib(0)
@@ -114,7 +114,7 @@ The example prints `5`.
 
 ## 5.3. Mutable Default Values
 
-A default is evaluated once. This matters when the value is a可变object such as a list, dictionary or class instance. For example, the following function accumulates the arguments passed to it in successive calls.
+A default is evaluated once. This matters when the value is a mutable object such as a list, dictionary or class instance. For example, the following function accumulates the arguments passed to it in successive calls.
 
 ```python
 def f(a, L=[]):
@@ -158,7 +158,7 @@ def parrot(voltage, state='a stiff', action='voom', type='Norwegian Blue'):
     print("-- It's", state, "!")
 ```
 
-It accepts one required argument (`voltage`) and three optional arguments (`state`, `action` and `type`). All of these calls are valid.
+It accepts one required argument (`voltage`) and three optional arguments (`state`, `action` and [`type`](python-11-builtins.en.md#api-type)). All of these calls are valid.
 
 ```text
 parrot(1000)
@@ -187,7 +187,7 @@ def function(a):
 function(0, a=0)
 ```
 
-The first argument already supplies `a`. Passing `a=0` as well raises `TypeError`.
+The first argument already supplies `a`. Passing `a=0` as well raises [`TypeError`](python-12-types-exceptions.en.md#api-TypeError).
 
 <a id="section-5"></a>
 
@@ -207,7 +207,7 @@ earth/mars/venus
 earth.mars.venus
 ```
 
-The reverse situation occurs when the arguments are already in a list or tuple but the function expects separate positional arguments. For example, `range()` expects separate start and stop values. Use `*` to unpack a list or tuple in a call.
+The reverse situation occurs when the arguments are already in a list or tuple but the function expects separate positional arguments. For example, [`range()`](python-11-builtins.en.md#api-range) expects separate start and stop values. Use `*` to unpack a list or tuple in a call.
 
 ```pycon
 >>> list(range(3, 6))
@@ -236,7 +236,7 @@ parrot(**d)
 
 ## 5.6. Lambda Expressions
 
-Small anonymous functions are created with the `lambda` keyword. The function `lambda a, b: a+b` returns the sum of its arguments. Lambda expressions can be used wherever a function object is required. They are syntactically restricted to a single expression. Like nested functions, they can refer to variables from the enclosing scope.
+Small anonymous functions are created with the [`lambda`](python-08-functions.en.md#section-4) keyword. The function `lambda a, b: a+b` returns the sum of its arguments. Lambda expressions can be used wherever a function object is required. They are syntactically restricted to a single expression. Like nested functions, they can refer to variables from the enclosing scope.
 
 ```python
 def make_incrementor(n):
@@ -251,7 +251,7 @@ print(f(1))
 43
 ```
 
-The example returns a function. Another use is to pass a small function as an argument, for example to supply the sort key for `list.sort()`.
+The example returns a function. Another use is to pass a small function as an argument, for example to supply the sort key for [`list.sort()`](python-12-methods.en.md#api-list.sort).
 
 ```pycon
 >>> pairs = [(1, 'one'), (2, 'two'), (3, 'three'), (4, 'four')]
@@ -283,3 +283,7 @@ def fib2(n):
         a, b = b, a + b
     return result
 ```
+
+**Footnotes**
+
+[^1]: *Call by object reference* is another description. If a mutable object is passed, the caller sees any changes the function makes to it, such as inserting an item into a list.

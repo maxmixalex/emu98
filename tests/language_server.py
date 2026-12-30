@@ -486,8 +486,12 @@ spx
         t.send(
             name, "textDocument/completion", textDocument=doc, position=lsp_position(script, line)
         )
+    for name, prefix in (("forward", "t.forw"), ("scatter", "plt.scat")):
+        t.send(name, "textDocument/hover", textDocument=doc, position=lsp_position(script, prefix))
     t.send("issues", "textDocument/diagnostic", textDocument=doc)
     results = t.run(exe)
+    assert "pen is down" in results["forward"]["contents"][1], results["forward"]
+    assert "xlist and ylist" in results["scatter"]["contents"][1], results["scatter"]
     labels = {
         key: {item["label"] for item in results[key]}
         for key in ("math", "random", "turtle", "plot")

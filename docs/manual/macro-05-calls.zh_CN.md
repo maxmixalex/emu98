@@ -1,10 +1,22 @@
-# 5. 子过程定义与调用
+# 5. 子过程与宏的结束
 
-```text
-sub_def   ::= "SUB" name nl suite "END SUB" nl
-call_stmt ::= "CALL" name
-stop_stmt ::= "STOP"
+需要反复输入相同的一段内容时，可以给这段操作取一个名字，写成子过程。每次调用执行同一份定义，返回后从调用处的下一行继续。
+
+在 RUN-MAT 的空白输入行计算 `12 × 12`，可以把输入两位数的操作写成一个子过程。
+
+```basic
+CALL Enter12
+TAP *
+CALL Enter12
+TAP EXE
+
+SUB Enter12
+    TAP 1
+    TAP 2
+END SUB
 ```
+
+第一次执行 `END SUB`，控制返回到 `TAP *`。第二次返回到 `TAP EXE`。计算器显示 `144`。此后主程序遇到 `SUB Enter12`，跳过整个定义并到达文件末尾。因此，计算结果后面不会多出一次 `12`。
 
 ## SUB
 
@@ -14,37 +26,48 @@ SUB name
 END SUB
 ```
 
-在文件最外层定义一个无参数过程。执行主程序遇到定义时跳过整个块。定义可以写在调用之后。名称遵守[标识符规则](macro-01-source.zh_CN.md)，在整个文件内唯一。
+`SUB` 在当前文件中定义一个无参数子过程。定义只能出现在最外层，可以放在第一次调用之前或之后。名称遵守[词法规则](macro-01-source.zh_CN.md)，在整个文件内有效。每个名称只能定义一次。没有跨文件调用，也没有形参、局部变量或返回值。
+
+子过程可以包含按键语句、等待、条件以及对其他子过程的调用。要使一个过程只在某个系列上执行，把 `CALL` 放在相应的 [`CASE`](macro-04-branches.zh_CN.md#select-case) 中，`SUB` 定义仍留在最外层。
 
 ## CALL
 
 `CALL name`
 
-保存下一行的位置，再进入同名过程。END SUB 恢复该位置。最多同时保留 16 个调用点。没有局部变量、参数列表或返回值。
+执行 `CALL` 时，解释器记下下一条语句的位置，转入指定子过程的第一行。到达 `END SUB` 时，解释器取回最近保存的位置并继续执行。连续调用同一过程任意多次只需一个返回位置。一个过程调用另一个过程时，才会同时占用多个位置。
 
-**错误**　未定义的过程、重名定义、嵌套定义以及直接或间接递归都会在运行前报错。即使调用写在不会执行的 IF 块内，也要通过检查。
+```basic
+CALL Product
+TAP EXE
+
+SUB Product
+    CALL Factor
+    TAP *
+    CALL Factor
+END SUB
+
+SUB Factor
+    TAP 6
+END SUB
+```
+
+这里最深的调用路径是主程序、`Product`、`Factor`，同时保存两个返回位置。实现最多允许 16 层调用。直接递归和间接递归都不允许。未定义的名称、重复定义和循环调用在重放开始前就会报告，即使它们位于未选中的条件分支中。
 
 ## STOP
 
 `STOP`
 
-结束整个宏，丢弃所有返回位置。若只需跳过当前过程的一部分，用 [IF](macro-04-branches.zh_CN.md#if) 包围那部分。主程序到达文件尾时也会正常结束。
-
-## 示例与执行轨迹
-
-在 RUN-MAT 的空白输入行重放。
+立即结束整个宏。无论执行了多少层 `CALL`，都不会再返回调用者。要结束子过程并让调用者继续，安排控制流到达 `END SUB` 即可。
 
 ```basic
-CALL Enter
-TAP EXE
+CALL CheckSeries
+TAP MENU
 
-SUB Enter
-    IF Calc.IsOn THEN
-        TAP 2
-        TAP +
-        TAP 3
+SUB CheckSeries
+    IF Calc.Rom.Series <> "GIII" THEN
+        STOP
     END IF
 END SUB
 ```
 
-开机时先执行第 1 行，进入 Enter，依次点按 2、+、3。END SUB 返回第 2 行，执行 `EXE`，结果为 5。若在第 8 行后加 STOP，最后的 `EXE` 就不会发送。关机时 IF 块会跳过，主程序仍发送 `EXE`。
+在 GIII 上，`CheckSeries` 到达 `END SUB`，主程序继续点按 [[key:MENU]]。在其他系列上，`STOP` 直接结束重放。这种写法适合把若干个宏共有的前置条件集中在一个过程内。若只需执行一组机型专用的操作，单个 `CASE` 通常更简明。

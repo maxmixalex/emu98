@@ -20,6 +20,7 @@ class QTreeWidget;
 class QTreeWidgetItem;
 
 namespace emu98::desktop {
+QIcon sd_card_icon();
 class CapacityChart;
 // Collect visible file rows selected directly or through their parent folder.
 std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);
@@ -61,7 +62,7 @@ class StoragePanel final : public QWidget {
     void set_display_options(int size_style, int filename_encoding);
     void set_mount_action(QAction* action);
     void set_sd_actions(QAction* create, QAction* attach, QAction* readonly, QAction* export_image,
-                        QAction* eject);
+                        QAction* eject, QAction* mount);
     void set_sd_filename(const QString& name);
     void refresh_media();
     void import_sd_root();
@@ -111,6 +112,7 @@ class StoragePanel final : public QWidget {
     std::vector<QAction*> sd_actions_;
     std::shared_ptr<std::atomic_bool> cancel_flag_;
     std::shared_ptr<std::atomic<StorageEditStage>> edit_stage_;
+    QWidget* stale_banner_ = nullptr;
     QPushButton* refresh_ = nullptr;
     QPushButton* export_ = nullptr;
     QPushButton* import_ = nullptr;

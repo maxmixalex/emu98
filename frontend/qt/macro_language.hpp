@@ -270,7 +270,7 @@ class LanguageModel {
             const auto row = source_.rows.value(n);
             problems_.append(Obj{{"range", span(n, 0, int(row.size()))},
                                  {"severity", 1},
-                                 {"source", "E98MACRO BASIC"},
+                                 {"source", "e98macro BASIC"},
                                  {"message", QString::fromUtf8(e.what())}});
         }
     }

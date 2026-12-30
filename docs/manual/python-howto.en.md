@@ -1,6 +1,6 @@
-# Topic guides
+# Python HOWTOs
 
-Each guide covers a specific programming task. The [library reference](python-library.en.md) describes individual functions and their results.
+Each guide covers a specific programming task. The [built-in objects reference](python-builtins.en.md) and [standard library](python-library.en.md) describe individual functions and their results.
 
 - [Sorting techniques](python-sorting.en.md)
 

@@ -1,6 +1,6 @@
 # 9. Top-level components
 
-The interpreter accepts input from programs run from the file list, imported source modules, interactive commands and strings passed to `eval` or `exec`. This chapter describes the grammar and execution environment for each form of input.
+The interpreter accepts input from programs run from the file list, imported source modules, interactive commands and strings passed to [`eval`](python-11-builtins.en.md#api-eval) or [`exec`](python-11-builtins.en.md#api-exec). This chapter describes the grammar and execution environment for each form of input.
 
 | Entry point | Unit of input | Result |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ The interpreter compiles the whole module first. A syntax error in the final sta
 
 ## 9.3. Interactive input
 
-Press [[key:F4]] (SHELL) in the file list for interactive input. Each command forms a separate code block. The interpreter displays the result of an expression statement unless it is `None`.
+Press [[key:F4]] (SHELL) in the file list for interactive input. Each command forms a separate code block. The interpreter displays the result of an expression statement unless it is [`None`](python-12-constants.en.md#api-None).
 
 ```pycon
 >>> samples = [7, 9]
@@ -68,7 +68,7 @@ Leaving the shell clears its bindings. Save a program with indented suites in a 
 eval_input ::= expressions NEWLINE* ENDMARKER
 ```
 
-[eval](python-11-builtins.en.md#api-eval) accepts an expression list. A trailing comma turns a single expression into a one-element tuple. Ordinary assignment is a statement and raises `SyntaxError` here. `exec` can perform an assignment without returning the assigned value to its caller.
+[eval](python-11-builtins.en.md#api-eval) accepts an expression list. A trailing comma turns a single expression into a one-element tuple. Ordinary assignment is a statement and raises [`SyntaxError`](python-12-types-exceptions.en.md#api-SyntaxError) here. [`exec`](python-11-builtins.en.md#api-exec) can perform an assignment without returning the assigned value to its caller.
 
 ```python
 scope = {"r": 3}
@@ -79,7 +79,7 @@ print(result, scope["d"])
 
 The first line reads `(3, 9)` and the second reads `None 6`. Both calls use the same dictionary. For converting decimal digits entered at the keyboard, use [int](python-11-builtins.en.md#api-int).
 
-The enclosing call to `eval` and the expression in its string are separate units of compilation. The caller can catch a syntax error in the inner expression. With an unclosed quote in the enclosing call itself, execution would never reach the `try`.
+The enclosing call to [`eval`](python-11-builtins.en.md#api-eval) and the expression in its string are separate units of compilation. The caller can catch a syntax error in the inner expression. With an unclosed quote in the enclosing call itself, execution would never reach the [`try`](python-09-errors.en.md#section-2).
 
 ```python
 for source in ["3 + 4", "3 +", "5 // 0"]:

@@ -8,6 +8,7 @@
 #include <cstdint>
 
 class QWidget;
+class QIcon;
 
 namespace emu98::desktop {
 struct LcdPalette {
@@ -32,6 +33,7 @@ struct DisplayPreferences {
     bool select(const QString& id);
     void toggle_backlight();
 };
+QIcon lcd_swatch(const QColor& ink_color, const QColor& paper_color);
 QByteArray export_lcd_palettes(const DisplayPreferences& preferences);
 // All-or-nothing import; the bundle replaces the user library, never built-ins.
 bool import_lcd_palettes(DisplayPreferences& preferences, const QByteArray& bytes);

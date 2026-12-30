@@ -1,3 +1,4 @@
+#include "desktop_shell.hpp"
 #include "character_picker.hpp"
 #include "localization.hpp"
 #include "../../core/basic_tokens.hpp"
@@ -46,7 +47,7 @@ QString pick_character(QWidget* parent, const ProgramFont& font) {
     QDialog dialog(parent);
     dialog.setWindowTitle(ui("Calculator characters"));
     dialog.setObjectName(QStringLiteral("program-character-picker"));
-    dialog.resize(580, 440);
+    size_desktop_window(dialog, {400, 300}, {580, 440});
     auto* layout = new QVBoxLayout(&dialog);
     auto* filters = new QHBoxLayout;
     auto* query = new QLineEdit;

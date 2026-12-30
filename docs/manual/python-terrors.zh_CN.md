@@ -1,6 +1,6 @@
 # 9. 错误和异常
 
-至此，本教程还未深入介绍错误信息，但如果您尝试过本教程前文中的例子，应该已经看到过一些错误信息。错误可（至少）被分为两种：语法错误和异常。
+至此，本教程还未深入介绍错误信息，但如果您尝试过本教程前文中的例子，应该已经看到过一些错误信息。错误可（至少）被分为两种：*语法错误*和*异常*。
 
 <a id="section-1"></a>
 
@@ -13,9 +13,9 @@
 SyntaxError: invalid syntax
 ```
 
-检测出错误的位置不一定是需要修改的位置。在这个例子中，错误在 `print()` 上被检测到，原因则是在它之前缺少一个冒号 (`':'`)。
+检测出错误的位置不一定是需要修改的位置。在这个例子中，错误在 [`print()`](python-11-builtins.zh_CN.md#api-print) 上被检测到，原因则是在它之前缺少一个冒号 (`':'`)。
 
-即使语句或表达式使用了正确的语法，执行时仍可能触发错误。执行时检测到的错误称为异常，异常不一定导致严重的后果：很快我们就能学会如何处理 Python 的异常。大多数异常不会被程序处理，而是显示下列错误信息：
+即使语句或表达式使用了正确的语法，执行时仍可能触发错误。执行时检测到的错误称为*异常*，异常不一定导致严重的后果：很快我们就能学会如何处理 Python 的异常。大多数异常不会被程序处理，而是显示下列错误信息：
 
 ```pycon
 >>> 10 * (1/0)
@@ -32,7 +32,7 @@ TypeError
 
 ## 9.2. 异常的处理
 
-可以编写程序处理选定的异常。下例会要求用户一直输入内容，直到输入有效的整数，但允许用户中断程序（按 [[key:AC/ON]]）；注意，用户中断程序会触发 `KeyboardInterrupt` 异常。
+可以编写程序处理选定的异常。下例会要求用户一直输入内容，直到输入有效的整数，但允许用户中断程序（按 [[key:AC/ON]]）；注意，用户中断程序会触发 [`KeyboardInterrupt`](python-12-types-exceptions.zh_CN.md#api-KeyboardInterrupt) 异常。
 
 ```python
 while True:
@@ -43,7 +43,7 @@ while True:
         print("Oops!  That was no valid number.  Try again...")
 ```
 
-`try` 语句的工作原理如下：
+[`try`](python-09-errors.zh_CN.md#section-2) 语句的工作原理如下：
 
 - 首先，执行 try 子句 （`try` 和 `except` 关键字之间的（多行）语句）。
 - 如果没有触发异常，则跳过 except 子句，`try` 语句执行完毕。
@@ -81,9 +81,9 @@ for cls in [B, C, D]:
 
 ## 9.3. 异常及其参数
 
-发生异常时，它可能具有关联值，即异常参数。是否需要参数，以及参数的类型取决于异常的类型。
+发生异常时，它可能具有关联值，即异常*参数*。是否需要参数，以及参数的类型取决于异常的类型。
 
-except 子句可能会在异常名称后面指定一个变量。这个变量将被绑定到异常实例，该实例通常会有一个存储参数的 `args` 属性。 为了方便起见，内置异常类型定义了 `__str__()` 来打印所有参数而不必显式地访问 `.args`。
+*except 子句*可能会在异常名称后面指定一个变量。这个变量将被绑定到异常实例，该实例通常会有一个存储参数的 `args` 属性。 为了方便起见，内置异常类型定义了 [`__str__()`](python-03-collections.zh_CN.md#section-4) 来打印所有参数而不必显式地访问 `.args`。
 
 ```python
 try:
@@ -124,20 +124,20 @@ Handling run-time error: division by zero
 
 ## 9.4. 触发异常
 
-`raise` 语句支持强制触发指定的异常。例如：
+[`raise`](python-09-errors.zh_CN.md#section-1) 语句支持强制触发指定的异常。例如：
 
 ```pycon
 >>> raise NameError('HiThere')
 NameError: HiThere
 ```
 
-`raise` 唯一的参数就是要触发的异常。这个参数必须是异常实例或异常类（派生自 `BaseException` 类，例如 `Exception` 或其子类）。如果传递的是异常类，将通过调用没有参数的构造函数来隐式实例化：
+[`raise`](python-09-errors.zh_CN.md#section-1) 唯一的参数就是要触发的异常。这个参数必须是异常实例或异常类（派生自 [`BaseException`](python-12-types-exceptions.zh_CN.md#api-BaseException) 类，例如 [`Exception`](python-12-types-exceptions.zh_CN.md#api-Exception) 或其子类）。如果传递的是异常类，将通过调用没有参数的构造函数来隐式实例化：
 
 ```text
 raise ValueError
 ```
 
-如果只想判断是否触发了异常，但并不打算处理该异常，则可以使用更简单的 `raise` 语句重新触发异常：
+如果只想判断是否触发了异常，但并不打算处理该异常，则可以使用更简单的 [`raise`](python-09-errors.zh_CN.md#section-1) 语句重新触发异常：
 
 ```python
 try:
@@ -151,7 +151,7 @@ except NameError:
 
 ## 9.5. 用户自定义异常
 
-程序可以通过创建新的异常类命名自己的异常 (Python 类的内容详见类)。 不论是以直接还是间接的方式，异常都应从 `Exception` 类派生。
+程序可以通过创建新的异常类命名自己的异常 (Python 类的内容详见[类](python-tclasses.zh_CN.md))。 不论是以直接还是间接的方式，异常都应从 [`Exception`](python-12-types-exceptions.zh_CN.md#api-Exception) 类派生。
 
 异常类可以被定义成能做其他类所能做的任何事，但通常应当保持简单，它往往只提供一些属性，允许相应的异常处理程序提取有关错误的信息。
 
@@ -176,17 +176,17 @@ except RangeError as error:
 
 ## 9.6. 定义清理操作
 
-如果存在 `finally` 子句，则 `finally` 子句是 `try` 语句结束前执行的最后一项任务。不论 `try` 语句是否触发异常，都会执行 `finally` 子句。以下内容介绍了几种比较复杂的触发异常情景：
+如果存在 [`finally`](python-09-errors.zh_CN.md#section-5) 子句，则 `finally` 子句是 [`try`](python-09-errors.zh_CN.md#section-2) 语句结束前执行的最后一项任务。不论 `try` 语句是否触发异常，都会执行 `finally` 子句。以下内容介绍了几种比较复杂的触发异常情景：
 
-如果执行 `try` 子句期间触发了某个异常，则某个 `except` 子句应处理该异常。如果该异常没有 `except` 子句处理，在 `finally` 子句执行后会被重新触发。
+如果执行 `try` 子句期间触发了某个异常，则某个 [`except`](python-09-errors.zh_CN.md#section-2) 子句应处理该异常。如果该异常没有 `except` 子句处理，在 `finally` 子句执行后会被重新触发。
 
 `except` 或 `else` 子句执行期间也会触发异常。同样，该异常会在 `finally` 子句执行之后被重新触发。
 
-如果执行 `try` 语句时遇到 `break`、`continue` 或 `return` 语句，则 `finally` 子句在执行 `break`、`continue` 或 `return` 语句之前执行。
+如果执行 `try` 语句时遇到 [`break`](python-06-statements.zh_CN.md#section-7)、[`continue`](python-06-statements.zh_CN.md#section-7) 或 [`return`](python-06-statements.zh_CN.md#section-6) 语句，则 `finally` 子句在执行 `break`、`continue` 或 `return` 语句之前执行。
 
 `try` ... `except` 语句具有可选的 else 子句，该子句如果存在，它必须放在所有 except 子句之后。它适用于 try 子句没有引发异常但又必须要执行的代码。
 
-使用 `else` 子句比向 `try` 子句添加额外的代码要好，可以避免意外捕获非 `try` ... `except` 语句保护的代码触发的异常。
+使用 `else` 子句比向 [`try`](python-09-errors.zh_CN.md#section-2) 子句添加额外的代码要好，可以避免意外捕获非 `try` ... `except` 语句保护的代码触发的异常。
 
 ```python
 def divide(x, y):
@@ -212,4 +212,4 @@ executing finally clause
 TypeError
 ```
 
-如上所示，任何情况下都会执行 `finally` 子句。`except` 子句不处理两个字符串相除触发的 `TypeError`，因此会在 `finally` 子句执行后被重新触发。
+如上所示，任何情况下都会执行 [`finally`](python-09-errors.zh_CN.md#section-5) 子句。[`except`](python-09-errors.zh_CN.md#section-2) 子句不处理两个字符串相除触发的 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError)，因此会在 `finally` 子句执行后被重新触发。

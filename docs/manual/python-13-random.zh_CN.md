@@ -98,7 +98,7 @@ print([choose() for i in range(6)])
 
 `random.uniform(a, b)`
 
-返回一个随机浮点数 `N` ，当 `a <= b` 时 `a <= N <= b`，当 `b < a` 时 `b <= N <= a` 。
+返回一个随机浮点数 *`N`* ，当 `a <= b` 时 `a <= N <= b`，当 `b < a` 时 `b <= N <= a` 。
 
 终点值 `b` 可能包括或不包括在该范围内，具体取决于表达式 `a + (b-a) * random()` 的浮点舍入结果。
 

@@ -10,6 +10,8 @@
 namespace emu98 {
 // Keep the lease for the lifetime of the calculator, including remounts.
 std::shared_ptr<const unsigned> reserve_msc_mount_id();
+bool visit_host_volume(const std::filesystem::path& path, bool manual, bool readonly,
+                       const std::function<bool(const std::filesystem::path&)>& confirm);
 // A frontend may apply the detached disk transactionally before cleanup.
 // On a readback or apply error, retry returns true to reopen the same VHD.
 // Without a retry callback the error is propagated as usual.

@@ -25,7 +25,7 @@ The recalled expression yields `9`. Recalling the earlier output `5` would evalu
 
 When an error occurs, the interpreter prints an error message and a stack traceback. Interactive mode returns to the primary prompt. An unhandled exception in a script stops execution of that script.
 
-Pressing [[key:AC/ON]] during execution raises `KeyboardInterrupt`, which can be handled by a `try` statement. If interrupted between readings, this program reports how many integers have been read.
+Pressing [[key:AC/ON]] during execution raises [`KeyboardInterrupt`](python-12-types-exceptions.en.md#api-KeyboardInterrupt), which can be handled by a [`try`](python-09-errors.en.md#section-2) statement. If interrupted between readings, this program reports how many integers have been read.
 
 ```python
 values = []
@@ -36,7 +36,7 @@ except KeyboardInterrupt:
     print(len(values))
 ```
 
-The `except KeyboardInterrupt` clause handles user interruptions only. Text that cannot be converted to an integer still raises `ValueError`. For retrying after invalid input, see [Handling Exceptions](python-terrors.en.md#section-2).
+The `except KeyboardInterrupt` clause handles user interruptions only. Text that cannot be converted to an integer still raises [`ValueError`](python-12-types-exceptions.en.md#api-ValueError). For retrying after invalid input, see [Handling Exceptions](python-terrors.en.md#section-2).
 
 <a id="section-3"></a>
 

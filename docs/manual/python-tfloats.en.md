@@ -56,7 +56,7 @@ It follows that adding three copies of `0.1` does not necessarily give the value
 False
 ```
 
-Rounding the inputs beforehand with `round()` does not help because neither 1/10 nor 3/10 is exactly representable.
+Rounding the inputs beforehand with [`round()`](python-11-builtins.en.md#api-round) does not help because neither 1/10 nor 3/10 is exactly representable.
 
 ```pycon
 >>> round(0.1, 1) + round(0.1, 1) + round(0.1, 1) == round(0.3, 1)
@@ -160,7 +160,7 @@ print(close(0.1 + 0.2, 0.3, 1e-6, 1e-9))
 print(close(0, 0.0004, 1e-6, 0.001))
 ```
 
-When `b` is zero, `abs(a - b)` equals `scale`. With only a relative tolerance smaller than 1, no nonzero `a` can pass this comparison. The second call allows an absolute error of 0.001 and returns `True`.
+When `b` is zero, `abs(a - b)` equals `scale`. With only a relative tolerance smaller than 1, no nonzero `a` can pass this comparison. The second call allows an absolute error of 0.001 and returns [`True`](python-12-constants.en.md#api-True).
 
 <a id="section-4"></a>
 

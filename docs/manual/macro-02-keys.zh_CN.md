@@ -1,5 +1,7 @@
 # 2. 按键语句
 
+按键语句把输入送到计算器的键盘。`TAP` 完成一次点按，`HOLD` 使一个或多个键在指定时间内保持按下。两条语句都使用计算器的物理键名。修改电脑键盘的快捷键映射不会改变宏的含义。
+
 ```text
 tap_stmt  ::= "TAP" key
 hold_stmt ::= "HOLD" key ("," key)* "FOR" duration
@@ -9,9 +11,18 @@ hold_stmt ::= "HOLD" key ("," key)* "FOR" duration
 
 `TAP key`
 
-向计算器的按键队列提交一次点按。每条 TAP 只有一个按键，程序负责松开。它没有显式持续时间。要让固件识别长按，请用 [HOLD](macro-02-keys.zh_CN.md#hold)。
+将一次点按加入队列。每条语句只接受一个键名。Emu98 依次处理队列中的各次按下和松开，因而可以连续提交两次相同的键。
 
-`TAP SHIFT` 后接 `TAP MENU` 对应先按前缀键再按功能键。以下两种输入对应不同的键盘状态。
+在 RUN-MAT 的空白输入行重放下面的宏，计算器会收到数字 `11`，再对它求平方。
+
+```basic
+TAP 1
+TAP 1
+TAP SQUARE
+TAP EXE
+```
+
+键面上方的标记通常表示要用前缀键调用的功能。例如要使用 [[key:MENU]] 上方的功能，先点按 [[key:SHIFT]]，松开后再点按 [[key:MENU]]。这两个动作写成两条语句。
 
 ```basic
 TAP SHIFT
@@ -22,29 +33,38 @@ TAP MENU
 
 `HOLD key [, key …] FOR duration`
 
-在同一时刻按下列出的键，到期一起释放。`FOR` 必填。按键顺序不表示先后，持续时间的范围是 1 ms 至 600 s。
+同时按下列出的所有键，在给定的[时间](macro-03-time.zh_CN.md)结束时一并释放。持续时间至少为 1 毫秒，最长为 600 秒。按住方向键时，光标是否连续移动、经过多久开始连发，由计算器当前的应用决定。
 
 ```basic
-HOLD SHIFT, MENU FOR 0.3s
+HOLD RIGHT FOR 0.4s
 ```
 
-**分隔符**　键名之间用半角逗号。`TAP ,` 点按逗号键。`HOLD SHIFT, , FOR 200ms` 的第一个逗号是分隔符，第二个是键名。
+若两个键必须同时处于按下状态，应把它们写在同一个 `HOLD` 中。例如，下面的语句使键盘在 200 毫秒内同时报告两个方向键。拆成两条 `HOLD` 时，第一个键在第二个键按下之前就已释放。
 
-**错误**　同一组合内重复按键、键名未知、末尾多出分隔符或[时间](macro-03-time.zh_CN.md#wait)超出范围，均在发送第一个按键前报错。
+```basic
+HOLD UP, RIGHT FOR 200ms
+```
 
-## 按键名称
+同一条语句不能重复列出一个键。键名之间用半角逗号分隔。逗号本身也可以作键名，在语法要求出现键名的位置就表示逗号键。
 
-使用计算器的物理键名。电脑快捷键配置不改变这些名称。
+```basic
+TAP ,
+HOLD SHIFT, , FOR 200ms
+```
 
-| 键盘布局 | 名称 |
+第二行的第一个逗号分隔两个键名，第二个逗号是键名。`HOLD SHIFT, FOR 200ms` 缺少第二个键名。
+
+## 键名表
+
+| 键盘 | 可用名称 |
 | --- | --- |
-| 通用 | `F1` 至 `F6`，`0` 至 `9`，`SHIFT OPTN MENU AC/ON ALPHA EXIT DEL` |
-| 通用 | `UP DOWN LEFT RIGHT + - * / . , SQUARE EXE` |
-| 标准与 [[model:fx-9860G Slim]] | `VARS XTT LOG LN SIN COS TAN FRAC FD ( ) STORE ^ EXP NEG` |
-| [[model:fx-FD10 Pro]] | `PROG DMS ANS SIDE_UP SIDE_DOWN SIDE_EXE` |
+| 所有布局的数字键和运算键 | `0` 至 `9`，`.`、`,`、`+`、`-`、`*`、`/`、`SQUARE` |
+| 所有布局的功能键 | `F1` 至 `F6`，`SHIFT`、`ALPHA`、`OPTN`、`MENU`、`AC/ON`、`EXIT`、`DEL`、`EXE` |
+| 所有布局的方向键 | `UP`、`DOWN`、`LEFT`、`RIGHT` |
+| 标准布局和 [[model:fx-9860G Slim]] | `VARS`、`XTT`、`LOG`、`LN`、`SIN`、`COS`、`TAN`、`FRAC`、`FD`、`(`、`)`、`STORE`、`^`、`EXP`、`NEG` |
+| [[model:fx-9860G Slim]] 另有 | `HELP`、`LIGHT` |
+| [[model:fx-FD10 Pro]] 另有 | `PROG`、`DMS`、`ANS`、`SIDE_UP`、`SIDE_DOWN`、`SIDE_EXE` |
 
-`XTT` 输入变量，`FD` 切换分数和小数，`NEG` 输入负号，`-` 输入减号。`AC/ON` 是一个键。
+在标准布局上，`XTT` 对应标有 X、θ、T 的键，`FD` 切换分数与小数，`STORE` 对应赋值箭头。`NEG` 输入负号，`-` 输入减号。`AC/ON` 是一个完整的键名。`SIDE_EXE` 和 `EXE` 对应不同的按键触点。
 
-## 按键状态的变化
-
-一次 TAP 提交一个完整的按键动作。HOLD 使列出的键在同一段时间内保持按下，时间到后一起释放。将组合键拆成几次 TAP 会改变键盘扫描能读到的组合。
+解析源文件时，Emu98 检查所有键名的拼写。具体机型还决定了哪些键实际存在。例如 `LIGHT` 是合法的键名，但只有 Slim 有这个独立按键。[预览](macro-07-playback.zh_CN.md)会标出当前执行路径上不可用的按键。

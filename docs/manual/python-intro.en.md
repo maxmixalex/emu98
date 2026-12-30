@@ -1,12 +1,28 @@
 # 1. Whetting Your Appetite
 
-If you do much work on a computer, eventually you find that there’s some task you’d like to automate. For example, you may wish to perform a search and replace over a large number of text files, or rename and rearrange a collection of photos in a complicated way. Perhaps you’d like to write a small database, or a specialised GUI application, or a simple game.
+On a calculator it usually takes little effort to recall a calculation, change a number and press [[key:EXE]]. Suppose you have dozens of measurements to convert, and need to identify the largest error. Editing each expression soon becomes tedious. You might also want to keep the original readings and try a different formula.
 
-If you’re a professional software developer, you may have to work with several C/C++/Java libraries but find the usual write, compile, test, recompile cycle too slow. Perhaps you’re writing a test suite for such a library and find the work tedious. Or perhaps your application could use an extension language, and you don’t want to design and implement a whole new language for it.
+Consider measuring the period of a pendulum. To reduce timing error, record the time in seconds for ten swings at a time. With the readings in a list, you can use the SHELL to convert them to periods and calculate the mean.
 
-Python is just the language for you.
+```pycon
+>>> times = [15.1, 14.9, 15.0]
+>>> periods = [t / 10 for t in times]
+>>> print(periods)
+[1.51, 1.49, 1.5]
+>>> sum(periods) / len(periods)
+1.5
+```
 
-You could write a Unix shell script or a Windows batch file for some of these tasks. Shell scripts are good at moving files around and changing text, but less suited to GUI applications or games. Even a first draft in C, C++ or Java can take a lot of development time. Python is simpler to use, available on Windows, macOS and Unix, and will help you get the job done more quickly.
+Next time you might count twenty swings instead. Make the count a parameter, put the calculation in a function and save it in `period.py`. Now you only have to supply the readings and the count.
+
+```python
+def mean_period(times, swings):
+    return sum(times) / (len(times) * swings)
+
+print(mean_period([15.1, 14.9, 15.0], 10))
+```
+
+Edit the file on the calculator or open the example in the Emu98 [program editor](python-17-editor.en.md). The [debugger](python-18-debug.en.md) lets you inspect the arguments and step through the function.
 
 Python is simple to use but a real programming language, offering much more structure and support for large programs than shell scripts or batch files can offer. It offers more error checking than C, and as a very high level language it has high level data types built in, such as flexible arrays and dictionaries. Its general data types make Python applicable to a larger problem domain than Awk or even Perl, yet many things are at least as easy in Python.
 

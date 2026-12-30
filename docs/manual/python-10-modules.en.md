@@ -21,7 +21,7 @@ Use the module name without the `.py` suffix. Avoid source names that conflict w
 | `from arith import twice` | `twice(3)` |
 | `from arith import twice as f` | `f(3)` |
 
-An import first locates the module and initializes it if necessary. It then binds names in the block containing the statement. An `as` clause changes the local name. After `import arith as a`, use `a.twice`. Referring to `arith` itself raises `NameError` unless another binding provides it.
+An import first locates the module and initializes it if necessary. It then binds names in the block containing the statement. An `as` clause changes the local name. After `import arith as a`, use `a.twice`. Referring to `arith` itself raises [`NameError`](python-12-types-exceptions.en.md#api-NameError) unless another binding provides it.
 
 Importing a member makes that name directly available in the current block. Both forms below refer to the same function in `math`. A later assignment to `root` leaves `m.sqrt` unchanged.
 
@@ -48,7 +48,7 @@ Selecting a script in the calculator file list executes it under its module name
 
 `from m import x` creates a binding in the importing module. Reassigning `m.x` later does not update that binding. A circular import can access another module before its initialization has finished.
 
-Keep input, drawing and output under the control of the entry script. A top-level `input()` in a shared module waits for input on the first import, even if the caller only needs a calculation function. Default parameter expressions also run when the [function definition](python-08-functions.en.md#section-1) executes.
+Keep input, drawing and output under the control of the entry script. A top-level [`input()`](python-11-builtins.en.md#api-input) in a shared module waits for input on the first import, even if the caller only needs a calculation function. Default parameter expressions also run when the [function definition](python-08-functions.en.md#section-1) executes.
 
 Definition order matters in a circular import. Suppose `a.py` imports `plot` from `b` before defining `scale`. If `b.py` starts with `from a import scale`, module `a` has not reached that definition yet. Move `scale` to a separate `units.py` and import it from both modules to remove the cycle.
 
@@ -165,4 +165,4 @@ In a fresh SHELL session, run `import arith` by itself. If that succeeds, inspec
 | `twice(3)` raises `NameError` | Check whether the current block bound `arith`, `twice` or an alias. |
 | The result has not changed after editing | Save the dependency, leave the old SHELL, check the destination and run the entry script again. |
 
-An `ImportError` may also arise in a deeper import from a module body. Suppose `main` imports `curve` and `curve` imports `units`. A missing `units.py` prevents the entry file's import from completing even when `curve.py` is in storage memory. The line in `curve.py` named by the traceback identifies the missing dependency. See [reading an error message](python-faq.en.md#section-1).
+An [`ImportError`](python-12-types-exceptions.en.md#api-ImportError) may also arise in a deeper import from a module body. Suppose `main` imports `curve` and `curve` imports `units`. A missing `units.py` prevents the entry file's import from completing even when `curve.py` is in storage memory. The line in `curve.py` named by the traceback identifies the missing dependency. See [reading an error message](python-faq.en.md#section-1).

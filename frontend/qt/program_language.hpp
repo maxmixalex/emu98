@@ -81,7 +81,7 @@ inline CodeHint describe(const QString& text, bool python) {
     if (const auto code = lookup.value(name);
         code && (name.size() > 1 || name.front().unicode() > 127))
         return {name,
-                QStringLiteral("CASIO BASIC   0x%1")
+                QStringLiteral("Casio BASIC   0x%1")
                     .arg(code, code > 255 ? 4 : 2, 16, QLatin1Char('0')),
                 {}};
     return {};

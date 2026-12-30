@@ -1,3 +1,5 @@
+#include "validated_input.hpp"
+#include "desktop_shell.hpp"
 #include "display.hpp"
 #include "localization.hpp"
 #include "resource_library.hpp"
@@ -283,6 +285,16 @@ void save_display_preferences(const DisplayPreferences& preferences, bool save_c
     }
 }
 
+QIcon lcd_swatch(const QColor& ink_color, const QColor& paper_color) {
+    QPixmap icon(24, 16);
+    icon.fill(paper_color);
+    QPainter painter(&icon);
+    painter.fillRect(4, 4, 16, 8, ink_color);
+    painter.setPen(QColor(0, 0, 0, 100));
+    painter.drawRect(icon.rect().adjusted(0, 0, -1, -1));
+    return QIcon(icon);
+}
+
 bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
                              const std::array<std::uint8_t, 1024>& frame) {
     auto staged = preferences;
@@ -345,16 +357,6 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    const auto swatch = [](const QColor& ink_color, const QColor& paper_color) {
-        QPixmap icon(24, 16);
-        icon.fill(paper_color);
-        QPainter painter(&icon);
-        painter.fillRect(4, 4, 16, 8, ink_color);
-        painter.setPen(QColor(0, 0, 0, 100));
-        painter.drawRect(icon.rect().adjusted(0, 0, -1, -1));
-        return QIcon(icon);
-    };
-
     const auto custom = [&staged] {
         return std::find_if(staged.custom.begin(), staged.custom.end(),
                             [&staged](const auto& p) { return p.id == staged.selected; });
@@ -373,13 +375,13 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         preview->setPixmap(QPixmap::fromImage(
             lcd.scaled(384, 192, Qt::IgnoreAspectRatio, Qt::FastTransformation)));
         foreground->setText(palette.foreground.name().toUpper());
-        foreground->setIcon(swatch(palette.foreground, palette.foreground));
+        foreground->setIcon(lcd_swatch(palette.foreground, palette.foreground));
         background->setText(palette.background.name().toUpper());
-        background->setIcon(swatch(palette.background, palette.background));
+        background->setIcon(lcd_swatch(palette.background, palette.background));
         light->setText(palette.backlight.name().toUpper());
-        light->setIcon(swatch(palette.backlight, palette.backlight));
+        light->setIcon(lcd_swatch(palette.backlight, palette.backlight));
         if (auto* item = choices->currentItem())
-            item->setIcon(swatch(palette.foreground, palette.background));
+            item->setIcon(lcd_swatch(palette.foreground, palette.background));
         const bool editable = custom() != staged.custom.end();
         foreground->setEnabled(editable);
         background->setEnabled(editable);
@@ -407,7 +409,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
                 header(ui("User"));
                 users = true;
             }
-            auto* item = new QListWidgetItem(swatch(palette.foreground, palette.background),
+            auto* item = new QListWidgetItem(lcd_swatch(palette.foreground, palette.background),
                                              palette.name, choices);
             item->setData(Qt::UserRole, palette.id);
             if (palette.id == staged.selected)
@@ -488,21 +490,20 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     });
     const auto name_for = [&](const QString& initial, const QString& except) {
         bool accepted = false;
-        auto name = QInputDialog::getText(&dialog, ui("Color scheme name"), ui("Name"),
-                                          QLineEdit::Normal, initial, &accepted)
-                        .trimmed();
-        if (!accepted)
-            return QString{};
         const auto all = staged.palettes();
-        if (name.isEmpty() || name.size() > 64 ||
-            std::any_of(all.begin(), all.end(), [&](const auto& p) {
-                return p.id != except && p.name.compare(name, Qt::CaseInsensitive) == 0;
-            })) {
-            QMessageBox::warning(&dialog, ui("Invalid color scheme"),
-                                 ui("Use a unique name of 1-64 characters."));
-            return QString{};
-        }
-        return name;
+        return input_name(&dialog, ui("Color scheme name"), ui("Name"), initial, &accepted,
+                          [&](const QString& value) {
+                              const auto name = value.trimmed();
+                              const bool invalid =
+                                  name.size() > 64 ||
+                                  std::any_of(all.begin(), all.end(), [&](const auto& p) {
+                                      return p.id != except &&
+                                             p.name.compare(name, Qt::CaseInsensitive) == 0;
+                                  });
+                              return invalid ? ui("Use a unique name of 1-64 characters.")
+                                             : QString{};
+                          })
+            .trimmed();
     };
     QObject::connect(create, &QPushButton::clicked, &dialog, [&] {
         if (staged.custom.size() >= custom_limit)
@@ -566,6 +567,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         rebuild();
     });
     rebuild();
+    size_desktop_window(dialog, {565, 355}, dialog.sizeHint());
     if (dialog.exec() != QDialog::Accepted)
         return false;
     preferences = std::move(staged);

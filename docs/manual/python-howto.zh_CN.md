@@ -1,6 +1,6 @@
-# 专题指南
+# 主题指南
 
-以下各篇分别讨论一个编程问题。函数的参数和返回值可在[库参考](python-library.zh_CN.md)中查阅。
+以下各篇分别讨论一个编程问题。函数的参数和返回值可在[内置对象参考](python-builtins.zh_CN.md)和[标准库](python-library.zh_CN.md)中查阅。
 
 - [排序技巧](python-sorting.zh_CN.md)
 

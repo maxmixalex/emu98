@@ -157,7 +157,7 @@ factory self-test combination as the macro runs and asks for confirmation
 before sending the final key. Only play macros
 you trust.
 
-### E98MACRO BASIC scripts
+### e98macro BASIC scripts
 
 Save UTF-8 files with the `.e98macro` extension in the personal `macro`
 directory. A line holds one statement or block marker. An apostrophe starts
@@ -203,7 +203,7 @@ is independent of the French exam LED.
 ## Program editor
 
 Open **Tools → Program editor…** or double-click a program in the storage
-manager. Select **CASIO BASIC** or **CASIO Python** for a new file.
+manager. Select **Casio BASIC** or **MicroPython** for a new file.
 With a ROM open, Python requires a detected MicroPython interpreter.
 Without a ROM, you can edit either language locally.
 **Open** reads local G1M programs and UTF-8 or ASCII `.bas` and `.py` files.
@@ -262,7 +262,7 @@ the end of the program. Breakpoints in subprograms remain active.
 ### Editor preferences and language services
 
 The gear on either editor toolbar opens **Preferences → Editor**.
-Select a separate theme for CASIO BASIC, E98MACRO BASIC and CASIO Python.
+Select a separate theme for Casio BASIC, e98macro BASIC and MicroPython.
 **OK** applies the choices to open editors. **Cancel** leaves the selections
 unchanged.
 
@@ -273,7 +273,7 @@ The **Text** row chooses the editor font from those installed on this computer.
 Leave a row at **Use text font** to inherit it. For example, change just
 **Comments** to a proportional font or **Inlay hint text** to another fixed
 font. A missing font falls back to the text font and stays in the scheme file.
-CASIO BASIC uses the calculator's ROM glyphs by default. An explicit text or
+Casio BASIC uses the calculator's ROM glyphs by default. An explicit text or
 category font overrides them for characters with a Unicode spelling.
 Switch the preview language to check the result. **Save** commits changes to
 the library. Return to Preferences to choose where to use your theme.
@@ -299,8 +299,8 @@ the upstream files identified in `licenses/Catppuccin.txt` and
 `licenses/RosePine.txt` to reproduce the other seven adaptations.
 
 Both editors share a protocol client and use independent language services.
-CASIO BASIC uses the calculator token table, E98MACRO BASIC uses its script
-parser and CASIO Python uses [Astral ty](https://docs.astral.sh/ty/).
+Casio BASIC uses the calculator token table, e98macro BASIC uses its script
+parser and MicroPython uses [Astral ty](https://docs.astral.sh/ty/).
 The Windows portable build includes the ty executable in runtime. For a local
 build, put ty on PATH or run `python tools/stage_ty.py build-qt/runtime`
 on Linux x86-64. On Windows use `build-qt/Release/runtime` for a Release build.

@@ -4,11 +4,11 @@
 
 ## 4.1. Code blocks
 
-A Python program consists of code blocks. A block is a piece of program text executed as a unit. A module, a function body and a class definition are blocks. Each interactive command and each string passed to `eval()` or `exec()` is also a block.
+A Python program consists of code blocks. A block is a piece of program text executed as a unit. A module, a function body and a class definition are blocks. Each interactive command and each string passed to [`eval()`](python-11-builtins.en.md#api-eval) or [`exec()`](python-11-builtins.en.md#api-exec) is also a block.
 
 A block executes in a frame. The frame holds local bindings and determines where and how execution continues when the block completes. Each function call, including a recursive call, creates a new frame.
 
-A suite following `if`, `for`, `while` or `try` executes in the surrounding block. The suite can bind names visible after it finishes. A loop that receives no items performs no assignment to its target. Any earlier binding therefore survives an empty loop.
+A suite following [`if`](python-07-flow.en.md#section-1), [`for`](python-07-flow.en.md#section-2), `while` or [`try`](python-09-errors.en.md#section-2) executes in the surrounding block. The suite can bind names visible after it finishes. A loop that receives no items performs no assignment to its target. Any earlier binding therefore survives an empty loop.
 
 ```python
 i = 12
@@ -26,7 +26,7 @@ A comprehension or generator expression has its own iteration variables. Executi
 
 ## 4.2. Binding of names
 
-Names refer to objects. Parameters, assignment targets, imports, function definitions and class definitions introduce bindings. A binding operation anywhere in a function makes all references to that name local unless a `global` or `nonlocal` declaration applies.
+Names refer to objects. Parameters, assignment targets, imports, function definitions and class definitions introduce bindings. A binding operation anywhere in a function makes all references to that name local unless a [`global`](python-06-statements.en.md#section-8) or `nonlocal` declaration applies.
 
 ```python
 x = 7
@@ -38,7 +38,7 @@ def read(flag):
 print(read(True))  # 12
 ```
 
-`read(False)` refers to the local variable `x` before it is bound. It raises `NameError` with the message `local variable referenced before assignment`. The global binding of `x` is not considered.
+`read(False)` refers to the local variable `x` before it is bound. It raises [`NameError`](python-12-types-exceptions.en.md#api-NameError) with the message `local variable referenced before assignment`. The global binding of `x` is not considered.
 
 <a id="section-3"></a>
 
@@ -51,7 +51,7 @@ nonlocal_stmt ::= "nonlocal" identifier_list
 
 A scope defines the visibility of a name within a block. The nearest enclosing scope containing a binding resolves the name. The set of all scopes visible to a block is its environment.
 
-Lookup of a free variable starts with the nearest enclosing function scope. A global name is sought first in the module namespace, then in the built-in namespace. `global` refers to a module binding and `nonlocal` to an existing binding in the nearest enclosing function that defines the name. A class namespace does not enclose its methods in this sense.
+Lookup of a free variable starts with the nearest enclosing function scope. A global name is sought first in the module namespace, then in the built-in namespace. [`global`](python-06-statements.en.md#section-8) refers to a module binding and `nonlocal` to an existing binding in the nearest enclosing function that defines the name. A class namespace does not enclose its methods in this sense.
 
 A function can change a global list through a method without rebinding its name. An augmented assignment to the name counts as a binding even when the object supports in-place addition. Declare `global` before using the name in a function that assigns to it.
 
@@ -108,7 +108,7 @@ b = counter(9)
 print(a(), b(), a())  # 5 10 6
 ```
 
-Several functions created by one invocation can share a binding. Here both `read` and `add` refer to the enclosing parameter `total`. Only `add` assigns a new value to it, so only that function requires a `nonlocal` declaration.
+Several functions created by one invocation can share a binding. Here both `read` and `add` refer to the enclosing parameter `total`. Only `add` assigns a new value to it, so only that function requires a [`nonlocal`](python-06-statements.en.md#section-8) declaration.
 
 ```python
 def meter(total):
@@ -154,11 +154,11 @@ The first three functions read `k` when called, after the loop has finished. Eac
 
 ## 4.6. Exceptions and stack unwinding
 
-An exception interrupts normal control flow at the point where an error is detected. It can be handled in the current block or a block further up the call chain. The corresponding `finally` clause runs when control leaves the protected suite.
+An exception interrupts normal control flow at the point where an error is detected. It can be handled in the current block or a block further up the call chain. The corresponding [`finally`](python-09-errors.en.md#section-5) clause runs when control leaves the protected suite.
 
 Python uses a termination model of error handling. A handler can identify the problem and continue at an outer level. Retrying the failed operation requires explicitly re-entering the relevant code. See [Exceptions](python-09-errors.en.md).
 
-A frame participates in handler selection while its invocation is active. A closure can read names retained from an enclosing function, yet exceptions still follow the current chain of calls. For example, a function may create and return another function within a `try`. When its caller later invokes the returned function, the creator's `try` is over and cannot catch a failure in that invocation.
+A frame participates in handler selection while its invocation is active. A closure can read names retained from an enclosing function, yet exceptions still follow the current chain of calls. For example, a function may create and return another function within a [`try`](python-09-errors.en.md#section-2). When its caller later invokes the returned function, the creator's `try` is over and cannot catch a failure in that invocation.
 
 <a id="section-7"></a>
 
@@ -178,9 +178,9 @@ print(base["scale"])             # 2
 
 The first dynamic statement finds `x` in the local dictionary `row`, looks up `scale` in the global dictionary `base` and writes `y` to `row`. After the local binding of `scale` is added, the second lookup ends there. With a single dictionary, both lookups use the same namespace.
 
-A `global` declaration applies only to code compiled with that declaration. It cannot change the binding rules of a function enclosing a dynamic statement. See [Top-level components](python-toplevel.en.md) for the input forms accepted for files, interactive commands and expression evaluation.
+A [`global`](python-06-statements.en.md#section-8) declaration applies only to code compiled with that declaration. It cannot change the binding rules of a function enclosing a dynamic statement. See [Top-level components](python-toplevel.en.md) for the input forms accepted for files, interactive commands and expression evaluation.
 
-Without an explicit namespace, `eval` cannot access parameters of the calling function directly. Pass the required bindings in a dictionary.
+Without an explicit namespace, [`eval`](python-11-builtins.en.md#api-eval) cannot access parameters of the calling function directly. Pass the required bindings in a dictionary.
 
 ```python
 level = 3

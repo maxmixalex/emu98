@@ -37,9 +37,9 @@ When the module is imported those lines do not run.
 
 ## 14.2. Syntax and Optional Modules
 
-The interpreter parses the entire file before executing its first statement. Even expressions in branches that never run must have valid syntax. For instance, the calculator does not accept formatted string literals. Putting `f"{value:.2f}"` in the body of `if False:` still produces a `SyntaxError`. Both environments accept `"{:.2f}".format(value)`.
+The interpreter parses the entire file before executing its first statement. Even expressions in branches that never run must have valid syntax. For instance, the calculator does not accept formatted string literals. Putting `f"{value:.2f}"` in the body of `if False:` still produces a [`SyntaxError`](python-12-types-exceptions.en.md#api-SyntaxError). Both environments accept `"{:.2f}".format(value)`.
 
-Modules are loaded when an `import` statement executes. The following function prints a point's coordinates if the graphics module is unavailable.
+Modules are loaded when an [`import`](python-10-modules.en.md#section-1) statement executes. The following function prints a point's coordinates if the graphics module is unavailable.
 
 ```python
 def mark(x, y):
@@ -55,7 +55,7 @@ def mark(x, y):
 mark(64, 32)
 ```
 
-Only the import belongs in the `try` clause. If it succeeds, the `else` clause runs and any exceptions raised there propagate to the caller. Errors during drawing are therefore kept separate from a missing module.
+Only the import belongs in the [`try`](python-09-errors.en.md#section-2) clause. If it succeeds, the `else` clause runs and any exceptions raised there propagate to the caller. Errors during drawing are therefore kept separate from a missing module.
 
 <a id="section-3"></a>
 

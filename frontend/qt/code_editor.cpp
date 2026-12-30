@@ -1,4 +1,6 @@
 #include "code_editor.hpp"
+#include "validated_input.hpp"
+#include <QToolButton>
 #include "completion_match.hpp"
 #include <QStyledItemDelegate>
 #include <QUrl>
@@ -27,6 +29,13 @@
 #include <QJsonArray>
 #include <QMouseEvent>
 #include <QShortcut>
+#include <QContextMenuEvent>
+#include <QToolTip>
+#include <QHelpEvent>
+#include <QMenu>
+#include <QHBoxLayout>
+#include <QLineEdit>
+#include <QComboBox>
 #include <QSyntaxHighlighter>
 #include <QSignalBlocker>
 #include <QTextDocument>
@@ -207,6 +216,8 @@ CodeEditor::CodeEditor(QWidget* parent)
             // Repaint cells and gutter together, including partially exposed lines.
             gutter_.update();
             viewport()->update();
+            if (!search_matches_.isEmpty())
+                mark_line();
         } else
             gutter_.update(0, area.y(), gutter_.width(), area.height());
     });
@@ -618,6 +629,31 @@ bool CodeEditor::eventFilter(QObject* target, QEvent* event) {
         dismiss_hint();
     if (target != &gutter_)
         return QPlainTextEdit::eventFilter(target, event);
+    if (language_.edit_breakpoint && event->type() == QEvent::ContextMenu) {
+        const auto* context = static_cast<QContextMenuEvent*>(event);
+        const int line = cursorForPosition({0, context->pos().y()}).blockNumber() + 1;
+        const bool set = breakpoint_conditions().contains(line);
+        auto* menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->addAction(set ? ui("Remove breakpoint") : ui("Add breakpoint"), this,
+                        [this, line] { language_.breakpoint(line); });
+        menu->addAction(set ? ui("Edit breakpoint…") : ui("Add conditional breakpoint…"), this,
+                        [this, line] { edit_breakpoint(line); });
+        menu->popup(context->globalPos());
+        return true;
+    }
+    if (language_.edit_breakpoint && event->type() == QEvent::ToolTip) {
+        const auto* help = static_cast<QHelpEvent*>(event);
+        const auto line = cursorForPosition({0, help->pos().y()}).blockNumber() + 1;
+        const auto point = breakpoint_conditions().value(line);
+        if (!point.expression.empty() && help->pos().x() < gutter_.width() - fold_width()) {
+            const auto label = point.hit_count ? ui("Hit count") : ui("Expression");
+            QToolTip::showText(
+                help->globalPos(),
+                label + "  " + QString::fromStdString(point.expression).toHtmlEscaped(), &gutter_);
+            return true;
+        }
+    }
     if (event->type() == QEvent::MouseButtonPress) {
         const auto* mouse = static_cast<QMouseEvent*>(event);
         if (mouse->button() == Qt::LeftButton) {
@@ -654,14 +690,19 @@ bool CodeEditor::eventFilter(QObject* target, QEvent* event) {
             painter.setPen(error_color());
         painter.drawText(0, top, gutter_.width() - fold_width() - 3, height,
                          Qt::AlignRight | Qt::AlignVCenter, QString::number(number + 1));
-        if (std::ranges::any_of(breakpoints_, [number](const auto& cursor) {
-                return cursor.blockNumber() == number;
-            })) {
+        const auto marker = std::ranges::find_if(breakpoints_, [number](const auto& point) {
+            return point.first.blockNumber() == number;
+        });
+        if (marker != breakpoints_.end()) {
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing);
             painter.setPen(Qt::NoPen);
             painter.setBrush(color(Ink::breakpoint));
             painter.drawEllipse(QPoint(8, top + height / 2), 5, 5);
+            if (!marker->second.expression.empty()) {
+                painter.setBrush(palette().alternateBase());
+                painter.drawEllipse(QPoint(8, top + height / 2), 2, 2);
+            }
             painter.restore();
         }
         if (foldable(number)) {
@@ -784,6 +825,22 @@ void CodeEditor::keyPressEvent(QKeyEvent* event) {
         (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down)) {
         signature_help(event->key() == Qt::Key_Up ? -1 : 1);
         return;
+    }
+    if ((event->key() == Qt::Key_Down || event->key() == Qt::Key_Up) &&
+        (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::ShiftModifier) &&
+        !completion_.popup()->isVisible()) {
+        const bool down = event->key() == Qt::Key_Down;
+        auto cursor = textCursor();
+        auto next = down ? cursor.block().next() : cursor.block().previous();
+        while (next.isValid() && !next.isVisible())
+            next = down ? next.next() : next.previous();
+        if (!next.isValid() && lineWrapMode() == QPlainTextEdit::NoWrap) {
+            cursor.movePosition(down ? QTextCursor::EndOfBlock : QTextCursor::StartOfBlock,
+                                event->modifiers() == Qt::ShiftModifier ? QTextCursor::KeepAnchor
+                                                                        : QTextCursor::MoveAnchor);
+            setTextCursor(cursor);
+            return;
+        }
     }
     if (token_editor() && edit_token(event))
         return;
@@ -1114,31 +1171,142 @@ void CodeEditor::mark_line() {
         link.format.setUnderlineColor(color(Ink::function));
         marks.append(link);
     }
+    if (!search_matches_.isEmpty()) {
+        auto search_tint = palette().highlight().color();
+        search_tint.setAlpha(80);
+        const int end = document()->characterCount();
+        // Keep the number of live QTextCursors proportional to the viewport
+        // even when a short pattern matches thousands of source lines.
+        const auto first = firstVisibleBlock().position();
+        const auto last = cursorForPosition(viewport()->rect().bottomRight()).block();
+        const int limit = last.position() + last.length();
+        auto it = std::lower_bound(search_matches_.cbegin(), search_matches_.cend(), first,
+                                   [](const auto& range, int pos) { return range.second < pos; });
+        for (; it != search_matches_.cend() && it->first < limit; ++it) {
+            const auto [start, stop] = *it;
+            if (stop >= end || start == stop)
+                continue;
+            QTextEdit::ExtraSelection match;
+            match.cursor = QTextCursor(document());
+            match.cursor.setPosition(start);
+            match.cursor.setPosition(stop, QTextCursor::KeepAnchor);
+            match.format.setBackground(search_tint);
+            marks.append(match);
+        }
+    }
     setExtraSelections(marks);
     gutter_.update();
 }
 
 QList<int> CodeEditor::breakpoint_lines() const {
-    QList<int> lines;
-    for (const auto& marker : breakpoints_) {
-        const int line = marker.blockNumber() + 1;
-        if (line > 0 && !lines.contains(line))
-            lines.append(line);
-    }
-    return lines;
+    return breakpoint_conditions().keys();
 }
 
-void CodeEditor::set_breakpoints(const QList<int>& lines, int active) {
-    // Qt moves document cursors with text, including edits at the very start
-    // of a marked block. Keep them separate from the block's folding data.
+EditorBreakpoints CodeEditor::breakpoint_conditions() const {
+    EditorBreakpoints points;
+    for (const auto& [cursor, condition] : breakpoints_) {
+        const auto line = cursor.blockNumber() + 1;
+        if (line > 0 && (!points.contains(line) || !condition.expression.empty()))
+            points.insert(line, condition);
+    }
+    return points;
+}
+
+void CodeEditor::set_breakpoints(const EditorBreakpoints& points, int active) {
+    // Keep the condition and marker on one cursor so edits and undo move both.
     breakpoints_.clear();
-    for (int line : lines) {
-        const auto block = document()->findBlockByNumber(line - 1);
+    for (auto it = points.cbegin(); it != points.cend(); ++it) {
+        const auto block = document()->findBlockByNumber(it.key() - 1);
         if (block.isValid())
-            breakpoints_.append(QTextCursor(block));
+            breakpoints_.emplaceBack(QTextCursor(block), it.value());
     }
     active_line_ = active;
     mark_line();
+}
+
+void CodeEditor::edit_breakpoint(int line) {
+    const auto block = document()->findBlockByNumber(line - 1);
+    if (!language_.edit_breakpoint || !block.isValid())
+        return;
+    if (auto* prev = findChild<QFrame*>("breakpoint-widget"))
+        delete prev;
+    const auto condition = breakpoint_conditions().value(line);
+    auto* bar = new QFrame(this);
+    bar->setObjectName("breakpoint-widget");
+    bar->setFont(QApplication::font());
+    bar->setAutoFillBackground(true);
+    bar->setFrameShape(QFrame::StyledPanel);
+    auto* layout = new QHBoxLayout(bar);
+    layout->setContentsMargins(4, 3, 4, 3);
+    auto* kind = new QComboBox(bar);
+    kind->setObjectName("breakpoint-kind");
+    kind->addItems({ui("Expression"), ui("Hit count")});
+    kind->setCurrentIndex(condition.hit_count ? 1 : 0);
+    layout->addWidget(kind);
+    // QLineEdit emits returnPressed but leaves Return unaccepted for a
+    // dialog default button. Our parent is a source editor instead.
+    class ConditionField final : public QLineEdit {
+      public:
+        using QLineEdit::QLineEdit;
+        void keyPressEvent(QKeyEvent* event) override {
+            QLineEdit::keyPressEvent(event);
+            if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+                event->accept();
+        }
+    };
+    auto* input = new ConditionField(QString::fromStdString(condition.expression), bar);
+    input->setObjectName("breakpoint-condition");
+    input->setClearButtonEnabled(true);
+    input->setFont(font());
+    layout->addWidget(input, 1);
+    auto* warning = input_warning(input);
+    auto* close = hint(new QToolButton(bar), "Close");
+    close->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
+    close->setAutoRaise(true);
+    layout->addWidget(close);
+    const auto refresh = [this, input, kind, warning] {
+        input->setPlaceholderText(kind->currentIndex() ? QStringLiteral("3")
+                                  : token_editor()     ? QStringLiteral("A ≥ 10")
+                                                       : QStringLiteral("i % 2 == 0"));
+        SourceCondition test(input->text().trimmed().toStdString(), kind->currentIndex() != 0);
+        show_input_warning(input, warning,
+                           test.valid() ? QString{} : ui("Invalid breakpoint condition."));
+    };
+    connect(input, &QLineEdit::textChanged, bar, refresh);
+    connect(kind, &QComboBox::currentIndexChanged, bar, refresh);
+    refresh();
+    auto* cancel = new QShortcut(QKeySequence(Qt::Key_Escape), bar);
+    cancel->setContext(Qt::WidgetWithChildrenShortcut);
+    const auto dismiss = [this, bar] {
+        bar->hide();
+        bar->deleteLater();
+        setFocus();
+    };
+    connect(cancel, &QShortcut::activated, bar, dismiss);
+    connect(close, &QToolButton::clicked, bar, dismiss);
+    connect(this, &QPlainTextEdit::textChanged, bar, [bar] {
+        bar->hide();
+        bar->deleteLater();
+    });
+    connect(input, &QLineEdit::returnPressed, bar, [this, input, kind, line, dismiss] {
+        SourceCondition next(input->text().trimmed().toStdString(), kind->currentIndex() != 0);
+        if (!next.valid()) {
+            QToolTip::showText(input->mapToGlobal(input->rect().bottomLeft()), input->toolTip(),
+                               input);
+            return;
+        }
+        if (next.expression.empty())
+            next.hit_count = false;
+        language_.edit_breakpoint(line, std::move(next));
+        dismiss();
+    });
+    const auto rect = cursorRect(QTextCursor(block)).translated(viewport()->pos());
+    const int h = bar->sizeHint().height();
+    const int y = rect.bottom() + h < height() ? rect.bottom() + 1 : rect.top() - h;
+    bar->setGeometry(viewport()->x(), std::max(0, y), viewport()->width(), h);
+    bar->show();
+    input->setFocus();
+    input->selectAll();
 }
 
 bool CodeEditor::token(QChar c) const {
@@ -1351,7 +1519,7 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
                 info.signature = cursor.block().text().mid(t.start, t.end - t.start).trimmed();
             if (!info.description.contains(hex, Qt::CaseInsensitive))
                 info.description += (info.description.isEmpty() ? QString{} : "\n") +
-                                    QStringLiteral("CASIO BASIC   ") + hex;
+                                    QStringLiteral("Casio BASIC   ") + hex;
             break;
         }
     }

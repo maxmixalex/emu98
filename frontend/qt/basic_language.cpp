@@ -103,7 +103,7 @@ struct LanguageModel::Data {
             } catch (const SourceError& e) {
                 problems.append(Obj{{"range", span(int(e.line) - 1, int(e.column) - 1, 1)},
                                     {"severity", 1},
-                                    {"source", "CASIO BASIC"},
+                                    {"source", "Casio BASIC"},
                                     {"message", localized_error(e.what())}});
             }
         }

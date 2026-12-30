@@ -6,7 +6,7 @@ Classes provide a means of bundling data and functionality together. Creating a 
 
 ## 10.1. Names and Objects
 
-Objects have individual identities, and several names, even in different scopes, can be bound to the same object. This is known as aliasing. It usually matters most with可变objects such as lists and dictionaries. A function receiving such an object can modify it, and the caller sees the change.
+Objects have individual identities, and several names, even in different scopes, can be bound to the same object. This is known as aliasing. It usually matters most with mutable objects such as lists and dictionaries. A function receiving such an object can modify it, and the caller sees the change.
 
 <a id="section-2"></a>
 
@@ -18,7 +18,7 @@ A namespace is a mapping from names to objects. Examples include the set of buil
 
 A name following a dot is an attribute. For instance, in the expression `z.real`, `real` is an attribute of `z`. A reference to a name in a module is also an attribute reference.
 
-Attributes may be read-only or writable. Writable attributes can be assigned to, and deleted with `del`.
+Attributes may be read-only or writable. Writable attributes can be assigned to, and deleted with [`del`](python-06-statements.en.md#section-3).
 
 A function’s local namespace is created when the function is called and forgotten when the function returns or raises an exception that it does not handle. Each recursive invocation has its own local namespace.
 
@@ -31,7 +31,7 @@ Although scopes are determined statically, they are used dynamically. At any tim
 - The global names of the current module.
 - The namespace containing built-in names.
 
-A name declared global refers to a name in the module’s global scope. To rebind a variable found in an enclosing function, use `nonlocal`. Without this declaration, an assignment would create a new local variable and leave the outer variable unchanged.
+A name declared global refers to a name in the module’s global scope. To rebind a variable found in an enclosing function, use [`nonlocal`](python-06-statements.en.md#section-8). Without this declaration, an assignment would create a new local variable and leave the outer variable unchanged.
 
 The `global` statement indicates that names are to be bound in the global scope. The `nonlocal` statement indicates that names are to be bound in an enclosing function scope.
 
@@ -39,7 +39,7 @@ The `global` statement indicates that names are to be bound in the global scope.
 
 ## 10.3. Scopes and Namespaces Example
 
-This example illustrates the effects of assignments in different scopes, including `global` and `nonlocal`.
+This example illustrates the effects of assignments in different scopes, including [`global`](python-06-statements.en.md#section-8) and `nonlocal`.
 
 ```python
 def scope_test():
@@ -90,7 +90,7 @@ class ClassName:
     pass
 ```
 
-Like a function definition, a class definition must be executed before it has any effect. It can be placed in a branch of an `if` statement or inside a function.
+Like a function definition, a class definition must be executed before it has any effect. It can be placed in a branch of an [`if`](python-07-flow.en.md#section-1) statement or inside a function.
 
 Entering a class definition creates a new namespace and uses it as the local scope. Local assignments, in particular function definitions, bind names in this namespace.
 
@@ -219,7 +219,7 @@ class Dog:
 'Buddy'
 ```
 
-Sharing可变objects such as lists and dictionaries can have surprising effects. A list named `tricks` should not be a class variable in this example, since all dogs would share the same list.
+Sharing mutable objects such as lists and dictionaries can have surprising effects. A list named `tricks` should not be a class variable in this example, since all dogs would share the same list.
 
 ```python
 class Dog:
@@ -318,7 +318,7 @@ for trip in [Journey(road), ReturnTrip(road)]:
 
 The `ReturnTrip` class inherits initialization from `Journey` and overrides `distance`. Inside the loop, `trip.distance()` returns `15` and `30` according to the type of the instance. The expression `super().distance()` continues the search in the base class. A call to `self.distance()` here would call the current method recursively.
 
-The built-in `isinstance` tests for an instance of a class or of a derived class, and `issubclass` tests the relationship between classes. Both `isinstance(ReturnTrip(road), Journey)` and `issubclass(ReturnTrip, Journey)` are true.
+The built-in [`isinstance`](python-11-builtins.en.md#api-isinstance) tests for an instance of a class or of a derived class, and [`issubclass`](python-11-builtins.en.md#api-issubclass) tests the relationship between classes. Both `isinstance(ReturnTrip(road), Journey)` and `issubclass(ReturnTrip, Journey)` are true.
 
 <a id="section-10"></a>
 

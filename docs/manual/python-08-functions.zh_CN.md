@@ -40,7 +40,7 @@ square = 3
 print(f(square))  # 9
 ```
 
-在最后一行写 `square(3)` 则会引发 `TypeError`。这时 `square` 的值是整数。遇到同类错误时，检查是否曾用 `sum`、`list` 等函数名保存中间结果。
+在最后一行写 `square(3)` 则会引发 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError)。这时 `square` 的值是整数。遇到同类错误时，检查是否曾用 [`sum`](python-11-builtins.zh_CN.md#api-sum)、[`list`](python-11-builtins.zh_CN.md#api-list) 等函数名保存中间结果。
 
 <a id="section-2"></a>
 
@@ -48,11 +48,11 @@ print(f(square))  # 9
 
 被调用的表达式必须被求值为一个可调用对象（用户自定义函数、内置函数、内置对象的方法、类对象、类实例的方法以及任何具有 `__call__()` 方法的对象都是可调用对象）。所有参数表达式将在尝试调用前被求值。
 
-如果存在关键字参数，它们会先通过以下操作被转换为位置参数。首先，为正式参数创建一个未填充空位的列表。如果有 N 个位置参数，则它们会被放入前 N 个空位。然后，对于每个关键字参数，使用标识符来确定其对应的空位（如果标识符与第一个正式参数名相同则使用第一个空位，依此类推）。如果空位已被填充，则会引发 `TypeError` 异常。否则，将参数值放入空位，进行填充（即使表达式为 `None`，它也会填充空位）。当所有参数处理完毕时，尚未填充的空位将用来自函数定义的相应默认值来填充。 （函数一旦被定义，其默认值就会被计算；因此，当列表或字典这类可变对象被用作默认值时将会被所有未指定相应空位参数值的调用所共享；这种情况通常应当被避免。）如果任何一个未填充空位没有指定默认值，则会引发 `TypeError` 异常。在其他情况下，已填充空位的列表会被作为调用的参数列表。
+如果存在关键字参数，它们会先通过以下操作被转换为位置参数。首先，为正式参数创建一个未填充空位的列表。如果有 N 个位置参数，则它们会被放入前 N 个空位。然后，对于每个关键字参数，使用标识符来确定其对应的空位（如果标识符与第一个正式参数名相同则使用第一个空位，依此类推）。如果空位已被填充，则会引发 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError) 异常。否则，将参数值放入空位，进行填充（即使表达式为 `None`，它也会填充空位）。当所有参数处理完毕时，尚未填充的空位将用来自函数定义的相应默认值来填充。 （函数一旦被定义，其默认值就会被计算；因此，当列表或字典这类可变对象被用作默认值时将会被所有未指定相应空位参数值的调用所共享；这种情况通常应当被避免。）如果任何一个未填充空位没有指定默认值，则会引发 `TypeError` 异常。在其他情况下，已填充空位的列表会被作为调用的参数列表。
 
-如果存在比正式参数空位多的位置参数，将会引发 `TypeError` 异常，除非有一个正式参数使用了 `*identifier` 句法；在此情况下，该正式参数将接受一个包含了多余位置参数的元组（如果没有多余位置参数则为一个空元组）。
+如果存在比正式参数空位多的位置参数，将会引发 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError) 异常，除非有一个正式参数使用了 `*identifier` 句法；在此情况下，该正式参数将接受一个包含了多余位置参数的元组（如果没有多余位置参数则为一个空元组）。
 
-如果任何关键字参数没有与之对应的正式参数名称，将会引发 `TypeError` 异常，除非有一个正式参数使用了 `**identifier` 句法，该正式参数将接受一个包含了多余关键字参数的字典（使用关键字作为键而参数值作为与键对应的值），如果没有多余关键字参数则为一个（新的）空字典。
+如果任何关键字参数没有与之对应的正式参数名称，将会引发 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError) 异常，除非有一个正式参数使用了 `**identifier` 句法，该正式参数将接受一个包含了多余关键字参数的字典（使用关键字作为键而参数值作为与键对应的值），如果没有多余关键字参数则为一个（新的）空字典。
 
 ```python
 def scale(x, factor=2):
@@ -73,7 +73,7 @@ print(scale(4), scale(factor=3, x=4), scale(*pair))
 | `scale(4, x=5)` | 位置实参和关键字实参都要绑定 `x` |
 | `scale(4, n=5)` | 没有名为 `n` 的形参，也没有 `**kw` 接收它 |
 
-后三次调用都在进入函数体之前失败。因此，要在调用时处理这类 `TypeError`，应将调用表达式放入调用方的 `try` 语句。
+后三次调用都在进入函数体之前失败。因此，要在调用时处理这类 `TypeError`，应将调用表达式放入调用方的 [`try`](python-09-errors.zh_CN.md#section-2) 语句。
 
 **对象的修改**　实参传递时不复制列表。在函数内给形参重新赋值，只改变局部绑定。给列表元素赋值则会修改调用者传入的对象。
 
@@ -101,7 +101,7 @@ print(calibrate(3, **options))  # 7
 
 `calibrate(3, 2)` 把 2 作为位置实参传入，不能绑定到 `scale`，因此引发 `TypeError`。`calibrate(3, scale=2, **options)` 则为 `scale` 提供了两个值，同样在调用时失败。
 
-形参列表不接受仅限位置标记 `/`。实参列表最多可以含有一个 `*expr` 和一个 `**expr`。`f(*a, *b)` 和 `f(**a, **b)` 都会引发 `SyntaxError`。可以先合并要展开的序列，再用一次 `*` 展开。
+形参列表不接受仅限位置标记 `/`。实参列表最多可以含有一个 `*expr` 和一个 `**expr`。`f(*a, *b)` 和 `f(**a, **b)` 都会引发 [`SyntaxError`](python-12-types-exceptions.zh_CN.md#api-SyntaxError)。可以先合并要展开的序列，再用一次 `*` 展开。
 
 实参表达式的求值发生在函数体开始执行之前。即使参数绑定最终失败，已经求出的实参和相应的副作用依然保留。以下调用把第一个位置实参交给 `x`，又用关键字给 `x` 提供了另一个值。
 
@@ -139,7 +139,7 @@ minutes, seconds = split(125)
 print(minutes, seconds)  # 2 5
 ```
 
-`print` 把结果写到屏幕上。若后续计算还要用到结果，应通过 `return` 传出。例如上例如果改用 `print(n // 60, n % 60)` 并省略 `return`，屏幕上仍会显示两个数，调用者却无法把 `None` 解包成两个变量。
+[`print`](python-11-builtins.zh_CN.md#api-print) 把结果写到屏幕上。若后续计算还要用到结果，应通过 [`return`](python-06-statements.zh_CN.md#section-6) 传出。例如上例如果改用 `print(n // 60, n % 60)` 并省略 `return`，屏幕上仍会显示两个数，调用者却无法把 [`None`](python-12-constants.zh_CN.md#api-None) 解包成两个变量。
 
 <a id="section-4"></a>
 
@@ -173,7 +173,7 @@ print(difference(lambda x: x*x, 2, 5))  # 21
 
 当一个或多个形参具有形参 `=` 表达式这样的形式时，该函数就被称为具有“默认形参值”。对于一个具有默认值的形参，其对应的实参可以在调用中被省略，在此情况下会用形参的默认值来替代。如果一个形参具有默认值，后续所有在 "`*`" 之前的形参也必须具有默认值。这个句法限制并未在语法中明确表达。
 
-**默认形参值会在执行函数定义时按从左至右的顺序被求值。** 这意味着当函数被定义时将对表达式求值一次，相同的“预计算”值将在每次调用时被使用。这一点在默认形参为可变对象，例如列表或字典的时候尤其需要重点理解：如果函数修改了该对象（例如向列表添加了一项），则实际上默认形参值也会被修改。这通常不是人们所想要的。绕过此问题的一个方法是使用 `None` 作为默认值，并在函数体中显式地对其进行测试，例如：
+**默认形参值会在执行函数定义时按从左至右的顺序被求值。** 这意味着当函数被定义时将对表达式求值一次，相同的“预计算”值将在每次调用时被使用。这一点在默认形参为可变对象，例如列表或字典的时候尤其需要重点理解：如果函数修改了该对象（例如向列表添加了一项），则实际上默认形参值也会被修改。这通常不是人们所想要的。绕过此问题的一个方法是使用 [`None`](python-12-constants.zh_CN.md#api-None) 作为默认值，并在函数体中显式地对其进行测试，例如：
 
 ```text
 def whats_on_the_telly(penguin=None):
@@ -195,7 +195,7 @@ def add_item(item, *, items=None):
 print(add_item(4))  # [4]
 ```
 
-上例中 `add_item(4, [])` 引发 `TypeError`，因为 `items` 只能以关键字传递。写成 `add_item(4, items=[])` 即可。即使传入空列表，`items is None` 也为假，因此函数会保留调用者提供的列表。
+上例中 `add_item(4, [])` 引发 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError)，因为 `items` 只能以关键字传递。写成 `add_item(4, items=[])` 即可。即使传入空列表，`items is None` 也为假，因此函数会保留调用者提供的列表。
 
 ```python
 def total(first, *rest, **options):
@@ -218,7 +218,7 @@ print(total(4, 2, 1, factor=3))       # 21
 yield_expr ::= "yield" [expression_list | "from" expression]
 ```
 
-含 `yield` 的函数在调用时返回生成器迭代器。首次请求元素时函数体开始执行。每个 `yield` 保存局部绑定和恢复位置，直至下次请求。生成器返回或执行到末尾时，迭代结束。
+含 [`yield`](python-06-statements.zh_CN.md#section-6) 的函数在调用时返回生成器迭代器。首次请求元素时函数体开始执行。每个 `yield` 保存局部绑定和恢复位置，直至下次请求。生成器返回或执行到末尾时，迭代结束。
 
 ```python
 def down(n):
@@ -230,7 +230,7 @@ g = down(3)
 print(next(g), list(g))  # 3 [2, 1]
 ```
 
-此后 `list(g)` 为 `[]`。再次遍历同一组数需要重新调用 `down(3)`。若只需要总和，可把生成器直接传给 `sum`，避免同时保存所有项。
+此后 `list(g)` 为 `[]`。再次遍历同一组数需要重新调用 `down(3)`。若只需要总和，可把生成器直接传给 [`sum`](python-11-builtins.zh_CN.md#api-sum)，避免同时保存所有项。
 
 ```python
 def squares(n):
@@ -240,7 +240,7 @@ def squares(n):
 print(sum(squares(4)))  # 30
 ```
 
-**实现说明**　此处的 [next](python-11-builtins.zh_CN.md) 只接受一个参数。迭代器耗尽时可以捕获 `StopIteration`。若只是按顺序处理所有项，`for` 自行处理迭代结束。
+**实现说明**　此处的 [next](python-11-builtins.zh_CN.md) 只接受一个参数。迭代器耗尽时可以捕获 [`StopIteration`](python-12-types-exceptions.zh_CN.md#api-StopIteration)。若只是按顺序处理所有项，[`for`](python-07-flow.zh_CN.md#section-2) 自行处理迭代结束。
 
 `yield from iterable` 将后续的取值请求交给另一个可迭代对象。该对象耗尽时，外层生成器从下一条语句继续。空的内层序列不产生任何值。若改为直接 `yield` 这个序列，则只产生一项，即序列对象本身。
 
@@ -256,7 +256,7 @@ print(list(g))   # [2, 3, 4]
 
 循环每次将取值请求交给不同的行。内层遍历暂停时，外层栈帧仍保留对当前行的引用。内层遍历引发的异常在外层生成器的 `yield from` 表达式处继续传播。
 
-暂停处的 `yield` 表达式还可以接收一个值。`next` 等效于将 `None` 送入当前暂停点。主动发送一个数、在暂停处引发异常或关闭尚未耗尽的生成器，见[生成器迭代器](python-12-methods.zh_CN.md#section-12)。
+暂停处的 `yield` 表达式还可以接收一个值。[`next`](python-11-builtins.zh_CN.md#api-next) 等效于将 [`None`](python-12-constants.zh_CN.md#api-None) 送入当前暂停点。主动发送一个数、在暂停处引发异常或关闭尚未耗尽的生成器，见[生成器迭代器](python-12-methods.zh_CN.md#section-12)。
 
 <a id="section-7"></a>
 
@@ -294,7 +294,7 @@ def step(x):
 print(step(4))  # 10
 ```
 
-这里的装饰相当于先定义 `step`，再执行 `step = twice(step)`。调用时 `apply` 通过闭包取得原来的函数，先求出 7，再把 7 传给同一函数得到 10。若遗漏 `return apply`，装饰后名称 `step` 将绑定到 `None`。
+这里的装饰相当于先定义 `step`，再执行 `step = twice(step)`。调用时 `apply` 通过闭包取得原来的函数，先求出 7，再把 7 传给同一函数得到 10。若遗漏 `return apply`，装饰后名称 `step` 将绑定到 [`None`](python-12-constants.zh_CN.md#api-None)。
 
 叠加装饰器时，若 `@outer` 写在 `@inner` 上方，最终绑定的结果为 `outer(inner(function))`。传给 `outer` 的对象就是 `inner` 的返回值。如果一个装饰器负责记录调用，另一个负责重复调用，顺序就会影响计数。记录器在外层时只看到一次请求，在内层时能看到原函数体的两次调用。
 

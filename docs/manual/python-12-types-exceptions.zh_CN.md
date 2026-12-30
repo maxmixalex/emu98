@@ -1,6 +1,6 @@
 # 内置异常
 
-在 Python 中，所有异常必须为一个派生自 `BaseException` 的类的实例。在带有提及一个特定类的 `except` 子句的 `try` 语句中，该子句也会处理任何派生自该类的异常类（但不处理它所派生出的异常类）。通过子类化创建的两个不相关异常类永远是不等效的，即使它们具有相同的名称。
+在 Python 中，所有异常必须为一个派生自 [`BaseException`](python-12-types-exceptions.zh_CN.md#api-BaseException) 的类的实例。在带有提及一个特定类的 [`except`](python-09-errors.zh_CN.md#section-2) 子句的 [`try`](python-09-errors.zh_CN.md#section-2) 语句中，该子句也会处理任何派生自该类的异常类（但不处理*它*所派生出的异常类）。通过子类化创建的两个不相关异常类永远是不等效的，即使它们具有相同的名称。
 
 本章中列出的内置异常可由解释器或内置函数来生成。除非另有说明，它们都会具有一个提示导致错误详细原因的“关联值”。这可以是一个字符串或由多个信息项（例如一个错误码和一个解释该错误码的字符串）组成的元组。关联值通常会作为参数被传给异常类的构造器。
 
@@ -60,7 +60,7 @@ BaseException
 
 `BaseException`
 
-所有内置异常的基类。它不应该被用户自定义类直接继承 (这种情况请使用 [Exception](python-12-types-exceptions.zh_CN.md#api-Exception))。如果在此类的实例上调用 `str()`，则会返回实例的参数表示，或者当没有参数时返回空字符串。
+所有内置异常的基类。它不应该被用户自定义类直接继承 (这种情况请使用 [Exception](python-12-types-exceptions.zh_CN.md#api-Exception))。如果在此类的实例上调用 [`str()`](python-11-builtins.zh_CN.md#api-str)，则会返回实例的参数表示，或者当没有参数时返回空字符串。
 
 捕获该类也会截获中断计算或终止执行的请求。若需在恢复临时状态后继续传播这些请求，可使用 `finally`。
 
@@ -169,7 +169,7 @@ except EmptySample:
 
 `IndexError`
 
-当序列抽取超出范围时将被引发。 （切片索引会被静默截短到允许的范围；如果指定索引不是整数则 `TypeError` 会被引发。）
+当序列抽取超出范围时将被引发。 （切片索引会被静默截短到允许的范围；如果指定索引不是整数则 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError) 会被引发。）
 
 长度为 `n` 的非空列表允许的单项下标为 `-n` 至 `n - 1`。切片 `a[n:]` 合法且为空。若 `n == 0`，连 `a[-1]` 也会失败。
 
@@ -189,9 +189,9 @@ except EmptySample:
 
 当一个操作或函数被应用于类型不适当的对象时将被引发。关联的值是一个字符串，给出有关类型不匹配的详情。
 
-此异常可以由用户代码引发，以表明尝试对某个对象进行的操作不受支持也不应当受支持。如果某个对象应当支持给定的操作但尚未提供相应的实现，所要引发的适当异常应为 `NotImplementedError`。
+此异常可以由用户代码引发，以表明尝试对某个对象进行的操作不受支持也不应当受支持。如果某个对象应当支持给定的操作但尚未提供相应的实现，所要引发的适当异常应为 [`NotImplementedError`](python-12-types-exceptions.zh_CN.md#api-NotImplementedError)。
 
-传入参数的类型错误 (例如在要求 `int` 时却传入了 `list`) 应当导致 `TypeError`，但传入参数的值错误 (例如传入要求范围之外的数值) 则应当导致 `ValueError`。
+传入参数的类型错误 (例如在要求 [`int`](python-11-builtins.zh_CN.md#api-int) 时却传入了 [`list`](python-11-builtins.zh_CN.md#api-list)) 应当导致 [`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError)，但传入参数的值错误 (例如传入要求范围之外的数值) 则应当导致 [`ValueError`](python-12-types-exceptions.zh_CN.md#api-ValueError)。
 
 例如 `"3" + 1` 试图将字符串与整数拼接。计算器的 `next` 只接收一个位置实参，因此 `next(iter([]), 0)` 也会引发 `TypeError`。
 
@@ -199,7 +199,7 @@ except EmptySample:
 
 `ValueError`
 
-当操作或函数接收到具有正确类型但值不适合的参数，并且情况不能用更精确的异常例如 `IndexError` 来描述时将被引发。
+当操作或函数接收到具有正确类型但值不适合的参数，并且情况不能用更精确的异常例如 [`IndexError`](python-12-types-exceptions.zh_CN.md#api-IndexError) 来描述时将被引发。
 
 例如，`int("3.5")` 的实参类型正确，但字符串未表示整数。`range` 的步长为零和 `list.index` 找不到指定元素也会引发此异常。
 
@@ -223,7 +223,7 @@ except EmptySample:
 
 `ImportError`
 
-当 `import` 语句尝试加载模块遇到麻烦时将被引发。并且当 `from ... import` 中的 "from list" 存在无法找到的名称时也会被引发。
+当 [`import`](python-10-modules.zh_CN.md#section-1) 语句尝试加载模块遇到麻烦时将被引发。并且当 `from ... import` 中的 "from list" 存在无法找到的名称时也会被引发。
 
 模块可能已经找到并开始执行，随后才因其内部的另一条导入语句而失败。检查异常报告中最内层的文件和行号。本地 `.pyi` 中的声明无法为计算器提供可执行代码。
 
@@ -239,7 +239,7 @@ except EmptySample:
 
 `IndentationError`
 
-与不正确的缩进相关的语法错误的基类。这是 `SyntaxError` 的一个子类。
+与不正确的缩进相关的语法错误的基类。这是 [`SyntaxError`](python-12-types-exceptions.zh_CN.md#api-SyntaxError) 的一个子类。
 
 这是 `SyntaxError` 的子类。检查各个需要语句组的语句头之后是否有相应内容，减少缩进时是否回到了已有层级。机内编辑器打开文件时会将一个制表符展开成两个空格。
 
@@ -247,7 +247,7 @@ except EmptySample:
 
 `AssertionError`
 
-当 `assert` 语句失败时将被引发。
+当 [`assert`](python-06-statements.zh_CN.md#section-5) 语句失败时将被引发。
 
 可选的消息表达式在失败时求值。`assert n >= 0, n` 可报告违规的数值。对于用户能够修正的输入，可用分支和提示符提供重试机会。
 
@@ -263,7 +263,7 @@ except EmptySample:
 
 `NotImplementedError`
 
-此异常派生自 `RuntimeError`。在用户自定义的基类中，抽象方法应当在其要求所派生类重写该方法，或是在其要求所开发的类提示具体实现尚待添加时引发此异常。
+此异常派生自 [`RuntimeError`](python-12-types-exceptions.zh_CN.md#api-RuntimeError)。在用户自定义的基类中，抽象方法应当在其要求所派生类重写该方法，或是在其要求所开发的类提示具体实现尚待添加时引发此异常。
 
 计算器也用此异常报告不支持的调用形式。
 

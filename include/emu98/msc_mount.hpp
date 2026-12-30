@@ -16,6 +16,8 @@ struct UsbStorageNotReady : Fault {
 // Host staging disk only, never a direct alias of virtual flash. These
 // fixed VHD helpers reuse the SD image container and exclusive-file I/O
 // without relaxing the SD controller's separate capacity requirements.
+class SdController;
+void stage_sd_mount(const SdController& card, const std::filesystem::path& path);
 void write_msc_mount_image(const std::filesystem::path& path, std::span<const u8> disk);
 std::vector<u8> read_msc_mount_image(const std::filesystem::path& path, std::size_t bytes);
 

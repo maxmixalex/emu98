@@ -15,6 +15,95 @@ namespace emu98::desktop {
 namespace {
 using Obj = QJsonObject;
 using Array = QJsonArray;
+// ty supplies formatted messages rather than translatable templates. Keep
+// ranges, diagnostic codes and unrecognized wording intact on version changes.
+QString translated_diagnostic(const QString& message) {
+    if (active_language().isEmpty() || active_language() == "en")
+        return message;
+    struct Rule {
+        const char* source;
+        QRegularExpression re;
+        Rule(const char* text) : source(text) {
+            const auto parts = QString::fromUtf8(text).split(QRegularExpression("%[1-3]"));
+            QStringList escaped;
+            for (const auto& part : parts)
+                escaped << QRegularExpression::escape(part);
+            re.setPattern(QRegularExpression::anchoredPattern(escaped.join("(.+?)")));
+        }
+    };
+    static const Rule rules[]{
+        "Name `%1` used when not defined",
+        "Name `%1` used when possibly not defined",
+        "Cannot resolve imported module `%1`",
+        "Module `%1` has no member `%2`",
+        "Object of type `%1` has no attribute `%2`",
+        "Object of type `%1` is not callable",
+        "Object of type `%1` is not iterable",
+        "Cannot subscript object of type `%1` with no `__getitem__` method",
+        "Object of type `%1` is not assignable to `%2`",
+        "Argument to function `%1` is incorrect: Expected `%2`, found `%3`",
+        "Argument to bound method `%1` is incorrect: Expected `%2`, found `%3`",
+        "Return type does not match returned value: expected `%1`, found `%2`",
+        "Argument `%1` does not match any known parameter of function `%2`",
+        "No argument provided for required parameter `%1` of function `%2`",
+        "No arguments provided for required parameters %1 of function `%2`",
+        "Multiple values provided for parameter `%1` of function `%2`",
+        "Too many positional arguments to function `%1`: expected %2, got %3",
+        "Operator `%1` is not supported between objects of type `%2` and `%3`",
+        "Unary operator `%1` is not supported for object of type `%2`",
+        "Index %1 is out of bounds for tuple `%2` with length %3",
+        "Expected an expression",
+        "Expected a statement",
+        "Expected an indented block after `%1` statement",
+        "Expected `%1`, found newline",
+        "Expected `%1`, found `%2`",
+        "missing closing quote in string literal",
+        "unexpected EOF while parsing",
+        "Unexpected indentation"};
+    for (const auto& rule : rules) {
+        const auto match = rule.re.match(message);
+        if (!match.hasMatch())
+            continue;
+        auto pattern = ui(rule.source);
+        switch (match.lastCapturedIndex()) {
+        case 0:
+            return pattern;
+        case 1:
+            return pattern.arg(match.captured(1));
+        case 2:
+            return pattern.arg(match.captured(1), match.captured(2));
+        case 3:
+            return pattern.arg(match.captured(1), match.captured(2), match.captured(3));
+        }
+    }
+    return message;
+}
+
+bool install_stub(const QString& stub, const QString& path) {
+    const auto resource = ":/types/" + stub;
+    if ((stub != "turtle.pyi" && stub != "pyplot.pyi") || active_language().isEmpty() ||
+        active_language() == "en")
+        return QFile::copy(resource, path);
+    // Localize only documentation from embedded resources. Project sources
+    // and user-defined functions of the same name are handled solely by ty.
+    QFile source(resource), output(path);
+    if (!source.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly))
+        return false;
+    while (!source.atEnd()) {
+        auto line = source.readLine();
+        const auto trimmed = line.trimmed();
+        if (trimmed.startsWith("\"\"\"") && trimmed.endsWith("\"\"\"") && trimmed.size() > 6) {
+            const auto key = trimmed.mid(3, trimmed.size() - 6);
+            auto translated = ui(key.constData()).toUtf8();
+            translated.replace("\\", "\\\\").replace("\"", "\\\"");
+            line.replace(key, translated);
+        }
+        if (output.write(line) != line.size())
+            return false;
+    }
+    return output.flush();
+}
+
 // ty treats math as a built-in module even when a project supplies a stub.
 // Use the same list for module imports, member lookup and compatibility checks.
 bool math_member(const QString& name) {
@@ -166,7 +255,7 @@ PythonLanguage::PythonLanguage(const QString& uri, bool graph_modules)
         if (!graph_modules_ && (stub == "turtle.pyi" || stub == "pyplot.pyi"))
             continue;
         const auto dest = stub == "pyplot.pyi" ? "/matplotlib/" + stub : "/" + stub;
-        if (!QFile::copy(":/types/" + stub, stubs + dest))
+        if (!install_stub(stub, stubs + dest))
             return;
     }
     // Supply a dedicated Python prefix. Without it ty discovers .venv, conda,
@@ -630,6 +719,11 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
     if (method == "diagnostic" && result.isObject()) {
         auto report = result.toObject();
         auto issues = report["items"].toArray();
+        for (qsizetype i = 0; i < issues.size(); ++i) {
+            auto issue = issues.at(i).toObject();
+            issue["message"] = translated_diagnostic(issue["message"].toString());
+            issues[i] = issue;
+        }
         const auto source = sources_.value(uri);
         // Confirm the binding with ty. An identically named local file,
         // parameter, string or comment must never be flagged as a host API.
@@ -692,7 +786,7 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
             issues.append(
                 Obj{{"range", Obj{{"start", at}, {"end", end}}},
                     {"severity", 2},
-                    {"source", "CASIO Python"},
+                    {"source", "MicroPython"},
                     {"code", "unavailable-api"},
                     {"message",
                      ui("%1 is available to the editor but absent from the calculator library.")

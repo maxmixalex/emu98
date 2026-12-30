@@ -1,3 +1,5 @@
+#include "validated_input.hpp"
+#include "desktop_shell.hpp"
 #include "manual.hpp"
 #include "resource_profiles.hpp"
 #include "program_language.hpp"
@@ -7,6 +9,7 @@
 #include "resource_library.hpp"
 #include "workbench.hpp"
 #include <QApplication>
+#include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -451,7 +454,7 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* syntax = new QComboBox(page);
-    syntax->addItems({"CASIO Python", "CASIO BASIC", "E98MACRO BASIC"});
+    syntax->addItems({"MicroPython", "Casio BASIC", "e98macro BASIC"});
     syntax->setObjectName("editor-theme-language");
     syntax->setCurrentIndex(language == "casio-basic" ? 1 : language == "e98macro" ? 2 : 0);
     syntax->setToolTip(ui("Preview"));
@@ -620,8 +623,8 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
                         tip += "\n" +
                                (Ink(row) == Ink::text
                                     ? ui("The text font applies to all categories without a font "
-                                         "of their own. CASIO BASIC uses ROM glyphs by default.")
-                                    : ui("CASIO BASIC uses ROM glyphs by default. Choosing a font "
+                                         "of their own. Casio BASIC uses ROM glyphs by default.")
+                                    : ui("Casio BASIC uses ROM glyphs by default. Choosing a font "
                                          "overrides them for this category."));
                     box->setToolTip(tip);
                 };
@@ -884,13 +887,16 @@ class ProfileManager final : public QDialog {
         const auto initial =
             copy ? unique_name(selected().title(), selected().layout) : selected().name;
         const auto name =
-            QInputDialog::getText(this, title, ui("Name"), QLineEdit::Normal, initial).trimmed();
+            input_name(this, title, ui("Name"), initial, nullptr, [&](const QString& value) {
+                const auto candidate = value.trimmed();
+                return valid_title(candidate) &&
+                               ((!copy && candidate == selected().name) ||
+                                unique_name(candidate, selected().layout) == candidate)
+                           ? QString{}
+                           : ui("Choose a unique name.");
+            }).trimmed();
         if (name.isEmpty() || (!copy && name == selected().name))
             return;
-        if (!valid_title(name) || unique_name(name, selected().layout) != name) {
-            QMessageBox::warning(this, title, ui("Choose a unique name."));
-            return;
-        }
         try {
             if (copy) {
                 auto item = selected();
@@ -944,7 +950,7 @@ class ProfileManager final : public QDialog {
           draft_(pending ? *pending : ProfileDraft{library(layout, !editor_), {}, {}}) {
         setObjectName(category_ + "-manager");
         setWindowTitle((editor_ ? ui("Editor colors") : ui("Keyboard shortcuts")) + " - Emu98");
-        resize(editor_ ? 940 : 845, 585);
+        size_desktop_window(*this, {editor_ ? 740 : 640, 440}, {editor_ ? 940 : 845, 585});
         auto* outer = new QVBoxLayout(this);
         auto* panes = new QHBoxLayout;
         outer->addLayout(panes, 1);
@@ -1085,28 +1091,46 @@ void save_colors(const EditorSelections& draft) {
             editor->refresh_colors();
 }
 
+QPushButton* manager_button(QWidget* parent, const QString& name, const QString& title) {
+    auto* button = new QPushButton(parent);
+    button->setObjectName(name);
+    button->setIcon(editor_icon(parent->palette(), ToolIcon::settings));
+    button->setToolTip(title);
+    button->setAccessibleName(title);
+    button->setAutoDefault(false);
+    const int extent = std::max(button->sizeHint().height(), button->iconSize().width() + 10);
+    button->setFixedSize(extent, extent);
+    return button;
+}
+
+QHBoxLayout* managed_choice(QComboBox* choice, QPushButton* manager, QCheckBox* option) {
+    auto* row = new QHBoxLayout;
+    row->setSpacing(6);
+    choice->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    choice->setMinimumWidth(12 * choice->fontMetrics().horizontalAdvance(QLatin1Char('0')));
+    row->addWidget(choice, 3);
+    row->addWidget(manager);
+    if (option) {
+        row->addSpacing(4);
+        row->addWidget(option, 2);
+    }
+    return row;
+}
+
 void edit_colors(QFormLayout* form, EditorSelections& draft, const QString& language,
                  const std::function<ProgramFont()>& glyphs) {
     auto* page = form->parentWidget();
     std::array<QComboBox*, languages.size()> boxes{};
-    constexpr std::array titles{"CASIO BASIC", "E98MACRO BASIC", "CASIO Python"};
-    auto* manager = new QPushButton(ui("Manage editor color schemes…"), page);
-    manager->setObjectName("manage-editor");
+    constexpr std::array titles{"Casio BASIC", "e98macro BASIC", "MicroPython"};
     for (std::size_t i = 0; i < languages.size(); ++i) {
         auto* box = boxes[i] = new QComboBox(page);
         box->setObjectName(QStringLiteral("editor-theme-") + languages[i]);
         box->setIconSize(QSize(42, 18));
-        form->addRow(QString::fromLatin1(titles[i]), box);
-        const auto tip = ui("Use this color scheme for %1.").arg(titles[i]);
-        box->setToolTip(tip);
-        form->labelForField(box)->setToolTip(tip);
-        QObject::connect(box, &QComboBox::currentIndexChanged, page, [i, box, &draft, manager] {
-            draft[i] = box->currentData().toString();
-            manager->setProperty("theme", draft[i]);
-            manager->setProperty("language", QString::fromLatin1(languages[i]));
-        });
+        if (language == languages[i])
+            box->setFocus();
+        QObject::connect(box, &QComboBox::currentIndexChanged, page,
+                         [i, box, &draft] { draft[i] = box->currentData().toString(); });
     }
-    form->addRow(manager);
     const auto reload = [boxes, &draft] {
         const auto themes = library({});
         for (std::size_t i = 0; i < languages.size(); ++i) {
@@ -1120,90 +1144,111 @@ void edit_colors(QFormLayout* form, EditorSelections& draft, const QString& lang
         }
     };
     reload();
-    const auto entry =
-        std::ranges::find_if(languages, [&](const char* id) { return language == id; });
-    const auto current = entry == languages.end() ? 0 : std::size_t(entry - languages.begin());
-    manager->setProperty("theme", draft[current]);
-    manager->setProperty("language", language);
-    QObject::connect(manager, &QPushButton::clicked, page, [page, manager, reload, glyphs] {
-        ProfileManager dialog(page, {}, manager->property("theme").toString(),
-                              manager->property("language").toString(), glyphs());
-        if (dialog.exec() == QDialog::Accepted) {
-            manager->setProperty("theme", dialog.current());
-            reload();
-        }
-    });
+    for (std::size_t i = 0; i < languages.size(); ++i) {
+        auto* box = boxes[i];
+        const auto id = QString::fromLatin1(languages[i]);
+        auto* manager = manager_button(page, QStringLiteral("manage-editor-") + id,
+                                       ui("Manage editor color schemes…"));
+        auto* row = managed_choice(box, manager);
+        form->addRow(QString::fromLatin1(titles[i]), row);
+        const auto tip = ui("Use this color scheme for %1.").arg(titles[i]);
+        box->setToolTip(tip);
+        form->labelForField(row)->setToolTip(tip);
+        QObject::connect(manager, &QPushButton::clicked, page,
+                         [page, i, &draft, id, reload, glyphs] {
+                             ProfileManager dialog(page, {}, draft[i], id, glyphs());
+                             if (dialog.exec() == QDialog::Accepted) {
+                                 draft[i] = dialog.current();
+                                 reload();
+                             }
+                         });
+    }
 }
 
 struct HotkeyDraft::Data {
-    QComboBox* choices;
     ProfileDraft draft{library({}, true), {}, {}};
-    QHash<QString, QString> selected;
-    QString layout;
-    QString initial;
+    QHash<QString, QComboBox*> choices;
+    QHash<QString, QWidget*> labels;
+    QHash<QString, QString> initial;
 
-    explicit Data(QComboBox* picker) : choices(picker) {}
-
-    void remember_selection() {
-        const auto ref = choices->currentData().toString();
-        if (!layout.isEmpty() && ref != initial)
-            selected.insert(layout, ref);
-    }
-
-    void refresh(const QString& fallback) {
-        choices->clear();
+    void refresh(const QString& layout, const QString& reference) {
+        auto* box = choices.value(layout);
+        box->clear();
         for (const auto& profile : draft.profiles)
             if (profile.layout == layout)
-                choices->addItem(profile.title(), profile.ref);
-        const auto index = choices->findData(selected.value(layout, fallback));
-        if (index >= 0)
-            choices->setCurrentIndex(index);
-        initial = choices->currentData().toString();
+                box->addItem(profile.title(), profile.ref);
+        if (const int index = box->findData(reference); index >= 0)
+            box->setCurrentIndex(index);
+    }
+
+    void manage(const QString& layout) {
+        auto* box = choices.value(layout);
+        ProfileManager manager(box, layout, box->currentData().toString(), {}, {}, &draft);
+        if (manager.exec() != QDialog::Accepted)
+            return;
+        const auto* selected = find_profile(draft.profiles, manager.current());
+        for (auto it = choices.cbegin(); it != choices.cend(); ++it) {
+            const auto ref = selected && selected->layout == it.key()
+                                 ? selected->ref
+                                 : it.value()->currentData().toString();
+            refresh(it.key(), ref);
+        }
     }
 };
 
-HotkeyDraft::HotkeyDraft(QComboBox* choices) : data_(std::make_unique<Data>(choices)) {}
+HotkeyDraft::HotkeyDraft(QFormLayout* form, const QString& active, const QString& reference)
+    : data_(std::make_unique<Data>()) {
+    auto* page = form->parentWidget();
+    const QSettings settings;
+    for (const auto* id : keyboard_layouts) {
+        const auto layout = QString::fromLatin1(id);
+        const auto suffix = layout == active ? QString{} : QStringLiteral("-") + layout;
+        auto* box = new QComboBox(page);
+        box->setObjectName(QStringLiteral("preferences-hotkeys") + suffix);
+        box->setProperty("keyboardLayout", layout);
+        const auto title = keyboard_layout_title(layout);
+        box->setAccessibleName(title);
+        auto* manager = manager_button(page, QStringLiteral("preferences-manage-hotkeys") + suffix,
+                                       ui("Manage keyboard shortcuts…"));
+        auto* row = managed_choice(box, manager);
+        form->addRow(title, row);
+        data_->labels.insert(layout, form->labelForField(row));
+        data_->choices.insert(layout, box);
+        data_->refresh(layout,
+                       layout == active
+                           ? reference
+                           : settings.value(QStringLiteral("input/layout/") + layout).toString());
+        data_->initial.insert(layout, box->currentData().toString());
+        QObject::connect(manager, &QPushButton::clicked, page,
+                         [this, layout] { data_->manage(layout); });
+    }
+    highlight(active);
+}
+
 HotkeyDraft::~HotkeyDraft() = default;
 
-void HotkeyDraft::populate(const QString& layout, const QString& reference) {
-    auto& state = *data_;
-    state.remember_selection();
-    state.layout = layout;
-    state.refresh(reference);
-}
-
-void HotkeyDraft::manage(QWidget* parent) {
-    auto& state = *data_;
-    const auto reference = state.choices->currentData().toString();
-    ProfileManager manager(parent, state.layout, reference, {}, {}, &state.draft);
-    if (manager.exec() == QDialog::Accepted) {
-        state.remember_selection();
-        if (const auto* item = find_profile(state.draft.profiles, manager.current()))
-            state.selected.insert(item->layout, item->ref);
-        state.refresh(reference);
+void HotkeyDraft::highlight(const QString& layout) {
+    for (auto it = data_->labels.cbegin(); it != data_->labels.cend(); ++it) {
+        auto font = it.value()->font();
+        font.setBold(it.key() == layout);
+        it.value()->setFont(font);
     }
 }
 
-bool HotkeyDraft::save(bool remember) {
-    const auto& state = *data_;
-    state.draft.save();
-    if (remember) {
-        // The window applies the active layout after switching skins.
-        QSettings settings;
-        for (const auto* id : keyboard_layouts) {
-            const auto layout = QString::fromLatin1(id);
-            if (layout == state.layout)
-                continue;
-            const auto key = QStringLiteral("input/layout/") + layout;
-            const auto ref = state.selected.value(layout);
-            if (find_profile(state.draft.profiles, ref))
-                settings.setValue(key, ref);
-            else if (std::ranges::find(state.draft.removed, settings.value(key).toString()) !=
-                     state.draft.removed.end())
-                settings.remove(key);
-        }
+QString HotkeyDraft::save(const QString& layout, bool remember) {
+    data_->draft.save();
+    QSettings settings;
+    QString active;
+    for (auto it = data_->choices.cbegin(); it != data_->choices.cend(); ++it) {
+        const auto ref = it.value()->currentData().toString();
+        if (ref == data_->initial.value(it.key()) && !data_->draft.modified.contains(ref))
+            continue;
+        if (it.key() == layout)
+            active = ref;
+        else if (remember && !ref.isEmpty())
+            settings.setValue(QStringLiteral("input/layout/") + it.key(), ref);
     }
-    return state.draft.modified.contains(state.choices->currentData().toString());
+    return active;
 }
 
 void CalculatorWindow::select_hotkeys(const QString& reference, bool remember) {

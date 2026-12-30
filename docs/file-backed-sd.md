@@ -20,8 +20,8 @@ compatibility NOR; other firmware/controller combinations remain experimental.
   VHDX, QCOW2, VMDK, VDI and DMG are not supported. Foreign extensions and known
   container signatures are rejected rather than treated as writable RAW.
 - Direct write access modifies the named image. Drop an SD image onto a
-  compatible calculator and select **Read-only** or **Direct write**. The
-  storage tree shows the attachment mode. An empty temporary card must be
+  compatible calculator and select **Read-only** or **Read/write**. The
+  storage tree marks read-only images. An empty temporary card must be
   exported to keep its contents. The CLI also supports isolated copies with
   `--sd-rw`.
 - Read-only attachments protect the complete disk. Windows uses deny-read/write
@@ -203,3 +203,19 @@ emu98-cli --sd-edit card.img delete DATA/FILE2.G1M
 Paths use forward-slash-separated FAT names. The image must not be attached to
 another emulator or mounted by the host. This does not change the native OS's
 supported card types or capacities.
+
+
+## Mounting an inserted card
+
+Choose **Storage and connectivity → SD card → Mount SD card to system** or
+right-click the inserted card in Storage. Emu98 pauses the calculator and
+stages the logical media in a temporary fixed VHD. Allow enough free space for
+the capacity of the card. Windows attaches the volume automatically. On other
+systems mount the indicated file with the operating system and unmount it
+before returning to Emu98.
+
+Close files on the volume and choose **Apply and unmount** or **Discard
+changes**. The original disk must still match the staged source. On apply,
+Emu98 checks the detached FAT volume and writes the changed sectors to the
+inserted card. Read-only cards never accept changes. No separate conversion
+or manual ejection is needed.

@@ -6,6 +6,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QSettings>
+#include <QScreen>
 #include <QWidget>
 #include <QtMath>
 #include <algorithm>
@@ -26,6 +27,16 @@
 #endif
 
 namespace emu98::desktop {
+void size_desktop_window(QWidget& window, QSize minimum, QSize preferred) {
+    // Use logical pixels on the owner's monitor. Leave space for the native
+    // window frame even on small screens with a high desktop scale factor.
+    const auto* screen = window.parentWidget() ? window.parentWidget()->screen() : window.screen();
+    const auto available =
+        (screen->availableGeometry().size() - QSize(40, 64)).expandedTo(QSize(1, 1));
+    window.setMinimumSize(minimum.expandedTo(window.minimumSizeHint()).boundedTo(available));
+    window.resize(preferred.expandedTo(window.minimumSize()).boundedTo(available));
+}
+
 QMargins fullscreen_overlap_margins(const QRect& client, const QRect& occluder, qreal dpr) {
     const auto overlap = client.intersected(occluder);
     if (overlap.isEmpty() || client.isEmpty() || dpr <= 0)

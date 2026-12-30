@@ -1,3 +1,4 @@
+#include "desktop_shell.hpp"
 #include <QMap>
 #include "resource_library.hpp"
 #include "rom_dialogs.hpp"
@@ -502,7 +503,7 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
-    dialog.resize(600, 450);
+    size_desktop_window(dialog, {460, 320}, {600, 450});
     dialog.exec();
 }
 

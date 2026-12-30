@@ -9,7 +9,7 @@ counter  ::= ("Isz" | "Dsz") variable
 
 ## Lbl 与 Goto
 
-`Lbl A` 定义跳转目标。`Goto A` 在本程序中查找这个标记，A 的数值不影响查找。标签可用单个数字或数值变量符号。禁止跳到另一程序内的标签。
+`Lbl A` 定义跳转目标。`Goto A` 在本程序中查找这个标记，A 的数值不影响查找。标签可用单个数字或数值变量符号。标签的作用域限于当前程序。目标不存在时产生 Go ERROR。
 
 ## Isz 与 Dsz
 
@@ -41,3 +41,26 @@ N◢
 ```
 
 选 SMALL 时，Goto 3 跳过赋值 10 的语句。
+
+## 返回菜单
+
+`Menu` 将控制转移到选项对应的标签。若希望完成一项操作后重新显示菜单，应在对应分支末尾显式跳回。
+
+```basic
+0→A
+Lbl M
+Menu "COUNT","ADD",1,"SHOW",2,"END",3
+Lbl 1
+A+1→A
+Goto M
+Lbl 2
+A◢
+Goto M
+Lbl 3
+Stop
+```
+
+初始化位于 `Lbl M` 之前，故返回菜单不会清除计数。选 SHOW 后按 [[key:EXE]] 从显示语句继续，执行 `Goto M`。如果去掉第二个 `Goto M`，执行就会顺序经过 `Lbl 3`，从而结束整个程序。
+
+> [!NOTE]
+> `Goto` 不保存返回位置。需要在几个位置执行同一段代码并分别返回时，使用 [Prog](basic-08-calls.zh_CN.md)。

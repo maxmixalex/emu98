@@ -30,4 +30,4 @@ Keep both files. A state file can contain personal programs and data. The origin
 
 ## Programming references
 
-[E98MACRO BASIC](macro.en.md)  /  [CASIO BASIC](basic.en.md)  /  CASIO Python
+[e98macro BASIC](macro.en.md)  /  [Casio BASIC](basic.en.md)  /  MicroPython

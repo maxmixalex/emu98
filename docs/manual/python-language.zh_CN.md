@@ -1,8 +1,8 @@
-# 语言参考
+# Python 语言参考手册
 
 本参考手册介绍了本语言的句法与核心语义。在力求简明扼要的同时，也尽量做到准确、完整。
 
-内置对象类型和函数、标准库模块见[库参考](python-library.zh_CN.md)。有关本语言的非正式介绍，请参阅 [Python 教程](python-tutorial.zh_CN.md)。
+关于内置对象和模块，请参阅 [Python 内置对象参考](python-builtins.zh_CN.md)和 [Python 标准库](python-library.zh_CN.md)。有关本语言的非正式介绍，请参阅 [Python 教程](python-tutorial.zh_CN.md)。
 
 - [1. 引言](python-01-files.zh_CN.md)
 

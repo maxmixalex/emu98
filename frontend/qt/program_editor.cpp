@@ -1,4 +1,7 @@
+#include "desktop_shell.hpp"
 #include "guest_task.hpp"
+#include "editor_find.hpp"
+#include "validated_input.hpp"
 #include "debug_workspace.hpp"
 #include "python_project.hpp"
 #include "import_conflicts.hpp"
@@ -46,8 +49,8 @@ QString editor_title() {
 }
 QString file_types(bool allow_python) {
     if (!allow_python)
-        return QStringLiteral("CASIO BASIC (*.g1m *.G1M *.bas *.BAS)");
-    return QStringLiteral("CASIO BASIC / Python (*.g1m *.G1M *.bas *.BAS *.py *.PY)");
+        return QStringLiteral("Casio BASIC (*.g1m *.G1M *.bas *.BAS)");
+    return QStringLiteral("Casio BASIC / MicroPython (*.g1m *.G1M *.bas *.BAS *.py *.PY)");
 }
 QString base(const QString& name) {
     return name.section('/', -1);
@@ -155,7 +158,7 @@ class ProjectDialog final : public QDialog {
             connect(files, &QTreeWidget::itemActivated, this, &QDialog::accept);
         else
             cancel->button(QDialogButtonBox::Cancel)->setFocus();
-        resize(590, 300);
+        size_desktop_window(*this, {430, 240}, {590, 300});
     }
     QTreeWidgetItem* add(const QString& name, const QString& origin, qulonglong size,
                          const QString& action = {}) {
@@ -232,7 +235,7 @@ class ProgramEditor final : public QMainWindow {
     explicit ProgramEditor(CalculatorWindow& owner)
         : QMainWindow(&owner, Qt::Window), owner_(owner) {
         setObjectName(QStringLiteral("program-editor-window"));
-        resize(900, 620);
+        size_desktop_window(*this, {580, 380}, {900, 620});
         auto* bar = addToolBar(editor_title());
         bar->setMovable(false);
         bar->setIconSize(QSize(20, 20));
@@ -252,8 +255,8 @@ class ProgramEditor final : public QMainWindow {
         auto* fresh = tool("program-new", "New…", ToolIcon::create, QKeySequence::New,
                            [this] { new_program(python_); });
         auto* menu = new QMenu(bar);
-        menu->addAction("CASIO BASIC", this, [this] { new_program(false); });
-        new_python_ = menu->addAction("CASIO Python", this, [this] { new_program(true); });
+        menu->addAction("Casio BASIC", this, [this] { new_program(false); });
+        new_python_ = menu->addAction("MicroPython", this, [this] { new_program(true); });
         fresh->setMenu(menu);
         if (auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(fresh)))
             button->setPopupMode(QToolButton::MenuButtonPopup);
@@ -273,23 +276,20 @@ class ProgramEditor final : public QMainWindow {
              [this] { editor_->undo(); });
         tool("program-redo", "Redo", ToolIcon::redo, QKeySequence::Redo,
              [this] { editor_->redo(); });
-        tool("program-find", "Find…", ToolIcon::find, QKeySequence::Find, [this] {
-            const auto word =
-                QInputDialog::getText(this, ui("Find…"), ui("Find in source"), QLineEdit::Normal,
-                                      editor_->textCursor().selectedText());
-            if (word.isEmpty())
-                return;
-            auto match = editor_->document()->find(word, editor_->textCursor());
-            if (match.isNull())
-                match = editor_->document()->find(word);
-            if (match.isNull()) {
-                statusBar()->showMessage(ui("No matches"), 4000);
-                return;
-            }
-            statusBar()->clearMessage();
-            editor_->jump(match.blockNumber() + 1);
-            editor_->setTextCursor(match);
-        });
+        tool("program-find", "Find…", ToolIcon::find, QKeySequence::Find,
+             [this] { find_->open(false); });
+        const auto find_action = [this](const char* id, const char* title, const char* key,
+                                        auto fn) {
+            auto* action = caption(new QAction(this), title);
+            action->setObjectName(id);
+            action->setShortcut(QKeySequence(QString::fromLatin1(key)));
+            addAction(action);
+            connect(action, &QAction::triggered, this, fn);
+        };
+        find_action("program-replace", "Replace with", "Ctrl+H", [this] { find_->open(true); });
+        find_action("program-next", "Next match", "F3", [this] { find_->navigate(false); });
+        find_action("program-previous", "Previous match", "Shift+F3",
+                    [this] { find_->navigate(true); });
         tool("program-goto", "Go to line…", ToolIcon::go_to, QKeySequence("Ctrl+G"), [this] {
             bool ok = false;
             const int row = QInputDialog::getInt(this, ui("Go to line…"), ui("Line"),
@@ -309,6 +309,12 @@ class ProgramEditor final : public QMainWindow {
         addAction(toggleAction);
         connect(toggleAction, &QAction::triggered, this,
                 [this] { guard([this] { toggle(editor_->textCursor().blockNumber() + 1); }); });
+        auto* edit = caption(new QAction(this), "Edit breakpoint…");
+        edit->setObjectName("program-edit-breakpoint");
+        edit->setShortcut(QKeySequence("Shift+F9"));
+        addAction(edit);
+        connect(edit, &QAction::triggered, this,
+                [this] { editor_->edit_breakpoint(editor_->textCursor().blockNumber() + 1); });
         const auto stepping = [&](const char* id, const char* key, ToolIcon icon, const char* keys,
                                   BasicStep op) {
             steps_ << tool(id, key, icon, QKeySequence(QString::fromLatin1(keys)),
@@ -338,11 +344,15 @@ class ProgramEditor final : public QMainWindow {
         layout->addLayout(header);
         mode_ = new QComboBox;
         mode_->setObjectName(QStringLiteral("program-language"));
-        mode_->addItem("CASIO BASIC");
+        mode_->addItem("Casio BASIC");
         header->addWidget(mode_);
         name_ = new QLineEdit;
         name_->setObjectName(QStringLiteral("program-name"));
         placeholder(name_, "Program name");
+        auto* name_warning = input_warning(name_);
+        connect(name_, &QLineEdit::textChanged, this, [this, name_warning] {
+            show_input_warning(name_, name_warning, program_name_error());
+        });
         header->addWidget(name_, 1);
         location_ = new QLabel;
         location_->setTextFormat(Qt::PlainText);
@@ -354,6 +364,7 @@ class ProgramEditor final : public QMainWindow {
         strip_layout_->setContentsMargins(0, 0, 0, 0);
         strip_layout_->setSpacing(3);
         editor_ = new CodeEditor(this);
+        find_ = new EditorFind(editor_);
         editor_->setObjectName(QStringLiteral("program-source"));
         editor_->setLineWrapMode(QPlainTextEdit::NoWrap);
         editor_->setTabStopDistance(4 * QFontMetricsF(editor_->font()).horizontalAdvance(' '));
@@ -374,7 +385,7 @@ class ProgramEditor final : public QMainWindow {
         connect(editor_, &QPlainTextEdit::textChanged, this, [this] {
             if (loading_)
                 return;
-            const auto moved = editor_->breakpoint_lines();
+            const auto moved = editor_->breakpoint_conditions();
             if (moved != points_) {
                 points_ = moved;
                 remember_points();
@@ -439,6 +450,7 @@ class ProgramEditor final : public QMainWindow {
 
   private:
     CalculatorWindow& owner_;
+    EditorFind* find_;
     CodeEditor* editor_;
     programs::Highlight* highlight_;
     QComboBox* mode_;
@@ -466,7 +478,7 @@ class ProgramEditor final : public QMainWindow {
         return modules_->filePath(name);
     }
     std::size_t record_ = 0;
-    QList<int> points_;
+    EditorBreakpoints points_;
     QMap<QString, CodeHint> values_;
     QTimer diagnose_, poll_;
     template <class F> void guard(F&& fn) {
@@ -579,6 +591,9 @@ class ProgramEditor final : public QMainWindow {
         lang.sensitivity = python_ ? Qt::CaseSensitive : Qt::CaseInsensitive;
         lang.folds = [this](const auto& lines) { return programs::fold_ranges(lines, python_); };
         lang.breakpoint = [this](int line) { guard([&] { toggle(line); }); };
+        lang.edit_breakpoint = [this](int line, SourceCondition condition) {
+            guard([&] { change_point(line, true, condition); });
+        };
         lang.documentation = [this](const QString& word) {
             return programs::describe(word, python_);
         };
@@ -672,6 +687,7 @@ class ProgramEditor final : public QMainWindow {
     void assign(bool python, Place place, const QString& path, StorageFile file,
                 const QString& name, const QString& text, std::size_t record) {
         loading_ = true;
+        find_->dismiss();
         editor_->detach_external();
         diagnose_.stop();
         armed_ = false;
@@ -698,7 +714,7 @@ class ProgramEditor final : public QMainWindow {
         editor_->setPlainText(text);
         if (python && !path.isEmpty()) {
             points_ = python_points_.value(point_key(place, path));
-            points_.removeIf([&](int line) { return line > editor_->blockCount(); });
+            points_.erase(points_.upperBound(editor_->blockCount()), points_.end());
         }
         editor_->set_breakpoints(points_);
         editor_->set_diagnostic(0, {});
@@ -920,7 +936,8 @@ class ProgramEditor final : public QMainWindow {
                 initial = QFileInfo(path_).dir().filePath(filename);
             }
             QFileDialog dialog(this, ui("Save as…"), initial,
-                               python_ ? "Python (*.py)" : "CASIO BASIC (*.g1m);;BASIC (*.bas)");
+                               python_ ? "MicroPython (*.py)"
+                                       : "Casio BASIC (*.g1m);;BASIC (*.bas)");
             dialog.setAcceptMode(QFileDialog::AcceptSave);
             if (!python_ && initial.endsWith(".bas", Qt::CaseInsensitive))
                 dialog.selectNameFilter("BASIC (*.bas)");
@@ -994,14 +1011,14 @@ class ProgramEditor final : public QMainWindow {
         return name_->text() == debug_name_ && editor_->toPlainText() == debug_text_;
     }
     python_project::Project project_;
-    QMap<QString, QList<int>> python_points_;
+    QMap<QString, EditorBreakpoints> python_points_;
     // The entry editor can hold unsaved text, including a never-saved program.
     // Imported modules use the exact deployed source while stepping.
     struct Entry {
         Place place;
         QString path, name, text, saved_name, saved_text;
         StorageFile original;
-        QList<int> points;
+        EditorBreakpoints points;
         int position;
     };
     std::optional<Entry> entry_;
@@ -1037,6 +1054,7 @@ class ProgramEditor final : public QMainWindow {
     }
     void display(Entry view) {
         loading_ = true;
+        find_->dismiss();
         // A dependency is a temporary, read-only view. Keep the entry's working
         // copy alive until we restore the editable entry and can sync it again.
         diagnose_.stop();
@@ -1165,14 +1183,29 @@ class ProgramEditor final : public QMainWindow {
         project_ = project;
         return true;
     }
+    QString program_name_error() const {
+        const auto name = name_->text();
+        if (name.trimmed().isEmpty())
+            return ui("Invalid name");
+        if (python_) {
+            if (!is_script(name) || name.size() < 4 || name.contains('/') || name.contains('\\'))
+                return ui("Select a Python script.");
+        } else {
+            try {
+                (void)detail::native_program_name(name.toStdString());
+            } catch (const Fault& e) {
+                return localized_error(e.what());
+            }
+        }
+        return {};
+    }
     bool deploy() {
         if (!editor_->sync_external())
             return false;
         check_rom();
         const QString filename = name_->text() + (python_ ? "" : ".g1m");
-        if (python_ && (!is_script(filename) || filename.size() < 4 || filename.contains('/') ||
-                        filename.contains('\\')))
-            throw Fault("Select a Python script.");
+        if (const auto error = program_name_error(); !error.isEmpty())
+            throw Fault(error.toStdString());
         const auto dest = python_ ? Place::flash : Place::main;
         const auto file = output(python_, false);
         const bool same = place_ == dest && filename == path_;
@@ -1210,14 +1243,15 @@ class ProgramEditor final : public QMainWindow {
         set_message(ui("Sent to calculator."));
         return true;
     }
-    static void basic_point(Machine& m, const std::string& program, int line, bool set) {
+    static void basic_point(Machine& m, const std::string& program, int line, bool set,
+                            const SourceCondition& condition) {
         for (const auto& p : m.debug_basic_programs()) {
             if (p.name != program)
                 continue;
             for (const auto& st : p.statements)
                 if (st.breakable && st.line == u32(line)) {
                     if (set)
-                        m.debug_basic_break(program, st.offset);
+                        m.debug_basic_break(program, st.offset, condition);
                     else
                         m.debug_basic_remove(program, st.offset);
                     if (set)
@@ -1229,23 +1263,25 @@ class ProgramEditor final : public QMainWindow {
         throw Fault(ui("Choose an executable BASIC line.").toStdString());
     }
     void toggle(int line) {
-        const bool set = !points_.contains(line);
+        change_point(line, !points_.contains(line), {});
+    }
+    void change_point(int line, bool set, const SourceCondition& condition) {
         if (armed_ && matches() && !blocked()) {
             const auto program = name_->text().toStdString();
             owner_.runtime_.call([&](Session& s) {
                 auto& m = s.machine();
                 if (!python_)
-                    basic_point(m, program, line, set);
+                    basic_point(m, program, line, set, condition);
                 else if (set)
-                    m.debug_python_break(u32(line), program);
+                    m.debug_python_break(u32(line), program, condition);
                 else
                     m.debug_python_remove(u32(line), program);
             });
         }
         if (set)
-            points_ << line;
+            points_.insert(line, condition);
         else
-            points_.removeAll(line);
+            points_.remove(line);
         remember_points();
         editor_->set_breakpoints(points_, matches() && !pinned_ ? current_ : 0);
     }
@@ -1267,8 +1303,12 @@ class ProgramEditor final : public QMainWindow {
         const auto name = name_->text();
         const bool py = python_;
         std::vector<u32> lines;
-        for (auto line : points_)
-            lines.push_back(u32(line));
+        SourceConditions filters;
+        for (auto it = points_.cbegin(); it != points_.cend(); ++it) {
+            lines.push_back(u32(it.key()));
+            if (!it.value().expression.empty())
+                filters.emplace(u32(it.key()), it.value());
+        }
         std::vector<PythonScript> modules;
         if (py) {
             for (const auto& doc : std::as_const(project_)) {
@@ -1280,9 +1320,13 @@ class ProgramEditor final : public QMainWindow {
                                                     : point_key(Place::local, doc.path);
                 const auto points = python_points_.value(key);
                 const auto rows = doc.source.count('\n') + 1;
-                for (int line : points)
-                    if (line <= rows)
-                        script.breakpoints.push_back(u32(line));
+                for (auto it = points.cbegin(); it != points.cend(); ++it) {
+                    if (it.key() > rows)
+                        continue;
+                    script.breakpoints.push_back(u32(it.key()));
+                    if (!it.value().expression.empty())
+                        script.conditions.emplace(u32(it.key()), it.value());
+                }
                 modules.push_back(std::move(script));
             }
         }
@@ -1291,13 +1335,17 @@ class ProgramEditor final : public QMainWindow {
             [=](Session& s) {
                 const auto text = source.toStdString();
                 s.launch_program(name.toStdString(),
-                                 py ? std::optional<std::string_view>(text) : std::nullopt, lines);
+                                 py ? std::optional<std::string_view>(text) : std::nullopt, lines,
+                                 filters);
                 auto& m = s.machine();
                 bool module_break = false;
                 for (const auto& module : modules) {
                     m.debug_python_module(module.file, module.source);
                     for (auto line : module.breakpoints) {
-                        m.debug_python_break(line, module.file);
+                        m.debug_python_break(line, module.file,
+                                             module.conditions.contains(line)
+                                                 ? module.conditions.at(line)
+                                                 : SourceCondition{});
                         module_break = true;
                     }
                 }
@@ -1356,6 +1404,16 @@ class ProgramEditor final : public QMainWindow {
                 owner_.storage_panel_->request_refresh();
         }
     }
+    static EditorBreakpoints script_points(const PythonScript& script) {
+        EditorBreakpoints points;
+        for (auto line : script.breakpoints) {
+            SourceCondition filter;
+            if (auto it = script.conditions.find(line); it != script.conditions.end())
+                filter = {it->second.expression, it->second.hit_count};
+            points.insert(int(line), filter);
+        }
+        return points;
+    }
     void sync(bool attach) {
         if (!owner_.observation().loaded || blocked() || rom_ != owner_.source_)
             return;
@@ -1369,7 +1427,7 @@ class ProgramEditor final : public QMainWindow {
             QString file, source;
             std::vector<PythonScript> modules;
             int line = 0;
-            QList<int> points;
+            EditorBreakpoints points;
             QMap<QString, QString> variables;
             std::vector<PythonVariable> python_variables;
             QString error;
@@ -1392,8 +1450,7 @@ class ProgramEditor final : public QMainWindow {
                 result.active = true;
                 result.file = QString::fromStdString(shown->file);
                 result.source = QString::fromStdString(shown->source);
-                for (auto line : shown->breakpoints)
-                    result.points << int(line);
+                result.points = script_points(*shown);
                 if (attach)
                     result.modules = std::move(p.modules);
                 if (p.stopped) {
@@ -1401,6 +1458,9 @@ class ProgramEditor final : public QMainWindow {
                     result.completed = p.completed;
                     result.python_variables = p.variables;
                     result.error = QString::fromStdString(p.exception);
+                    if (shown->conditions.contains(p.line) &&
+                        shown->conditions.at(p.line).failed(m.cpu.cycles))
+                        result.error = ui("Cannot evaluate breakpoint condition.");
                 }
             } else {
                 const auto b = m.debug_basic_inspection();
@@ -1420,8 +1480,13 @@ class ProgramEditor final : public QMainWindow {
                         for (const auto& p : b.breakpoints)
                             if (p.program == program)
                                 for (const auto& st : item.statements)
-                                    if (st.offset == p.offset)
-                                        result.points << int(st.line);
+                                    if (st.offset == p.offset) {
+                                        result.points.insert(int(st.line), {p.condition.expression,
+                                                                            p.condition.hit_count});
+                                        if (p.condition.failed(m.cpu.cycles))
+                                            result.error =
+                                                ui("Cannot evaluate breakpoint condition.");
+                                    }
             }
             return result;
         });
@@ -1438,10 +1503,7 @@ class ProgramEditor final : public QMainWindow {
                     files.insert(key, file);
                     project_.insert(key,
                                     {std::move(file), QString::fromStdString(module.source), {}});
-                    QList<int> markers;
-                    for (auto line : module.breakpoints)
-                        markers << int(line);
-                    python_points_.insert(point_key(Place::flash, name), markers);
+                    python_points_.insert(point_key(Place::flash, name), script_points(module));
                 }
                 if (place_ == Place::flash && !modules_)
                     cache_modules(files);
@@ -1489,7 +1551,7 @@ class ProgramEditor final : public QMainWindow {
             configure_language();
         new_python_->setVisible(allow_python);
         if ((allow_python || python_) && mode_->count() == 1)
-            mode_->addItem("CASIO Python");
+            mode_->addItem("MicroPython");
         else if (!allow_python && !python_ && mode_->count() == 2)
             mode_->removeItem(1);
         // Preserve unsaved local source across ROM switches. An incompatible

@@ -1,42 +1,60 @@
-# 1. Lexical analysis
+# 1. Source files and lexical analysis
 
-```text
-name       ::= (letter | "_") (letter | digit | "_")*
-comment    ::= "'" non_newline*
-line       ::= [statement] [comment] newline
-```
+A macro occupies one UTF-8 text file with the extension `.e98macro`. Its contents consist of executable statements and [procedure definitions](macro-05-calls.en.md#sub). Playback starts at the beginning of the file and proceeds in source order. It skips over each procedure definition. Only a `CALL` enters a procedure body.
 
-Choose **Tools → Keyboard macros → Manage keyboard macros**. Create a macro or save a private copy of a built-in one. Files use the `.e98macro` extension in the `macro` folder under the personal data directory. The file stem supplies the name.
+## 1.1. Lines and white space
 
-## Macro editor shortcuts
+Both LF and CRLF terminate a line. The last line may end at the end of the file. Empty lines and lines containing only white space produce no operations, but still count towards the line number. In the preview, the editor and diagnostic messages, the first line is line 1.
 
-These built-in shortcuts apply while the source editor has focus.
-
-| Task | Key |
-| --- | --- |
-| Complete, go to procedure definition | Ctrl+Space, F12 |
-| Request parameter hints | Ctrl+Shift+Space |
-| Cycle through available overloads | Alt+↑ / Alt+↓ |
-| Adjust font size | Ctrl+wheel |
-| Restore default font size | Ctrl+0 |
-
-## One statement per line
-
-Use UTF-8 with LF or CRLF line endings. Blank lines and indentation have no effect. Separate words with spaces or tabs. A single quote starts a **comment** that runs to the end of the line. Keywords, properties, series values, keys and procedure names ignore case.
+Each simple statement occupies one line. White space separates keywords from their arguments. A run of spaces and tabs between words is equivalent to a single space. Indentation makes the structure easier to read. Pairs of statements such as `IF` and `END IF` delimit blocks.
 
 ```basic
-' RUN-MAT
-TAP 7
-TAP EXE  ' 7
+IF Calc.IsOn THEN
+    TAP 7
+    TAP EXE
+END IF
 ```
 
-Each statement fits on one line. A colon cannot join statements. Opening and closing lines delimit blocks. See the [grammar](macro-06-grammar.en.md).
+Removing the indentation before the two `TAP` statements leaves the meaning unchanged. Writing them as `TAP 7 : TAP EXE` is an error. A statement cannot continue onto the next line either.
 
-## Procedure names
+## 1.2. Comments
 
-Begin with a letter or underscore. Subsequent characters can also be digits. The maximum length is 64 UTF-16 code units. Define each name once. The following names are reserved.
+An apostrophe (`'`) introduces a comment that extends to the end of the line. A comment can occupy a line of its own or follow a statement. The opening comment of a recording is a convenient place to document the starting screen and input mode.
+
+```basic
+' RUN-MAT, empty input line
+TAP 1
+TAP /
+TAP 3
+TAP EXE  ' The display format depends on the input/output settings.
+```
+
+[Series names](macro-04-branches.en.md) use double quotes. In `CASE 'GII'` everything from the first apostrophe onwards is a comment, leaving `CASE` without an argument.
+
+## 1.3. Names and keywords
+
+A procedure name consists of letters, numbers and underscores. A decimal digit cannot be the first character. Letters may come from different alphabets. A name occupies at most 64 UTF-16 code units and may be defined only once per file.
+
+Keywords, properties, series names, key names, units and procedure names are case-insensitive. `CALL EnterValue` and `call entervalue` call the same procedure. The following names are reserved and cannot name a procedure.
 
 ```text
-Calc TAP HOLD FOR WAIT IF AND THEN END
-SELECT CASE STOP SUB CALL
+AND     CALL    CASE    Calc    END     FOR     HOLD
+IF      SELECT  STOP    SUB     TAP     THEN    WAIT
 ```
+
+A key name has its special meaning in the key position of a `TAP` or `HOLD` statement. In `TAP 1`, `1` denotes a digit key. In `WAIT 1s` it is part of a duration. There are no assignable variables or arithmetic expressions in a macro. To enter `1+2`, write the individual [keystrokes](macro-02-keys.en.md#tap).
+
+## 1.4. Editing a file
+
+User macros live in the `macro` subdirectory of the personal data directory. The file name without the extension supplies the macro name. Built-in macros are read-only. Choose **Save as** in the macro manager to make an editable copy.
+
+| Operation | Editor shortcut |
+| --- | --- |
+| Complete a name | Ctrl+Space |
+| Show parameter hints | Ctrl+Shift+Space |
+| Cycle through available signatures | Alt+↑, Alt+↓ |
+| Go to a procedure definition | F12 |
+| Go to a line | Ctrl+G |
+| Go to a diagnostic | F8 |
+| Save or save a copy | Ctrl+S, Ctrl+Shift+S |
+| Change or reset the font size | Ctrl+wheel, Ctrl+0 |

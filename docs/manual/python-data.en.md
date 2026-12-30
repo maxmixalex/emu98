@@ -14,11 +14,11 @@ List objects provide several additional methods.
 
 `list.insert(index, value)`  Insert an item before a given index. The call `a.insert(0, x)` inserts an item at the front.
 
-`list.remove(value)`  Remove the first item equal to the given value. Raise `ValueError` if no such item exists.
+`list.remove(value)`  Remove the first item equal to the given value. Raise [`ValueError`](python-12-types-exceptions.en.md#api-ValueError) if no such item exists.
 
-`list.pop(index=-1)`  Remove and return the item at a given position, by default the last. An invalid index raises `IndexError`.
+`list.pop(index=-1)`  Remove and return the item at a given position, by default the last. An invalid index raises [`IndexError`](python-12-types-exceptions.en.md#api-IndexError).
 
-`list.clear()`  Remove all items, as in `del a[:]`.
+[`list.clear()`](python-12-methods.en.md#api-list.clear)  Remove all items, as in `del a[:]`.
 
 `list.index(value[, start[, stop]])`  Return the zero-based index of the first occurrence of the value, raising `ValueError` if absent.
 
@@ -26,9 +26,9 @@ List objects provide several additional methods.
 
 `list.sort(*, key=None, reverse=False)`  Sort the items in place.
 
-`list.reverse()`  Reverse the items in place.
+[`list.reverse()`](python-12-methods.en.md#api-list.reverse)  Reverse the items in place.
 
-`list.copy()`  Return a shallow copy, as in `a[:]`.
+[`list.copy()`](python-12-methods.en.md#api-list.copy)  Return a shallow copy, as in `a[:]`.
 
 Here are examples using most of these methods.
 
@@ -55,7 +55,7 @@ Here are examples using most of these methods.
 'pear'
 ```
 
-Methods such as `insert`, `remove` and `sort` that only modify the list have no return value printed. They return `None`. This is a design principle for可变data structures in Python.
+Methods such as `insert`, `remove` and `sort` that only modify the list have no return value printed. They return [`None`](python-12-constants.en.md#api-None).[^1] This is a design principle for mutable data structures in Python.
 
 Not all data can be sorted. For example, `[None, "hello", 10]` cannot be sorted, since integers and strings cannot be compared and `None` cannot be ordered relative to either. Some types have no ordering, so `3+4j < 5+7j` is also invalid.
 
@@ -122,7 +122,7 @@ The loop creates or overwrites the variable `x`, which still exists afterwards. 
 squares = [x**2 for x in range(10)]
 ```
 
-A list comprehension consists of an expression followed by a `for` clause and zero or more `for` or `if` clauses, enclosed in square brackets. The result is a new list obtained by evaluating the expression in the context of those clauses.
+A list comprehension consists of an expression followed by a [`for`](python-07-flow.en.md#section-2) clause and zero or more `for` or [`if`](python-07-flow.en.md#section-1) clauses, enclosed in square brackets. The result is a new list obtained by evaluating the expression in the context of those clauses.
 
 ```pycon
 >>> [(x, y) for x in [1,2,3] for y in [3,1,4] if x != y]
@@ -197,7 +197,7 @@ This list comprehension transposes rows and columns.
 [[1, 5, 9], [2, 6, 10], [3, 7, 11], [4, 8, 12]]
 ```
 
-The nested list comprehension is evaluated in the context of the `for` that follows it. The result is the same as in this loop.
+The nested list comprehension is evaluated in the context of the [`for`](python-07-flow.en.md#section-2) that follows it. The result is the same as in this loop.
 
 ```pycon
 >>> transposed = []
@@ -222,7 +222,7 @@ In turn, that is equivalent to the following.
 [[1, 5, 9], [2, 6, 10], [3, 7, 11], [4, 8, 12]]
 ```
 
-In practice a built-in function is often preferable to a complex loop. Here `zip()` does the job.
+In practice a built-in function is often preferable to a complex loop. Here [`zip()`](python-11-builtins.en.md#api-zip) does the job.
 
 ```pycon
 >>> list(zip(*matrix))
@@ -235,7 +235,7 @@ See [Unpacking Argument Lists](python-functions.en.md#section-5) for the asteris
 
 ## 6.5. The del Statement
 
-The `del` statement removes an item by index rather than by value. It can also remove slices or clear the whole list.
+The [`del`](python-06-statements.en.md#section-3) statement removes an item by index rather than by value. It can also remove slices or clear the whole list.
 
 ```pycon
 >>> a = [-1, 1, 66.25, 333, 333, 1234.5]
@@ -282,7 +282,7 @@ TypeError: 'tuple' object does not support item assignment
 ([1, 2, 3], [3, 2, 1])
 ```
 
-On output tuples are always enclosed in parentheses so that nested tuples are interpreted correctly. On input parentheses are optional in many contexts. Tuple items cannot be assigned, but a tuple may contain可变objects.
+On output tuples are always enclosed in parentheses so that nested tuples are interpreted correctly. On input parentheses are optional in many contexts. Tuple items cannot be assigned, but a tuple may contain mutable objects.
 
 The empty tuple is written as a pair of parentheses. A tuple containing exactly one item is written with a trailing comma. Parentheses alone do not suffice.
 
@@ -311,7 +311,7 @@ Sequence unpacking works for any sequence on the right. It requires as many vari
 
 A set is an unordered collection with no duplicate elements. It supports membership testing, removing duplicates, union, intersection, difference and symmetric difference.
 
-Use braces or `set()` to create a set. An empty set must be written as `set()` because `{}` creates an empty dictionary.
+Use braces or [`set()`](python-11-builtins.en.md#api-set) to create a set. An empty set must be written as `set()` because `{}` creates an empty dictionary.
 
 The iteration or display order of a set can differ from what you expect.
 
@@ -356,9 +356,9 @@ Another useful built-in data type is the dictionary. Sequences are indexed by co
 
 Think of a dictionary as a set of key and value pairs, with unique keys. A pair of braces creates an empty dictionary. A comma-separated list of pairs inside braces supplies initial items.
 
-The main operations store values under keys and extract them by key. Use `del` to remove a pair. Storing a new value under an existing key replaces the old value.
+The main operations store values under keys and extract them by key. Use [`del`](python-06-statements.en.md#section-3) to remove a pair. Storing a new value under an existing key replaces the old value.
 
-Extracting a missing key with `d[key]` raises `KeyError`. Use `get()` to return `None` or a specified default instead.
+Extracting a missing key with `d[key]` raises [`KeyError`](python-12-types-exceptions.en.md#api-KeyError). Use `get()` to return [`None`](python-12-constants.en.md#api-None) or a specified default instead.
 
 Use `in` to test whether a key is present. To list the keys in sorted order use `sorted(d)`.
 
@@ -381,7 +381,7 @@ True
 False
 ```
 
-The `dict()` constructor builds a dictionary directly from a sequence of pairs.
+The [`dict()`](python-11-builtins.en.md#api-dict) constructor builds a dictionary directly from a sequence of pairs.
 
 ```pycon
 >>> dict([('sape', 4139), ('guido', 4127), ('jack', 4098)])
@@ -419,7 +419,7 @@ robin the brave
 gallahad the pure
 ```
 
-To loop over two or more sequences in parallel, pair their entries using `zip()`.
+To loop over two or more sequences in parallel, pair their entries using [`zip()`](python-11-builtins.en.md#api-zip).
 
 ```python
 questions = ['name', 'quest', 'favorite color']
@@ -434,7 +434,7 @@ What is your quest?  It is the holy grail.
 What is your favorite color?  It is blue.
 ```
 
-Use `sorted()` to loop in sorted order without altering the original sequence.
+Use [`sorted()`](python-11-builtins.en.md#api-sorted) to loop in sorted order without altering the original sequence.
 
 ```python
 basket = ['apple', 'orange', 'apple', 'pear', 'orange', 'banana']
@@ -455,7 +455,7 @@ pear
 
 ## 6.10. More on Conditions
 
-Conditions in `while` and `if` can use arbitrary expressions.
+Conditions in [`while`](python-07-flow.en.md#section-2) and [`if`](python-07-flow.en.md#section-1) can use arbitrary expressions.
 
 The comparison operators `in` and `not in` test membership. The operators `is` and `is not` compare object identity.
 
@@ -489,3 +489,7 @@ Sequences of a given type can be compared lexicographically. Compare the first i
 (1, 2, 3)             == (1.0, 2.0, 3.0)
 (1, 2, ('aa', 'ab'))   < (1, 2, ('abc', 'a'), 4)
 ```
+
+**Footnotes**
+
+[^1]: Some languages return the modified object so that methods can be chained. In Python, use separate calls to `a.sort()` and `a.reverse()` to sort a list and then reverse it.

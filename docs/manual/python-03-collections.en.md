@@ -6,7 +6,7 @@
 
 Objects are Python’s abstraction for data. All data in a Python program is represented by objects or relations between objects.
 
-Every object has an identity, a type and a value. Identity never changes after creation. The `is` operator compares identities and `id()` returns an integer representing an identity. An object’s type determines its operations and possible values. The built-in function `type()` returns the type, which is itself an object.
+Every object has an identity, a type and a value. Identity never changes after creation. The `is` operator compares identities and [`id()`](python-11-builtins.en.md#api-id) returns an integer representing an identity. An object’s type determines its operations and possible values. The built-in function [`type()`](python-11-builtins.en.md#api-type) returns the type, which is itself an object.
 
 The type also determines whether the value can change. Objects whose values can change are mutable. Those whose values are fixed at creation are immutable. The mutability of a container concerns the identities of the objects it directly references.
 
@@ -24,13 +24,13 @@ Identity and equality answer different questions for mutable values. Two lists c
 
 ## 3.2. The standard type hierarchy
 
-`None` is returned by functions that produce no explicit result. The Boolean values are `True` and `False`. Integers support exact integer arithmetic. Floats have finite precision. Complex numbers have real and imaginary parts.
+[`None`](python-12-constants.en.md#api-None) is returned by functions that produce no explicit result. The Boolean values are [`True`](python-12-constants.en.md#api-True) and [`False`](python-12-constants.en.md#api-False). Integers support exact integer arithmetic. Floats have finite precision. Complex numbers have real and imaginary parts.
 
 **Sequences**　A sequence is a finite ordered collection indexed by nonnegative integers. A sequence of length `n` has indices from `0` to `n-1`. A negative index is interpreted by adding the length, so `a[-2]` and `a[n-2]` select the same item. Strings, bytes, tuples and ranges are immutable. Lists are mutable.
 
-In CASIO Python, indexing a string returns a string of length one. Each character occupies one byte, with an ordinal between 0 and 255.
+In MicroPython, indexing a string returns a string of length one. Each character occupies one byte, with an ordinal between 0 and 255.
 
-**Mappings**　`a[k]` selects the item with key `k` in a mapping `a`. A subscription can be an expression or the target of assignment or `del`. The built-in mapping type is `dict`.
+**Mappings**　`a[k]` selects the item with key `k` in a mapping `a`. A subscription can be an expression or the target of assignment or [`del`](python-06-statements.en.md#section-3). The built-in mapping type is [`dict`](python-11-builtins.en.md#api-dict).
 
 **Sets**　A set contains distinct hashable objects and has no positional indices. Sets support iteration, membership tests, intersection, union, difference and symmetric difference.
 
@@ -42,7 +42,7 @@ In CASIO Python, indexing a string returns a string of length one. Each characte
 | `{0: "a"}` | Test keys | `"a"` |
 | `{4, 5}` | Test set membership | `TypeError` |
 
-**Callable objects**　Functions, classes, bound methods and instances defining `__call__` can all be called. If a function body contains `yield`, a call first creates a generator. Execution of the body is deferred until iteration starts. Calling a class normally creates and initializes an instance.
+**Callable objects**　Functions, classes, bound methods and instances defining `__call__` can all be called. If a function body contains [`yield`](python-06-statements.en.md#section-6), a call first creates a generator. Execution of the body is deferred until iteration starts. Calling a class normally creates and initializes an instance.
 
 **Modules**　Each module has its own global namespace. Passing a module to a function binds the parameter to the same module object. `module.name` reads an attribute of the module. See [The import system](python-10-modules.en.md).
 
@@ -94,7 +94,7 @@ print(len(row), row[1])  # 2 9
 
 **See also** [Built-in types](python-12-methods.en.md) for container operations and [Execution model](python-04-scope.en.md) for the scope of names.
 
-Reading `row.data` retrieves the attribute assigned by the initializer. Reading `row.__getitem__` instead retrieves a bound method. Saving that method preserves the receiver, so `get = row.__getitem__` followed by `get(1)` still operates on `row`. An attribute lookup that finds no matching instance or class attribute normally raises `AttributeError`.
+Reading `row.data` retrieves the attribute assigned by the initializer. Reading `row.__getitem__` instead retrieves a bound method. Saving that method preserves the receiver, so `get = row.__getitem__` followed by `get(1)` still operates on `row`. An attribute lookup that finds no matching instance or class attribute normally raises [`AttributeError`](python-12-types-exceptions.en.md#api-AttributeError).
 
 Special methods associate built-in syntax with operations defined by a type. In this table `obj` stands for an instance. A call may take any number of arguments. The `key` in a subscription can be an integer or another kind of mapping key.
 
@@ -160,7 +160,7 @@ The first line prints `1 second`. The two keys in the second dictionary differ i
 
 ## 3.6. Iteration protocol
 
-The call `iter(obj)` obtains an iterator. Each `next(it)` consumes a value. Exhaustion raises `StopIteration`. A list can provide fresh iterators repeatedly. A shared iterator has a single current position.
+The call `iter(obj)` obtains an iterator. Each `next(it)` consumes a value. Exhaustion raises [`StopIteration`](python-12-types-exceptions.en.md#api-StopIteration). A list can provide fresh iterators repeatedly. A shared iterator has a single current position.
 
 ```python
 values = [4, 5, 6]
@@ -171,7 +171,7 @@ print(list(it))    # []
 print(values)      # [4, 5, 6]
 ```
 
-A consumer may stop before exhaustion. For example, `any(it)` returns as soon as it reads a true item. The next consumer starts after that item. This behavior also applies when a loop exits through `break`. Creating another reference to the same iterator shares that progress.
+A consumer may stop before exhaustion. For example, `any(it)` returns as soon as it reads a true item. The next consumer starts after that item. This behavior also applies when a loop exits through [`break`](python-06-statements.en.md#section-7). Creating another reference to the same iterator shares that progress.
 
 <a id="section-7"></a>
 
@@ -185,7 +185,7 @@ An object may outlive the call that constructed it. Returning a bound method kee
 
 ## 3.8. User-defined iterators
 
-A user-defined iterable can supply an iterator through `__iter__`. An iterator’s own `__iter__` returns itself. Each call to `__next__` either returns the next item or raises `StopIteration`. Once exhaustion has been reported, further requests should also report exhaustion.
+A user-defined iterable can supply an iterator through `__iter__`. An iterator’s own `__iter__` returns itself. Each call to `__next__` either returns the next item or raises [`StopIteration`](python-12-types-exceptions.en.md#api-StopIteration). Once exhaustion has been reported, further requests should also report exhaustion.
 
 ```python
 class Countdown:
@@ -207,7 +207,7 @@ print(list(it))        # [2, 1]
 print(list(it))        # []
 ```
 
-For a fresh count at the start of every `for` loop, store the initial value on a separate object whose `__iter__` constructs a new `Countdown` each time. Two loops can also make independent calls to one [generator function](python-08-functions.en.md#section-6) to obtain distinct iterators.
+For a fresh count at the start of every [`for`](python-07-flow.en.md#section-2) loop, store the initial value on a separate object whose `__iter__` constructs a new `Countdown` each time. Two loops can also make independent calls to one [generator function](python-08-functions.en.md#section-6) to obtain distinct iterators.
 
 <a id="section-9"></a>
 
@@ -229,4 +229,4 @@ end = start + 25
 print(start.ms, end.ms)  # 900 925
 ```
 
-The reverse expression `25 + start` raises `TypeError`. Addition on the calculator does not fall back to the right operand’s `__radd__` method.
+The reverse expression `25 + start` raises [`TypeError`](python-12-types-exceptions.en.md#api-TypeError). Addition on the calculator does not fall back to the right operand’s `__radd__` method.

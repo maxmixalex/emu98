@@ -261,7 +261,7 @@ class Machine final {
                                 std::optional<std::string_view> imaginary = std::nullopt);
     void debug_basic_enable();
     void debug_basic_disable() noexcept;
-    void debug_basic_break(std::string_view program, u32 offset);
+    void debug_basic_break(std::string_view program, u32 offset, SourceCondition condition = {});
     void debug_basic_remove(std::string_view program, u32 offset);
     void debug_basic_clear() noexcept;
     // Arm the next native entry or resume past the current entry. Execution
@@ -272,7 +272,7 @@ class Machine final {
     bool supports_python() const;
     void debug_python_disable() noexcept;
     void debug_python_module(std::string_view file, std::string_view source);
-    void debug_python_break(u32 line, std::string_view file = {});
+    void debug_python_break(u32 line, std::string_view file = {}, SourceCondition condition = {});
     void debug_python_remove(u32 line, std::string_view file = {});
     void debug_python_step(BasicStep step);
     void debug_python_assign(bool local, std::string_view name, std::int32_t value);
@@ -422,6 +422,7 @@ class Machine final {
         PythonDebugInspection state;
         bool attach = false;
     };
+    friend struct SourceCondition;
     std::optional<PythonBinding> python_;
     void observe_python_execution();
     std::vector<PythonVariable> python_variables(std::vector<u32>* addresses = nullptr,

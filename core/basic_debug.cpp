@@ -1015,7 +1015,9 @@ void Machine::debug_basic_clear() noexcept {
     basic_completion_.reset();
     basic_completion_stop_.reset();
 }
-void Machine::debug_basic_break(std::string_view name, u32 offset) {
+void Machine::debug_basic_break(std::string_view name, u32 offset, SourceCondition condition) {
+    if (!condition.valid())
+        throw Fault("Invalid breakpoint condition.");
     const auto catalog = debug_basic_programs();
     const auto program = std::ranges::find(catalog, name, &BasicProgram::name);
     if (program == catalog.end() ||
@@ -1023,7 +1025,7 @@ void Machine::debug_basic_break(std::string_view name, u32 offset) {
             return statement.offset == offset && statement.breakable;
         }))
         throw Fault("Select a recognized BASIC statement offset");
-    const BasicBreakpoint point{program->name, program->digest, offset};
+    const BasicBreakpoint point{program->name, program->digest, offset, std::move(condition)};
     const auto existing = std::ranges::find_if(
         basic_breakpoints_, [&](const auto& p) { return p.program == name && p.offset == offset; });
     if (existing != basic_breakpoints_.end()) {
@@ -1155,7 +1157,7 @@ bool Machine::basic_breakpoint_hit() const {
         if (program.name == location->program)
             return std::ranges::any_of(basic_breakpoints_, [&](const auto& p) {
                 return p.program == program.name && p.offset == location->offset &&
-                       p.digest == sha256(program.code);
+                       p.digest == sha256(program.code) && p.condition.matches(*this, false);
             });
     }
     return false;

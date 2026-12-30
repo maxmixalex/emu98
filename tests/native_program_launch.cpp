@@ -51,7 +51,15 @@ void basic(Session& s) {
         rejected = true;
     }
     check(rejected && s.machine().cpu.cycles == before, "Invalid line preserves the guest");
-    s.launch_program("SUM", std::nullopt, std::array{5u});
+    s.launch_program("SUM", std::nullopt, std::array{1u, 3u, 5u},
+                     {{1u, {"0"}}, {3u, {"5", true}}, {5u, {"S = 55"}}});
+    s.run(100'000'000);
+    const auto loop = s.machine().debug_basic_inspection();
+    check(loop.location && loop.location->line == 3 && s.machine().at_breakpoint() &&
+              s.machine().at_breakpoint() &&
+              inspect_basic_scalars(s.machine()).at('I' - 'A').value == "5",
+          "Skip entry and stop on the fifth loop iteration, including repeated probes");
+    s.machine().debug_basic_step(BasicStep::resume);
     s.run(100'000'000);
     auto b = s.machine().debug_basic_inspection();
     check(s.machine().at_breakpoint() && b.location && b.location->program == "SUM" &&
@@ -76,7 +84,8 @@ void python(Session& s) {
     s.import_storage(std::array{StorageFile{"SUM.py", {source.begin(), source.end()}},
                                 StorageFile{"ADD.py", {'x', '=', '1', '\n'}},
                                 StorageFile{"SUM2.py", {'x', '=', '2', '\n'}}});
-    s.launch_program("SUM.py", source, std::array{3u});
+    s.launch_program("SUM.py", source, std::array{1u, 2u, 3u},
+                     {{1u, {"False"}}, {2u, {"x < 0"}}, {3u, {"y == 106"}}});
     s.run(100'000'000);
     auto p = s.machine().debug_python_inspection();
     check(p.file == "SUM.py" && p.source == source && p.line == 3 && p.stopped &&

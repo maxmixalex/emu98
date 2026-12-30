@@ -37,9 +37,9 @@ $ python fibo.py 50
 
 ## 14.2. 语法和可选模块
 
-解释器在执行文件的第一条语句前先分析整个文件。即使某个分支永远不会执行，其中的表达式也必须符合语法。例如，计算器不接受格式化字符串字面值，把 `f"{value:.2f}"` 放进 `if False:` 的语句体中仍会引发 `SyntaxError`。两边均可使用 `"{:.2f}".format(value)`。
+解释器在执行文件的第一条语句前先分析整个文件。即使某个分支永远不会执行，其中的表达式也必须符合语法。例如，计算器不接受格式化字符串字面值，把 `f"{value:.2f}"` 放进 `if False:` 的语句体中仍会引发 [`SyntaxError`](python-12-types-exceptions.zh_CN.md#api-SyntaxError)。两边均可使用 `"{:.2f}".format(value)`。
 
-模块在执行到 `import` 语句时才加载。若绘图模块不可用，下面的函数改为打印点的坐标。
+模块在执行到 [`import`](python-10-modules.zh_CN.md#section-1) 语句时才加载。若绘图模块不可用，下面的函数改为打印点的坐标。
 
 ```python
 def mark(x, y):
@@ -55,7 +55,7 @@ def mark(x, y):
 mark(64, 32)
 ```
 
-这里的 `try` 子句只含导入语句。导入成功后执行 `else` 子句，其中的异常会传给调用者。这样，绘图过程中发生的错误就不会被当成缺少模块来处理。
+这里的 [`try`](python-09-errors.zh_CN.md#section-2) 子句只含导入语句。导入成功后执行 `else` 子句，其中的异常会传给调用者。这样，绘图过程中发生的错误就不会被当成缺少模块来处理。
 
 <a id="section-3"></a>
 

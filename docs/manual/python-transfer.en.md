@@ -4,7 +4,7 @@
 
 ## File format
 
-PYTHON mode stores plain `.py` text in storage memory. Select storage memory when importing through Emu98. Use distinct file names to retain multiple versions. A CASIO BASIC G1M container cannot serve as Python source.
+PYTHON mode stores plain `.py` text in storage memory. Select storage memory when importing through Emu98. Use distinct file names to retain multiple versions. A Casio BASIC G1M container cannot serve as Python source.
 
 | Property | Behavior in the calculator editor |
 | --- | --- |

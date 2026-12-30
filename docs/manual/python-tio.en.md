@@ -1,12 +1,12 @@
 # 8. Input and Output
 
-So far we have encountered two ways of writing values, expression statements and the `print()` function. On the calculator, expressions are echoed in the SHELL. Use `print()` to produce output from a script.
+So far we have encountered two ways of writing values, expression statements and the [`print()`](python-11-builtins.en.md#api-print) function. On the calculator, expressions are echoed in the SHELL. Use `print()` to produce output from a script.
 
 <a id="section-1"></a>
 
 ## 8.1. str and repr
 
-If you just need to display a variable for debugging, convert the value to a string with `repr()` or `str()`.
+If you just need to display a variable for debugging, convert the value to a string with [`repr()`](python-11-builtins.en.md#api-repr) or [`str()`](python-11-builtins.en.md#api-str).
 
 The `str()` function returns a human-readable representation. The `repr()` function aims for an expression readable by the interpreter. When an object has no special human-readable representation, `str()` returns the same value as `repr()`. Numbers, lists and dictionaries often look the same with either function. Strings have two distinct representations.
 
@@ -35,7 +35,7 @@ The value of x is 32.5, and y is 40000...
 
 ## 8.2. The String format() Method
 
-Here is the basic usage of `str.format()`.
+Here is the basic usage of [`str.format()`](python-12-methods.en.md#api-str.format).
 
 ```pycon
 >>> print('We are the {} who say "{}!"'.format('knights', 'Ni'))
@@ -101,7 +101,7 @@ The `d` presentation type produces decimal integers. For alignment, padding and 
 
 ## 8.3. Reading from the Keyboard
 
-The `input` function displays a prompt, reads a line submitted with [[key:EXE]] and returns the string without its line ending. Keeping a station identifier such as `025` as a string preserves the leading zero. Convert the height to an integer for arithmetic.
+The [`input`](python-11-builtins.en.md#api-input) function displays a prompt, reads a line submitted with [[key:EXE]] and returns the string without its line ending. Keeping a station identifier such as `025` as a string preserves the leading zero. Convert the height to an integer for arithmetic.
 
 ```python
 station = input("Station? ")
@@ -109,7 +109,7 @@ height = int(input("Height mm? "))
 print(station, "{:.3f} m".format(height / 1000))
 ```
 
-A single line can contain several fields. The call `split(",")` separates fields at commas. This code expects exactly two integers, such as `14,28`. An incorrect field count or a failed integer conversion raises `ValueError`.
+A single line can contain several fields. The call `split(",")` separates fields at commas. This code expects exactly two integers, such as `14,28`. An incorrect field count or a failed integer conversion raises [`ValueError`](python-12-types-exceptions.en.md#api-ValueError).
 
 ```python
 x, y = input("x,y? ").split(",")
@@ -120,7 +120,7 @@ print(int(x) + int(y))
 
 ## 8.4. Reading Data from a Module
 
-The calculator's `open` does not provide desktop Python's regular file stream interface. A fixed data set needed across runs can be stored as a Python module. Save the following definition as `levels.py`.
+The calculator's [`open`](python-11-builtins.en.md#api-open) does not provide desktop Python's regular file stream interface. A fixed data set needed across runs can be stored as a Python module. Save the following definition as `levels.py`.
 
 ```python
 sites = [("025", 780), ("026", 912), ("031", 568)]

@@ -74,13 +74,13 @@ for i in range(4):
 print(abs(z))
 ```
 
-各点依次为 `(3, 4)`、`(-4, 3)`、`(-3, -4)` 和 `(4, -3)`。四次旋转后回到起点。内置函数 `abs` 接受复数并返回它的模，这里为 `5.0`。`math.sqrt` 等实函数只接受实数。
+各点依次为 `(3, 4)`、`(-4, 3)`、`(-3, -4)` 和 `(4, -3)`。四次旋转后回到起点。内置函数 [`abs`](python-11-builtins.zh_CN.md#api-abs) 接受复数并返回它的模，这里为 `5.0`。[`math.sqrt`](python-13-math.zh_CN.md#api-math.sqrt) 等实函数只接受实数。
 
 <a id="section-4"></a>
 
 ## 12.4. dir() 函数
 
-内置函数 `dir` 可以列出模块中定义的名称。例如，用生成器表达式选取 `math` 模块中以 `si` 开头的名称，再按字母顺序显示。
+内置函数 [`dir`](python-11-builtins.zh_CN.md#api-dir) 可以列出模块中定义的名称。例如，用生成器表达式选取 `math` 模块中以 `si` 开头的名称，再按字母顺序显示。
 
 ```pycon
 >>> import math
@@ -88,4 +88,4 @@ print(abs(z))
 ['sin', 'sinh']
 ```
 
-名称列表不包含函数签名。有关参数、返回值和异常，请查阅[库参考](python-library.zh_CN.md)。不同计算器提供的图形模块见[图形与显示](python-graphics.zh_CN.md)。
+名称列表不包含函数签名。有关参数、返回值和异常，请查阅[Python 标准库](python-library.zh_CN.md)。不同计算器提供的图形模块见[图形与显示](python-graphics.zh_CN.md)。

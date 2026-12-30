@@ -1,8 +1,8 @@
 # 4. 语句与求值顺序
 
 ```text
-separator ::= newline | ":" | "◢"
-suite     ::= statement (separator statement)*
+sep   ::= newline | ":" | "◢"
+suite     ::= statement (sep statement)*
 ```
 
 ## 语句边界
@@ -13,7 +13,7 @@ suite     ::= statement (separator statement)*
 | --- | --- |
 | `expr→target` | 先计算 expr，成功后写入目标。`A+1→A` 读取旧值。 |
 | `first:second` | 顺序执行。分隔符自身不等待输入。 |
-| `expr◢` | 显示结果并暂停。按 `EXE` 后继续。 |
+| `expr◢` | 显示结果并暂停。按 [[key:EXE]] 后继续。 |
 | `"prompt"?→target` | 显示提示，读取输入并赋值。 |
 | `condition⇒statement` | 非零时执行紧随其后的一条语句。 |
 
@@ -38,6 +38,20 @@ A=1⇒B+2→B
 
 `A=3` 只比较，不写入 A。`3→A` 才会赋值。请先初始化共享变量。需要两条以上语句共用同一条件时用 [If](basic-05-tests.zh_CN.md#if)。
 
-## 语句边界
+## 显示结果后继续计算
 
-产生式中的 `sep` 表示分隔符。引号内的分隔符属于字符串内容。输出分隔符显示前一项的结果，并暂停执行以等待输入。例如 `A⇒B◢:C◢` 仅在 A 非零时显示 B，随后总会显示 C。
+```basic
+"RADIUS"?→R
+π×R²◢
+2×π×R◢
+```
+
+第一次暂停时，屏幕上显示圆的面积。按 [[key:EXE]] 后，计算器从 `◢` 后的语句继续，用同一个半径求周长。若把第一个 `◢` 改为换行，面积仍会求值，程序会直接接着计算周长。
+
+## 语句与源码行
+
+```basic
+A+1→A:A²→B
+```
+
+当 A 的初值为 3 时，先将它改写为 4，再把 16 存入 B。若要在两次写入之间观察 A 的值，可以把冒号换成换行，再在第二行设置[断点](basic-15-debug.zh_CN.md)。引号内的冒号不能这样替换。

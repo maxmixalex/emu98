@@ -1,30 +1,21 @@
-# CASIO Python documentation
+# MicroPython documentation
 
-- [The Python Tutorial](python-tutorial.en.md)　Start here for a tour of Python’s syntax and features.
+This manual describes Python on the calculator, its built-in objects and standard library, and how to write and debug programs in Emu98.
 
-Press [[key:F4]] (SHELL) in the PYTHON file list to start the interpreter. Type an expression and press [[key:EXE]] to evaluate it. The interpreter displays the `>>>` prompt.
+> [!NOTE]
+> This manual applies only to the GIII series. The graphics modules available vary by model.
 
-```pycon
->>> divmod(367, 60)
-(6, 7)
-```
+**Parts of the documentation**
 
-To save a calculation as a program, see [Creating and running a script](python-files.en.md).
+- [The Python Tutorial](python-tutorial.en.md)　Start here for a tour of Python’s syntax and features
+- [Using Python in Emu98](python-using.en.md)　Run the SHELL, edit scripts, transfer and debug programs
+- [The Python Language Reference](python-language.en.md)　Syntax and language elements
+- [The Python Built-in Objects Reference](python-builtins.en.md)　Built-in functions, types, constants and exceptions
+- [The Python Standard Library](python-library.en.md)　Mathematics, random numbers and graphics
+- [Python HOWTOs](python-howto.en.md)　In-depth guides to particular programming tasks
+- [Frequently asked questions](python-faq.en.md)　Common questions about the interpreter and programming
+- [Glossary](python-glossary.en.md)　Definitions of terms used in this manual
 
-<a id="section-1"></a>
+Press [[key:F4]] (SHELL) in the PYTHON file list to start the interpreter. Type an expression and press [[key:EXE]] to evaluate it. The interpreter supplies the `>>>` prompt.
 
-## Guides
-
-- [Using the calculator and Emu98](python-using.en.md)
-- [How-to guides](python-howto.en.md)
-- [Frequently asked questions](python-faq.en.md)
-
-<a id="section-2"></a>
-
-## Reference manuals
-
-- [Language reference](python-language.en.md)
-- [Library reference](python-library.en.md)
-- [Type annotations](python-16-types.en.md)
-- [Glossary](python-glossary.en.md)
-- [Versions and compatibility](python-versions.en.md)
+[About this documentation](python-versions.en.md#section-4)

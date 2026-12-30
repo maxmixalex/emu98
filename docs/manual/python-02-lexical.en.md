@@ -61,7 +61,7 @@ def first_even(values):
 print(first_even([1, 3, 8]))
 ```
 
-There are 12 leading spaces on `return x` and four on `return None`. Two consecutive `DEDENT` tokens between these statements close the suites of `if` and `for` respectively. The line beginning with `print` returns to zero, closing the function body.
+There are 12 leading spaces on `return x` and four on `return None`. Two consecutive `DEDENT` tokens between these statements close the suites of [`if`](python-07-flow.en.md#section-1) and [`for`](python-07-flow.en.md#section-2) respectively. The line beginning with [`print`](python-11-builtins.en.md#api-print) returns to zero, closing the function body.
 
 <a id="section-2"></a>
 
@@ -83,11 +83,11 @@ is     lambda  nonlocal not    or      pass     raise
 return try     while   with    yield
 ```
 
-A keyword is recognized only as a complete token. `for2` and `is_ready` are valid names. A token boundary separates `not` from `in` in `x not in s`. Removing the space would form the single identifier `notin`. Names such as `list` and `print` refer to built-in objects through ordinary lookup. Assigning to them is legal and changes subsequent lookup in that scope.
+A keyword is recognized only as a complete token. `for2` and `is_ready` are valid names. A token boundary separates `not` from `in` in `x not in s`. Removing the space would form the single identifier `notin`. Names such as [`list`](python-11-builtins.en.md#api-list) and [`print`](python-11-builtins.en.md#api-print) refer to built-in objects through ordinary lookup. Assigning to them is legal and changes subsequent lookup in that scope.
 
 `async` and `await` are ordinary identifiers. The interpreter does not support `async def` statements.
 
-Consecutive identifier characters form one token. For instance, `notin` is a name, whereas `not in` consists of two keywords forming one operation in a comparison. The spelling `x1` is a name and `x 1` gives two tokens. The spelling `obj.class` cannot refer to an attribute named `class` because the grammar requires an identifier after the dot. Use [getattr](python-11-builtins.en.md#api-getattr) for an attribute name held in a string.
+Consecutive identifier characters form one token. For instance, `notin` is a name, whereas `not in` consists of two keywords forming one operation in a comparison. The spelling `x1` is a name and `x 1` gives two tokens. The spelling `obj.class` cannot refer to an attribute named [`class`](python-07-flow.en.md#section-5) because the grammar requires an identifier after the dot. Use [getattr](python-11-builtins.en.md#api-getattr) for an attribute name held in a string.
 
 <a id="section-3"></a>
 
@@ -115,7 +115,7 @@ print("label" "42", "label" + str(42))
 
 The zero byte is part of the data and counts towards the length. The last line constructs the same text twice, once from adjacent literals and once by evaluating an addition at run time.
 
-**Literal concatenation**　Only adjacent literals of the same kind are concatenated at compile time. Parentheses allow comments and physical line breaks between them. Mixing bytes and text in `b"A" "B"` raises `SyntaxError`. Concatenation involving a variable requires an explicit operator.
+**Literal concatenation**　Only adjacent literals of the same kind are concatenated at compile time. Parentheses allow comments and physical line breaks between them. Mixing bytes and text in `b"A" "B"` raises [`SyntaxError`](python-12-types-exceptions.en.md#api-SyntaxError). Concatenation involving a variable requires an explicit operator.
 
 ```python
 prompt = ("Time "  # first part
@@ -152,7 +152,7 @@ Binary, octal and hexadecimal integers start with `0b`, `0o` and `0x` respective
 
 The decimal point selects a floating-point literal even when the fractional part is empty. An exponent can follow a decimal integer without a point, as in `2e3`. An exponent sign belongs to the literal. The sign before its first digit remains a separate token. The suffix `j` must immediately follow its number, so `3 + 4j` consists of a real literal, an addition operator and an imaginary literal.
 
-Underscores are not permitted in numeric literals. `1_000` and `0xA_F` raise `SyntaxError`. Their valid forms are `1000` and `0xAF`.
+Underscores are not permitted in numeric literals. `1_000` and `0xA_F` raise [`SyntaxError`](python-12-types-exceptions.en.md#api-SyntaxError). Their valid forms are `1000` and `0xAF`.
 
 A leading zero alone does not change the radix. `012` denotes decimal 12 and `0o12` denotes octal 12. Omit redundant leading zeroes for compatibility with desktop Python 3.
 

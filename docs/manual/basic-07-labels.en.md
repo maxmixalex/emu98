@@ -41,3 +41,26 @@ N◢
 ```
 
 For SMALL, Goto 3 skips the assignment of 10.
+
+## Returning to a menu
+
+`Menu` transfers control to the label associated with the selected item. To display the menu again after an operation, branch back at the end of the corresponding code.
+
+```basic
+0→A
+Lbl M
+Menu "COUNT","ADD",1,"SHOW",2,"END",3
+Lbl 1
+A+1→A
+Goto M
+Lbl 2
+A◢
+Goto M
+Lbl 3
+Stop
+```
+
+Initialisation precedes `Lbl M`, so returning to the menu preserves the count. After SHOW, press [[key:EXE]] to resume at `Goto M`. Without that second jump, execution would fall through `Lbl 3` and terminate the program.
+
+> [!NOTE]
+> `Goto` saves no return address. Use [Prog](basic-08-calls.en.md) to execute the same code from several places and return to each caller.

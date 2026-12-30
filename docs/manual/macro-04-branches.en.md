@@ -1,20 +1,19 @@
 # 4. Conditional statements
 
-```text
-if_stmt     ::= "IF" condition "THEN" nl suite "END IF" nl
-condition   ::= test ("AND" test)*
-test        ::= "Calc.IsOn" | "Calc.Rom.Series" "<>" series
-select_stmt ::= "SELECT CASE Calc.Rom.Series" nl case+ "END SELECT" nl
-case        ::= "CASE" series nl suite
-series      ::= '"G"' | '"GII"' | '"GIII"'
-```
+A macro can follow several paths. `IF` decides whether to execute a group of statements. `SELECT CASE` chooses a group by ROM series. Conditional statements may be nested. The matching `END` line determines the extent of each block.
 
-## Read-only properties
+## Calculator properties
 
-| Name | Value and evaluation |
+`Calc` provides two read-only properties. The player reads them when execution reaches a conditional statement. The preview uses the state at the time it was generated, as described in [Recording, preview and playback](macro-07-playback.en.md).
+
+| Property | Meaning |
 | --- | --- |
-| `Calc.IsOn` | True if the machine is awake when IF executes. It does not indicate menu readiness. |
-| `Calc.Rom.Series` | The ROM reports `"G"`, `"GII"` or `"GIII"`. SH3 and SH4 GII models share the same value. A skin change has no effect. |
+| `Calc.IsOn` | True while the LCD is enabled and the calculator is out of deep standby |
+| `Calc.Rom.Series` | The current ROM series, one of `"G"`, `"GII"` or `"GIII"` |
+
+The original fx-9860G and the [[model:fx-9860G Slim]] both belong to `"G"`. Both SH3 and SH4 versions of the GII belong to `"GII"`. Changing the skin or host keyboard shortcuts leaves this property unchanged. The series alone cannot distinguish the Slim from a portrait model in the same family.
+
+`Calc.IsOn` describes the power state. It can be true while the calculator is drawing a graph, waiting for input or displaying the main menu. Use [`WAIT`](macro-03-time.en.md#wait) to allow time for an operation to finish.
 
 ## IF
 
@@ -24,50 +23,52 @@ IF test [AND test …] THEN
 END IF
 ```
 
-A `test` is either `Calc.IsOn` or `Calc.Rom.Series <> "series"`. Execute the body only if all tests hold. Otherwise continue after END IF. Separate AND with whitespace. ELSE, OR and general expressions are unavailable.
+If all tests are true, execute the statements following `THEN`. If any test is false, skip the entire block. Both paths resume after `END IF`. The keyword `THEN` must end the line containing the condition.
+
+A test can be `Calc.IsOn` or a comparison using `<>` to check that the ROM belongs to a different series. Separate successive tests with `AND` surrounded by white space. This example opens the main menu when the calculator is on and the ROM belongs to a series other than the original G.
 
 ```basic
-IF Calc.Rom.Series <> "GII" AND Calc.Rom.Series <> "GIII" THEN
-    STOP
-END IF
-IF Calc.IsOn THEN
+IF Calc.IsOn AND Calc.Rom.Series <> "G" THEN
     TAP MENU
 END IF
 ```
 
-The first condition stops on a series outside the supported set. The second reads power state when that line executes.
+`IF` has no `ELSE` clause. It does not accept `=`, `OR` or general arithmetic expressions. To match one particular series, use a selection with a single `CASE`.
 
 ## SELECT CASE
 
 ```basic
 SELECT CASE Calc.Rom.Series
     CASE "GII"
-        TAP 5
+        TAP 2
     CASE "GIII"
-        TAP F1
+        TAP 3
 END SELECT
-TAP EXIT
+TAP 0
 ```
 
-Read the series once. Each CASE takes one double-quoted series name. Run only the matching branch and continue after END SELECT. A missing match also resumes there.
+The player reads the series once on reaching `SELECT CASE`. If it finds a match, it executes that branch up to the next `CASE` or `END SELECT` and resumes after the selection. If there is no match, it skips all branches.
 
-| Series | Keys sent |
-| --- | --- |
-| `G` | `EXIT` |
-| `GII` | `5` → `EXIT` |
-| `GIII` | `F1` → `EXIT` |
+On a blank RUN-MAT line this example enters `20` on a GII, `30` on a GIII and just `0` on the original series. All three paths share the last statement.
 
-**Errors**　At least one CASE is required. Duplicate series, commands before the first CASE, CASE ELSE and model names in place of a series invalidate the file.
+Every selection needs at least one `CASE`. Each `CASE` takes a single series name in double quotes. A series can occur only once in a selection. There is no `CASE ELSE`. Only comments and empty lines may precede the first `CASE` inside a selection.
 
-## Series selection
+## Combining conditions and selections
 
-A SELECT without a matching CASE continues after END SELECT. Execution never falls through into the next case. The comparison in an IF is inequality. To select just one series, use a single CASE.
+Place a shared condition on the outside and the actions specific to each series inside the branches. This example enters a one-digit series number and presses [[key:EXE]] when the calculator is on. When it is off, the entire `IF` block is skipped, including the final tap.
 
 ```basic
-SELECT CASE Calc.Rom.Series
-    CASE "GIII"
-        IF Calc.IsOn THEN
-            TAP MENU
-        END IF
-END SELECT
+IF Calc.IsOn THEN
+    SELECT CASE Calc.Rom.Series
+        CASE "G"
+            TAP 1
+        CASE "GII"
+            TAP 2
+        CASE "GIII"
+            TAP 3
+    END SELECT
+    TAP EXE
+END IF
 ```
+
+Moving `TAP EXE` below `END IF` would queue the key regardless of the power state. Moving a closing statement changes which lines the condition controls. Reindenting them alone has no effect.

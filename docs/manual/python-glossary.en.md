@@ -8,7 +8,7 @@
 
 **Logical line** A line of code after application of the line joining rules. One logical line can span several physical lines.
 
-**Suite** The statements governed by a clause header, such as the indented block executed when an `if` condition is true.
+**Suite** The statements governed by a clause header, such as the indented block executed when an [`if`](python-07-flow.en.md#section-1) condition is true.
 
 **Expression** A piece of syntax that can be evaluated. Expressions combine literals, names, attribute access, operators and function calls. Examples include `a + 1`, `f()` and `a[i]`. In the statement `return a`, only `a` is an expression.
 
@@ -18,7 +18,7 @@
 
 **Target** The destination of an assignment or unpacking operation. In `i, a[i] = 1, 4` the first target binds a name and the second stores an item in a container. See [assignment targets](python-06-statements.en.md#section-1).
 
-**Comprehension** An expression constructing a container with one or more `for` clauses and optional `if` clauses. For example, `[x*x for x in values if x > 0]` collects the squares of the positive values in order.
+**Comprehension** An expression constructing a container with one or more [`for`](python-07-flow.en.md#section-2) clauses and optional `if` clauses. For example, `[x*x for x in values if x > 0]` collects the squares of the positive values in order.
 
 **Dictionary display** A brace-delimited collection of key-value pairs or a dictionary comprehension. The expression `{"x": 3}` creates a dictionary with one item.
 
@@ -44,7 +44,7 @@
 
 **Slice** A selection of a sequence by start, stop and step. For a forward slice `s[2:5]`, positions 2 through 4 can contribute items. Position 5 is excluded. See [sequence types](python-12-methods.en.md#section-2) for supported steps.
 
-**Sentinel** An object representing a special state. For example, an empty string from `input` can signal the end of a series. If all ordinary values are legitimate data, `object()` can supply a unique marker. See [None](python-12-constants.en.md#api-None).
+**Sentinel** An object representing a special state. For example, an empty string from [`input`](python-11-builtins.en.md#api-input) can signal the end of a series. If all ordinary values are legitimate data, [`object()`](python-11-builtins.en.md#api-object) can supply a unique marker. See [None](python-12-constants.en.md#api-None).
 
 <a id="section-3"></a>
 
@@ -54,17 +54,17 @@
 
 **Argument** A value passed to a function or method in a call. In `f(2 + 3, scale=4)` the expression value 5 is a positional argument and 4 is a keyword argument for `scale`.
 
-**Iterable** An object capable of returning its members one at a time. Examples include lists, strings, tuples and dictionaries. Passing an iterable to the built-in function `iter` returns an iterator.
+**Iterable** An object capable of returning its members one at a time. Examples include lists, strings, tuples and dictionaries. Passing an iterable to the built-in function [`iter`](python-11-builtins.en.md#api-iter) returns an iterator.
 
-**Iterator** An object representing a stream of data. Repeated calls to `next(it)` return successive items. When no further items are available, `StopIteration` is raised. An iterator is itself iterable and returns itself when passed to `iter`.
+**Iterator** An object representing a stream of data. Repeated calls to `next(it)` return successive items. When no further items are available, [`StopIteration`](python-12-types-exceptions.en.md#api-StopIteration) is raised. An iterator is itself iterable and returns itself when passed to `iter`.
 
-**Generator** A generator function or a generator iterator, depending on context. A function containing `yield` is a generator function. Calling it returns a generator iterator that retains local state between yields. A generator expression creates the same sort of iterator.
+**Generator** A generator function or a generator iterator, depending on context. A function containing [`yield`](python-06-statements.en.md#section-6) is a generator function. Calling it returns a generator iterator that retains local state between yields. A generator expression creates the same sort of iterator.
 
 **Bound method** A method retrieved through an object that supplies the receiver on a later call. With `put = data.append`, calling `put(3)` appends to the same list even if `data` is later rebound.
 
 **Short-circuit evaluation** Evaluation that stops when further operands cannot change the result. In `s and s[0]` a false first operand prevents the subscription. For an empty list the whole expression yields that list.
 
-**Exhaustion** The state in which an iterator has no more values to yield. A direct `next` call raises `StopIteration`. A `for` statement normally ends its traversal at that point.
+**Exhaustion** The state in which an iterator has no more values to yield. A direct [`next`](python-11-builtins.en.md#api-next) call raises `StopIteration`. A [`for`](python-07-flow.en.md#section-2) statement normally ends its traversal at that point.
 
 <a id="section-4"></a>
 
@@ -84,6 +84,6 @@
 
 **Breakpoint** A source location where execution should pause. An executable line is identified by its file as well as its line number. Pausing preserves the [active calls](python-18-debug.en.md#section-2) for inspection.
 
-**Exception handler** A clause that receives control when an exception matches its declared class. Handlers in one `try` statement are considered in source order. An unmatched exception propagates to the enclosing context.
+**Exception handler** A clause that receives control when an exception matches its declared class. Handlers in one [`try`](python-09-errors.en.md#section-2) statement are considered in source order. An unmatched exception propagates to the enclosing context.
 
 **Floating-point number** A number represented with a finite-precision significand and an exponent. Different decimal inputs can round to the same floating-point value. See [floating-point arithmetic](python-tfloats.en.md).

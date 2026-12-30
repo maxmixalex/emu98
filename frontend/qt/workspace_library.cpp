@@ -1,3 +1,5 @@
+#include "validated_input.hpp"
+#include "desktop_shell.hpp"
 #include <QTreeWidget>
 #include "workbench.hpp"
 #include "debug_workspace.hpp"
@@ -37,6 +39,9 @@
 #include <QMap>
 #include <QStatusBar>
 #include <QStyle>
+#include <QStylePainter>
+#include <QStyledItemDelegate>
+#include <QIconEngine>
 #include <QToolBar>
 #include <QApplication>
 #include <QLayout>
@@ -207,6 +212,106 @@ QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& fra
     face.resize(360, 540);
     return face.grab().scaled(maximum, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
+// A skin can contain a full SVG faceplate. Render only the entries that are
+// actually painted, keeping one small raster per visible skin for this dialog.
+class SkinIcon final : public QIconEngine {
+    QString path_;
+    QPixmap image_;
+
+  public:
+    explicit SkinIcon(QString path) : path_(std::move(path)) {}
+    QIconEngine* clone() const override {
+        return new SkinIcon(path_);
+    }
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode, QIcon::State) override {
+        if (image_.isNull()) {
+            try {
+                LcdPalette palette;
+                palette.id = QStringLiteral("skin");
+                image_ = skin_preview(load_skin(path_), {}, palette, false, QSize(112, 160));
+            } catch (const std::exception&) {
+                image_ = QApplication::style()->standardPixmap(QStyle::SP_MessageBoxWarning);
+            }
+        }
+        const auto size = image_.size().scaled(rect.size(), Qt::KeepAspectRatio);
+        painter->save();
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        painter->drawPixmap(QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, size, rect),
+                            image_);
+        painter->restore();
+    }
+};
+
+class SkinRow final : public QStyledItemDelegate {
+  public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem& opt, const QModelIndex& index) const override {
+        auto size = QStyledItemDelegate::sizeHint(opt, index);
+        size.setHeight(2 * opt.fontMetrics.height() + 10);
+        return size;
+    }
+    void paint(QPainter* painter, const QStyleOptionViewItem& opt,
+               const QModelIndex& index) const override {
+        const bool selected = opt.state.testFlag(QStyle::State_Selected);
+        if (selected)
+            painter->fillRect(opt.rect, opt.palette.highlight());
+        const auto area = opt.rect.adjusted(4, 1, -4, -1);
+        const int line = opt.fontMetrics.height();
+        const auto icon = qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
+        icon.paint(painter, QRect(area.x(), area.y(), 2 * line, area.height()));
+        auto label = area.adjusted(2 * line + 6, 0, 0, 0);
+        label.setTop(area.center().y() - line + 1);
+        label.setHeight(line);
+        painter->save();
+        auto font = opt.font;
+        painter->setFont(font);
+        // Automatic selection disables the arrow, but the matched model
+        // and its series are still information the user needs to read.
+        const auto text = selected ? opt.palette.highlightedText().color()
+                                   : opt.palette.color(QPalette::Active, QPalette::Text);
+        painter->setPen(text);
+        painter->drawText(
+            label, Qt::AlignVCenter,
+            opt.fontMetrics.elidedText(index.data().toString(), Qt::ElideRight, label.width()));
+        font.setItalic(true);
+        painter->setFont(font);
+        if (!selected)
+            painter->setPen(opt.palette.base().color().lightness() > 128 ? QColor(85, 85, 85)
+                                                                         : QColor(195, 195, 195));
+        painter->drawText(label.translated(0, line), Qt::AlignVCenter,
+                          painter->fontMetrics().elidedText(index.data(Qt::UserRole + 1).toString(),
+                                                            Qt::ElideRight, label.width()));
+        painter->restore();
+    }
+};
+
+// Qt versions before 6.9 draw only the popup via the delegate. Reuse that
+// delegate for the closed button while preserving the platform frame and arrow.
+class SkinPicker final : public QComboBox {
+  public:
+    explicit SkinPicker(QWidget* parent) : QComboBox(parent) {
+        setItemDelegate(new SkinRow(this));
+        setIconSize(QSize(2 * fontMetrics().height(), 2 * fontMetrics().height()));
+        setMaxVisibleItems(9);
+    }
+    QSize sizeHint() const override {
+        return QComboBox::sizeHint().expandedTo(QSize(0, 2 * fontMetrics().height() + 12));
+    }
+    void paintEvent(QPaintEvent*) override {
+        QStylePainter painter(this);
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        painter.drawComplexControl(QStyle::CC_ComboBox, option);
+        QStyleOptionViewItem field;
+        field.initFrom(this);
+        field.font = font();
+        field.rect = style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                             QStyle::SC_ComboBoxEditField, this);
+        if (currentIndex() >= 0)
+            itemDelegate()->paint(&painter, field, model()->index(currentIndex(), modelColumn()));
+    }
+};
+
 QString save_skin_resource(const QByteArray& bytes) {
     (void)parse_skin(bytes);
     const auto id =
@@ -839,24 +944,38 @@ void CalculatorWindow::import_dropped_resources(const QStringList& paths) {
     }
 }
 
-void CalculatorWindow::populate_skin_choices(QComboBox* choices) {
+QComboBox* CalculatorWindow::populate_skin_choices(QComboBox* choices) {
+    if (!choices)
+        choices = new SkinPicker(this);
+    const QSignalBlocker block(choices);
+    choices->clear();
+    const auto add = [choices](const QString& name, const QString& path,
+                               SkinGeneration generation) {
+        choices->addItem(QIcon(new SkinIcon(path)), name, path);
+        choices->setItemData(choices->count() - 1, skin_generation_label(generation),
+                             Qt::UserRole + 1);
+        choices->setItemData(choices->count() - 1, name, Qt::ToolTipRole);
+    };
     for (const auto& skin : builtin_skins())
-        choices->addItem(skin_title(QString::fromUtf8(skin.name)), QString::fromLatin1(skin.path));
+        add(skin_title(QString::fromUtf8(skin.name)), QString::fromLatin1(skin.path),
+            skin.generation);
     auto paths = skin_library();
     if (choices->findData(skin_path_) < 0 && !paths.contains(skin_path_))
         paths << skin_path_;
     for (const auto& path : std::as_const(paths)) {
         try {
-            choices->addItem(user_skin_name(path), path);
+            add(user_skin_name(path), path, load_skin(path).generation);
         } catch (const std::exception&) {
             // The manager retains broken resources for repair.
         }
     }
     choices->setCurrentIndex(choices->findData(skin_path_));
+    return choices;
 }
-void CalculatorWindow::manage_skins() {
+
+bool CalculatorWindow::manage_skins(QString* pending) {
     if (storage_dialog_active_ || import_future_)
-        return;
+        return false;
     release_inputs();
     auto library = skin_library();
     // Include the legacy externally selected skin without silently moving it.
@@ -864,10 +983,10 @@ void CalculatorWindow::manage_skins() {
         !skin_path_.startsWith(QStringLiteral("builtin:")) &&
         !skin_path_.startsWith(QStringLiteral("data:built-in/")) && !library.contains(skin_path_))
         library.push_back(skin_path_);
-    QDialog dialog(this);
+    QDialog dialog(pending ? QApplication::activeModalWidget() : this);
     dialog.setWindowTitle(ui("Skin") + QStringLiteral(" - Emu98"));
     dialog.setObjectName(QStringLiteral("skin-manager"));
-    dialog.resize(QSize(710, 742).boundedTo(screen()->availableGeometry().size() - QSize(48, 64)));
+    size_desktop_window(dialog, {610, 510}, {710, 742});
     auto* outer = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     outer->addLayout(content, 1);
@@ -1084,6 +1203,8 @@ void CalculatorWindow::manage_skins() {
                 settings.value(key).toString() == old_path)
                 settings.setValue(key, new_path);
         }
+        if (pending && *pending == old_path)
+            *pending = new_path;
         if (skin_path_ == old_path) {
             select_skin(new_path);
             update_skin_checks();
@@ -1094,10 +1215,15 @@ void CalculatorWindow::manage_skins() {
         if (!selected.startsWith(QStringLiteral("data:user/skins/")) || !choices->currentItem())
             return;
         bool accepted = false;
-        const auto name =
-            QInputDialog::getText(&dialog, ui("Rename…"), ui("Name"), QLineEdit::Normal,
-                                  choices->currentItem()->text(0), &accepted)
-                .trimmed();
+        const auto name = input_name(&dialog, ui("Rename…"), ui("Name"),
+                                     choices->currentItem()->text(0), &accepted,
+                                     [](const QString& value) {
+                                         return resource_filename_allowed(QStringLiteral("skins"),
+                                                                          value.trimmed())
+                                                    ? QString{}
+                                                    : ui("Invalid name");
+                                     })
+                              .trimmed();
         if (!accepted || name.isEmpty())
             return;
         try {
@@ -1128,18 +1254,26 @@ void CalculatorWindow::manage_skins() {
     });
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    rebuild(skin_path_);
-    if (dialog.exec() == QDialog::Accepted) {
+    rebuild(pending ? *pending : skin_path_);
+    if (dialog.exec() != QDialog::Accepted)
+        return false;
+    const auto chosen = selected_id(*choices);
+    if (chosen.isEmpty())
+        return false;
+    if (pending) {
+        *pending = chosen;
+        return true;
+    }
+    if (chosen != skin_path_) {
         try {
-            const auto chosen = selected_id(*choices);
-            if (chosen.isEmpty() || chosen == skin_path_)
-                return;
             select_manual_skin(chosen);
             update_skin_checks();
         } catch (const std::exception& error) {
             QMessageBox::warning(this, ui("Skin refused"), localized_error(error.what()));
+            return false;
         }
     }
+    return true;
 }
 
 bool CalculatorWindow::apply_saved_layout(const QByteArray& state, const QByteArray& geometry,
@@ -1329,6 +1463,7 @@ void CalculatorWindow::rebuild_layout_menu() {
                                              : apply_layout_recipe(item.recipes)))
                     QMessageBox::warning(this, ui("Layouts"), ui("Could not restore layout"));
             });
+        action->setData(item.resource);
         if (builtin)
             caption(action, item.name.toUtf8().constData());
     };
@@ -1345,7 +1480,7 @@ void CalculatorWindow::rebuild_layout_menu() {
             "Manage layouts…")
         ->setObjectName(QStringLiteral("manage-layouts"));
 }
-void CalculatorWindow::manage_layouts() {
+void CalculatorWindow::manage_layouts(QString* pending) {
     if (storage_dialog_active_ || import_future_)
         return;
     const auto sync_fullscreen = qScopeGuard([this] {
@@ -1364,11 +1499,10 @@ void CalculatorWindow::manage_layouts() {
         skin, lcd, display_.current(), false, QSize(640, 1000), observation().lcd_contrast_offset);
     const auto keypad_preview = skin_preview(skin, lcd, display_.current(), true, QSize(640, 1000));
     update_registers();
-    QDialog dialog(this);
+    QDialog dialog(pending ? QApplication::activeModalWidget() : this);
     dialog.setWindowTitle(ui("Layouts") + QStringLiteral(" - Emu98"));
     dialog.setObjectName(QStringLiteral("layout-manager"));
-    dialog.resize(QSize(1040, 780).boundedTo(
-        (screen()->availableGeometry().size() - QSize(48, 64)).expandedTo(QSize(400, 300))));
+    size_desktop_window(dialog, {730, 530}, {1040, 780});
     auto* outer = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     outer->addLayout(content, 1);
@@ -1486,21 +1620,18 @@ void CalculatorWindow::manage_layouts() {
     };
     const auto ask_name = [&](const QString& initial, int except) {
         bool accepted = false;
-        auto name = QInputDialog::getText(&dialog, ui("Layouts"), ui("Name"), QLineEdit::Normal,
-                                          initial, &accepted)
-                        .trimmed();
-        if (!accepted)
-            return QString{};
-        bool duplicate = name.isEmpty() || name.size() > 64;
-        for (int i = 0; i < int(library.size()); ++i)
-            duplicate = duplicate || (i != except && library[std::size_t(i)].name.compare(
-                                                         name, Qt::CaseInsensitive) == 0);
-        if (duplicate) {
-            QMessageBox::warning(&dialog, ui("Layouts"),
-                                 ui("Use a unique name of 1-64 characters."));
-            return QString{};
-        }
-        return name;
+        return input_name(&dialog, ui("Layouts"), ui("Name"), initial, &accepted,
+                          [&](const QString& value) {
+                              const auto name = value.trimmed();
+                              bool duplicate = name.size() > 64;
+                              for (int i = 0; i < int(library.size()); ++i)
+                                  duplicate = duplicate ||
+                                              (i != except && library[std::size_t(i)].name.compare(
+                                                                  name, Qt::CaseInsensitive) == 0);
+                              return duplicate ? ui("Use a unique name of 1-64 characters.")
+                                               : QString{};
+                          })
+            .trimmed();
     };
     connect(choices, &QListWidget::currentItemChanged, &dialog, update_preview);
     connect(save, &QPushButton::clicked, &dialog, [&] {
@@ -1575,13 +1706,26 @@ void CalculatorWindow::manage_layouts() {
     });
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    rebuild(0);
+    int initial = 0;
+    if (pending && !pending->isEmpty()) {
+        const auto preset = std::ranges::find(presets, *pending, &LayoutEntry::resource);
+        const auto saved = std::ranges::find(library, *pending, &LayoutEntry::resource);
+        if (preset != presets.end())
+            initial = int(preset - presets.begin());
+        else if (saved != library.end())
+            initial = preset_count + int(saved - library.begin());
+    }
+    rebuild(initial);
     if (dialog.exec() != QDialog::Accepted)
         return;
     const int selected = index();
     if (selected >= 0 && selected < preset_count + int(library.size())) {
         const auto& item = selected < preset_count ? presets[std::size_t(selected)]
                                                    : library[std::size_t(selected - preset_count)];
+        if (pending) {
+            *pending = item.resource;
+            return;
+        }
         if (!(item.recipes.isEmpty()
                   ? apply_saved_layout(item.state, item.geometry, item.split, item.extra_views)
                   : apply_layout_recipe(item.recipes)))

@@ -15,7 +15,7 @@ For start→var To limit Step increment
 Next
 ```
 
-Assign start to a numeric variable. Omitting `Step increment` selects 1. Next updates the variable before testing whether to continue. A positive step ends above the limit, a negative step below it. A reachable endpoint participates in the loop.
+The control variable is one of A through Z. For assigns the starting value on entry. Omitting `Step increment` selects 1. Next updates the variable before testing whether to continue. A positive step ends above the limit, a negative step below it. A reachable endpoint participates in the loop.
 
 ```basic
 0→S
@@ -51,7 +51,7 @@ LpWhile A<0
 A◢
 ```
 
-The first display shows 0. Press `EXE` to see 1.
+The first display shows 0. Press [[key:EXE]] to see 1.
 
 ## Break
 
@@ -67,3 +67,25 @@ I◢
 ```
 
 The first match is I=5. Breaking skips Next, so the display shows 5.
+
+## Processing a sequence of inputs
+
+To compute the mean of a sequence of positive numbers, use zero to mark the end of the input. The number of terms is unknown, so the loop condition depends on the last value read.
+
+```basic
+0→S:0→N
+?→A
+While A>0
+S+A→S
+N+1→N
+?→A
+WhileEnd
+If N>0
+Then S÷N◢
+Else "NO DATA"
+IfEnd
+```
+
+A first input of zero skips the loop entirely. The `If` statement guards the division against a zero denominator. With inputs 2, 7, 9 and 0, S is 18 and N is 3 on exit. The terminating value contributes to neither the sum nor the count.
+
+With `Do` and `LpWhile`, read the next value at the start of the body. The remaining statements would then run even on the iteration that reads zero. Use `A=0⇒Break` to leave before adding that value.

@@ -69,7 +69,7 @@ std::optional<std::string> selection(const Machine& menu, const ProgramFont& fon
 } // namespace
 
 void Session::launch_program(std::string_view name, std::optional<std::string_view> python_source,
-                             std::span<const u32> break_lines) {
+                             std::span<const u32> break_lines, const SourceConditions& conditions) {
     const bool python = python_source.has_value();
     auto& original = machine();
     if (original.serial_attached() || original.examination_mode() || !original.freezes_.empty() ||
@@ -156,19 +156,27 @@ void Session::launch_program(std::string_view name, std::optional<std::string_vi
                 }
             }
             if (first_line && selected == wanted) {
+                const auto condition = [&](u32 line) {
+                    const auto it = conditions.find(line);
+                    return it == conditions.end() ? SourceCondition{} : it->second;
+                };
                 const bool resume = !break_lines.empty() &&
                                     std::ranges::find(break_lines, first_line) == break_lines.end();
                 if (python) {
                     trial->python_->attach = false;
                     trial->python_->state.file = name;
                     for (auto line : break_lines)
-                        trial->debug_python_break(line);
-                    if (resume)
+                        trial->debug_python_break(line, {}, condition(line));
+                    const auto& filters = trial->python_->state.conditions;
+                    if (resume || (filters.contains(first_line) &&
+                                   !filters.at(first_line).matches(*trial, true)))
                         trial->debug_python_step(BasicStep::resume);
                 } else {
-                    for (auto offset : offsets)
-                        trial->debug_basic_break(name, offset);
-                    if (resume)
+                    for (std::size_t i = 0; i < offsets.size(); ++i)
+                        trial->debug_basic_break(name, offsets[i], condition(break_lines[i]));
+                    if (!break_lines.empty())
+                        trial->basic_step_ = BasicStep::resume;
+                    if (resume || (!break_lines.empty() && !trial->basic_breakpoint_hit()))
                         trial->debug_basic_step(BasicStep::resume);
                 }
                 for (const auto addr : original.breakpoints())
@@ -198,12 +206,17 @@ void Session::run_selected_program(std::optional<std::string_view> basic_name, B
             return;
         }
         auto points = p->state.breakpoints;
+        auto conditions = p->state.conditions;
         auto modules = p->state.modules;
         launch_program(p->state.file, p->state.source);
         auto& state = machine().python_->state;
         state.breakpoints = std::move(points);
         state.modules = std::move(modules);
-        if (step == BasicStep::resume && !std::ranges::binary_search(state.breakpoints, state.line))
+        state.conditions = std::move(conditions);
+        if (step == BasicStep::resume &&
+            (!std::ranges::binary_search(state.breakpoints, state.line) ||
+             (state.conditions.contains(state.line) &&
+              !state.conditions.at(state.line).matches(machine(), true))))
             machine().debug_python_step(step);
         return;
     }

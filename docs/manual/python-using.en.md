@@ -1,4 +1,4 @@
-# Using the calculator and Emu98
+# Using Python in Emu98
 
 Run a stored program from the calculator file list or send a local source file to storage memory in Emu98. Both paths execute the code in the current ROM. Static analysis runs on the host computer.
 
@@ -49,8 +49,22 @@ For example, after `import math` in the shell, evaluating `math.sqrt(9)` gives `
   - [Inlay type hints](python-17-editor.en.md#section-4)
   - [Module name completion](python-17-editor.en.md#section-5)
   - [Fonts and themes](python-17-editor.en.md#section-6)
+  - [Find and replace](python-17-editor.en.md#section-7)
 
 - [Debugger](python-18-debug.en.md)
   - [Start and control execution](python-18-debug.en.md#section-1)
   - [Inspect the call stack](python-18-debug.en.md#section-2)
   - [Tracing a failure across files](python-18-debug.en.md#section-3)
+  - [Conditional breakpoints](python-18-debug.en.md#section-4)
+
+- [Type annotations](python-16-types.en.md)
+  - [Function annotations](python-16-types.en.md#section-1)
+  - [Literal](python-16-types.en.md#section-2)
+  - [Runtime boundaries](python-16-types.en.md#section-3)
+  - [Module stubs](python-16-types.en.md#section-4)
+
+- [Versions and compatibility](python-versions.en.md)
+  - [Available modules](python-versions.en.md#section-1)
+  - [Porting from desktop Python](python-versions.en.md#section-2)
+  - [Choosing an entry point](python-versions.en.md#section-3)
+  - [Documentation sources](python-versions.en.md#section-4)

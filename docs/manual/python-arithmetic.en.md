@@ -28,7 +28,7 @@ The interpreter acts as a simple calculator. Type an expression and it will writ
 1.6
 ```
 
-Integers like `2`, `4` and `20` have type `int`. Numbers with a fractional part like `5.0` or `1.6` have type `float`. We will see more numeric types later in this tutorial.
+Integers like `2`, `4` and `20` have type [`int`](python-11-builtins.en.md#api-int). Numbers with a fractional part like `5.0` or `1.6` have type [`float`](python-11-builtins.en.md#api-float). We will see more numeric types later in this tutorial.
 
 Division (`/`) always returns a float. Use `//` for floor division with an integer result and `%` for the remainder.
 
@@ -43,7 +43,7 @@ Division (`/`) always returns a float. Use `//` for floor division with an integ
 17
 ```
 
-Use the `**` operator to calculate powers.
+Use the `**` operator to calculate powers[^1].
 
 ```pycon
 >>> 5 ** 2
@@ -81,7 +81,7 @@ Python also has built-in support for complex numbers. Use a `j` or `J` suffix to
 
 ## 3.2. Text
 
-Besides numbers, Python can also manipulate text, represented by type `str` and called strings. This includes characters such as `!`, words like `rabbit`, names like `Paris` and sentences like `Got your back.`. Single and double quotes have the same effect.
+Besides numbers, Python can also manipulate text, represented by type [`str`](python-11-builtins.en.md#api-str) and called strings. This includes characters such as `!`, words like `rabbit`, names like `Paris` and sentences like `Got your back.`. Single and double quotes have the same effect[^2].
 
 ```pycon
 >>> 'spam eggs'
@@ -107,7 +107,7 @@ To quote a quote, escape it by preceding it with a backslash (`\`), or use a dif
 '"Isn\'t," they said.'
 ```
 
-In the shell, a string definition and its output may look different. The `print()` function omits the enclosing quotes and prints escaped special characters, producing more readable output.
+In the shell, a string definition and its output may look different. The [`print()`](python-11-builtins.en.md#api-print) function omits the enclosing quotes and prints escaped special characters, producing more readable output.
 
 ```pycon
 >>> s = 'First line.\nSecond line.'
@@ -274,7 +274,7 @@ If you need a different string, create a new one.
 'Pypy'
 ```
 
-The built-in function `len()` returns the length of a string.
+The built-in function [`len()`](python-11-builtins.en.md#api-len) returns the length of a string.
 
 ```pycon
 >>> s = 'supercalifragilisticexpialidocious'
@@ -323,7 +323,7 @@ Strings are immutable. Lists are mutable, so their contents can be changed.
 [1, 8, 27, 64, 125]
 ```
 
-The `list.append()` method adds an item to the end of the list.
+The [`list.append()`](python-12-methods.en.md#api-list.append) method adds an item to the end of the list.
 
 ```pycon
 >>> cubes.append(216)
@@ -372,7 +372,7 @@ Assignment to slices can change the size of a list or clear it entirely.
 []
 ```
 
-The built-in function `len()` also applies to lists.
+The built-in function [`len()`](python-11-builtins.en.md#api-len) also applies to lists.
 
 ```pycon
 >>> letters = ['a', 'b', 'c', 'd']
@@ -421,11 +421,11 @@ This example introduces several new features.
 
 The first line contains a multiple assignment. The variables `a` and `b` simultaneously get the new values 0 and 1. The last line uses it again. All the expressions on the right are evaluated from left to right before any of the assignments takes place.
 
-The `while` loop runs as long as the condition, here `a < 10`, remains true. Any non-zero integer is true, and zero is false. A sequence such as a string or list is true if it has non-zero length. The comparison operators are `<` (less than), `>` (greater than), `==` (equal to), `<=` (less than or equal to), `>=` (greater than or equal to) and `!=` (not equal to).
+The [`while`](python-07-flow.en.md#section-2) loop runs as long as the condition, here `a < 10`, remains true. Any non-zero integer is true, and zero is false. A sequence such as a string or list is true if it has non-zero length. The comparison operators are `<` (less than), `>` (greater than), `==` (equal to), `<=` (less than or equal to), `>=` (greater than or equal to) and `!=` (not equal to).
 
 The body of the loop is indented. Indentation groups statements in Python. Each line in a block must be indented by the same amount.
 
-The `print()` function writes the values of its arguments. It handles multiple arguments including floating point numbers and strings. Strings are printed without quotes and a space is inserted between items.
+The [`print()`](python-11-builtins.en.md#api-print) function writes the values of its arguments. It handles multiple arguments including floating point numbers and strings. Strings are printed without quotes and a space is inserted between items.
 
 ```pycon
 >>> i = 256*256
@@ -445,3 +445,9 @@ while a < 1000:
 ```text
 0,1,1,2,3,5,8,13,21,34,55,89,144,233,377,610,987,
 ```
+
+**Footnotes**
+
+[^1]: Since `**` binds more tightly than a unary `-` on its left, `-3**2` is interpreted as `-(3**2)`, which gives `-9`. Use `(-3)**2` to get `9`.
+
+[^2]: Special characters such as `\n` have the same meaning in both forms. Inside single quotes a double quote needs no escaping, but a single quote must be written as `\'`, and conversely for double quotes.

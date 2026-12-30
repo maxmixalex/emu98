@@ -1,5 +1,6 @@
 #include "emu98/machine.hpp"
 #include "emu98/sd_file.hpp"
+#include "emu98/sd_catalog.hpp"
 #include "emu98/msc_mount.hpp"
 #include <algorithm>
 #include <array>
@@ -360,6 +361,18 @@ void check_msc_vhd(const std::filesystem::path& path, std::size_t bytes) {
         throw Fault("MSC mount requires a fixed VHD of 3..8 MiB");
 }
 } // namespace
+void stage_sd_mount(const SdController& card, const std::filesystem::path& path) {
+    if (!card.present() || card.busy())
+        throw Fault("SD card is busy");
+    (void)read_sd_volume_usage(card);
+    if (card.file_backed()) {
+        card.export_file_image(path);
+        return;
+    }
+    write_image(
+        path, card.capacity(), [&](u64 offset, std::span<u8> out) { card.read_media(offset, out); },
+        [](u64, u64) { return false; }, {});
+}
 void write_msc_mount_image(const std::filesystem::path& path, std::span<const u8> disk) {
     check_msc_vhd(path, disk.size());
     create_image(path, disk.size(), [&](std::FILE* file, bool) { write_exact(file, 0, disk); });

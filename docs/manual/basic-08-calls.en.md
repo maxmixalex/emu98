@@ -30,6 +30,26 @@ S◢
 
 Reaching the end of a subprogram also returns. All calls share variables. Reusing a caller's counter changes its loop. For Go ERROR, check the [name encoding](basic-02-tokens.en.md).
 
-## Effects of a call
+## Calls and returns
 
-`Prog` saves the position following the call. The callee shares scalar variables, lists, matrices and display settings with the caller. `Return` restores the saved position. `Stop` discards the whole chain of calls. The end of a subprogram has the effect of returning to its caller.
+A call to `Prog` saves the position following the call and begins at the first statement of the named program. Reaching its end or executing `Return` resumes at the saved position. A subprogram can in turn call another program.
+
+Suppose RING needs the area between circles of outer radius A and inner radius B. Use AREA twice, saving the first result before making the second call.
+
+```basic
+"OUTER"?→A
+"INNER"?→B
+Prog "AREA"
+S→T
+B→A
+Prog "AREA"
+T-S◢
+```
+
+With inputs 5 and 3, the first call sets S to 25π and the second sets S to 9π. T preserves the first result, so the program displays the numerical value of 16π. A now holds the inner radius. Save the outer radius before `B→A` if a later calculation needs it.
+
+## Nesting and shared variables
+
+Calls can be nested ten levels deep. The two calls to AREA use the same level because the first has returned before the second begins. Calling the main program again with `Prog` consumes another level and repeated calls eventually raise Nesting ERROR. Use `Return` to go back one level.
+
+Changes to variables, lists, matrices and display settings survive a return. In particular, avoid overwriting an active [loop variable](basic-06-loops.en.md#for) in a subprogram.

@@ -12,6 +12,7 @@ Use the first [two-file example](python-10-modules.en.md#section-3), which defin
 | --- | --- |
 | F5 | Send the entry and its dependencies, then debug. Resume when paused. |
 | F9 | Toggle a file and line breakpoint. Equal line numbers in other files are independent. |
+| Shift+F9 | Edit a [conditional breakpoint](python-18-debug.en.md#section-4) |
 | F10 | Step over calls in the current frame |
 | F11 | Step into a function or module |
 | Shift+F11 | Run until this frame returns |
@@ -71,3 +72,20 @@ for interval in [2, 3, 0, 4]:
 Here zero denotes a missing reading. A breakpoint on `return` in `rates.py` sees `seconds` take the values 2, 3 and 4. To see what happens to zero, stop on the `if` line in `main.py`. The third visit finds `interval` equal to zero. F10 follows the `else` branch and there is no `per_minute` frame for this iteration.
 
 Separating the conversion from its caller also helps with units. For input measured in milliseconds, the result 0.24 from `per_minute(250)` is arithmetically correct. Looking outward from the function frame reveals that the caller supplied milliseconds as seconds. Converting at the input end with `rates.per_minute(interval / 1000)` gives 240 per minute and lets other callers continue using seconds.
+
+<a id="section-4"></a>
+
+## Conditional breakpoints
+
+Press Shift+F9 on a statement or right-click its breakpoint in the gutter and choose to edit it. Select an expression or a hit count. Enter saves the change and Esc cancels it. Clear the condition and press Enter to return to an unconditional breakpoint.
+
+```python
+total = 0
+for i in range(1, 7):
+    total += i
+print(total)
+```
+
+Set `i % 2 == 0` as the expression on `total += i`. At the first stop, `i` is 2 and `total` is 1. Press F5 to continue to the next stop, where `i` is 4. Conditions can read numeric and string values in the current scope and use arithmetic, comparisons and logical operations. Function calls are unavailable.
+
+To inspect just the third visit to this line, switch to a hit count, enter the positive integer `3` and restart debugging. Execution now stops once, when `i` is 3.

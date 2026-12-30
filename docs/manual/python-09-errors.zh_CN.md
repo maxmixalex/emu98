@@ -15,7 +15,7 @@ handler    ::= "except" [expression ["as" name]] ":" suite
 
 如果没有提供表达式，则 `raise` 会重新引发当前正在处理的异常，它也被称为活动的异常。
 
-否则的话，`raise` 会将第一个表达式求值为异常对象。它必须为 `BaseException` 的子类或实例。如果它是一个类，当需要时会通过不带参数地实例化该类来获得异常的实例。
+否则的话，`raise` 会将第一个表达式求值为异常对象。它必须为 [`BaseException`](python-12-types-exceptions.zh_CN.md#api-BaseException) 的子类或实例。如果它是一个类，当需要时会通过不带参数地实例化该类来获得异常的实例。
 
 语法错误在编译代码块时发生，同一代码块中的处理器没有机会执行。
 
@@ -34,9 +34,9 @@ for sample in ([9, 5, 8], [4], []):
         print("No data")
 ```
 
-依次输出三行 `4`、`0` 和 `No data`。第三次调用执行到 `raise` 就结束，既不计算最大值，也不执行外层的 `print` 调用。
+依次输出三行 `4`、`0` 和 `No data`。第三次调用执行到 `raise` 就结束，既不计算最大值，也不执行外层的 [`print`](python-11-builtins.zh_CN.md#api-print) 调用。
 
-若要把低层错误转换为调用者理解的异常，可在处理器中引发另一异常。外层处理器匹配新异常的类型。`raise ... from ...` 可以显式写出原异常。下例把缺少字段转换为带字段名的 `ValueError`。
+若要把低层错误转换为调用者理解的异常，可在处理器中引发另一异常。外层处理器匹配新异常的类型。`raise ... from ...` 可以显式写出原异常。下例把缺少字段转换为带字段名的 [`ValueError`](python-12-types-exceptions.zh_CN.md#api-ValueError)。
 
 ```python
 def period(record):
@@ -53,7 +53,7 @@ except ValueError as err:
 
 错误文本由新异常的实参给出。若只需记录一次失败并保留原异常类型，使用不带表达式的 `raise`，见[异常传播](python-09-errors.zh_CN.md#section-3)。
 
-`raise ... from ...` 可用于转换异常类型。新异常的 `args` 包含构造它时传入的实参。计算器上的异常对象不提供 `__cause__` 和 `__context__` 属性。若上层调用者需要字段名，可把字段名作为新异常的实参。没有正在处理的异常时，单独执行 `raise` 引发 `RuntimeError`。
+`raise ... from ...` 可用于转换异常类型。新异常的 `args` 包含构造它时传入的实参。计算器上的异常对象不提供 `__cause__` 和 `__context__` 属性。若上层调用者需要字段名，可把字段名作为新异常的实参。没有正在处理的异常时，单独执行 `raise` 引发 [`RuntimeError`](python-12-types-exceptions.zh_CN.md#api-RuntimeError)。
 
 <a id="section-2"></a>
 
@@ -71,9 +71,9 @@ except ZeroDivisionError:
     print("Zero")
 ```
 
-输入 `2` 时执行除法并显示商。输入 `0` 时整数转换成功，除法引发 `ZeroDivisionError`。输入 `2.5` 时，`int` 不能把这串字符当作整数读取，执行转入第一个处理器，除法没有机会执行。
+输入 `2` 时执行除法并显示商。输入 `0` 时整数转换成功，除法引发 [`ZeroDivisionError`](python-12-types-exceptions.zh_CN.md#api-ZeroDivisionError)。输入 `2.5` 时，[`int`](python-11-builtins.zh_CN.md#api-int) 不能把这串字符当作整数读取，执行转入第一个处理器，除法没有机会执行。
 
-处理器结束后，执行从整条 `try` 语句之后继续。若要在输入有误时重试，须把读取和转换放入循环。使 `try` 只包含转换操作，可以避免把后续计算中的 `ValueError` 误认为输入格式错误。
+处理器结束后，执行从整条 `try` 语句之后继续。若要在输入有误时重试，须把读取和转换放入循环。使 `try` 只包含转换操作，可以避免把后续计算中的 [`ValueError`](python-12-types-exceptions.zh_CN.md#api-ValueError) 误认为输入格式错误。
 
 ```python
 while True:
@@ -114,25 +114,25 @@ for text in ("3", "?", "8"):
 print(total)
 ```
 
-输出为 `Bad: ?` 和 `11`。第二次迭代中，右侧调用未能返回，故 `total` 仍为 3。若把外层的 `try` 移到整个 `for` 之外，错误会使循环提前结束，最后的 `8` 也会被略过。
+输出为 `Bad: ?` 和 `11`。第二次迭代中，右侧调用未能返回，故 `total` 仍为 3。若把外层的 `try` 移到整个 [`for`](python-07-flow.zh_CN.md#section-2) 之外，错误会使循环提前结束，最后的 `8` 也会被略过。
 
 <a id="section-4"></a>
 
 ## 8.8.4. 异常处理器的选择
 
-`except` 子句指定一个或多个异常处理器。当在 `try` 子句中未发生异常时，将不会执行任何异常处理器。当在 `try` 语句块中发生异常时，将启动对异常处理器的搜索。此搜索会依次检查 `except` 子句直至找到与异常相匹配的处理器。不带表达式的 `except` 子句如果存在，则它必须是最后一个；它将匹配任何异常。
+`except` 子句指定一个或多个异常处理器。当在 [`try`](python-09-errors.zh_CN.md#section-2) 子句中未发生异常时，将不会执行任何异常处理器。当在 `try` 语句块中发生异常时，将启动对异常处理器的搜索。此搜索会依次检查 `except` 子句直至找到与异常相匹配的处理器。不带表达式的 `except` 子句如果存在，则它必须是最后一个；它将匹配任何异常。
 
 对于带有表达式的 `except` 子句，该表达式必须被求值为一个异常类型或是由异常类型组成的元组。引发的异常匹配一个 `except` 子句，其表达式的计算结果为异常对象的类或非虚基类，或包含此类的元组。
 
 如果没有 `except` 子句与异常相匹配，则会在周边代码和唤起栈上继续搜索异常处理器。
 
-如果在对 `except` 子句头部的表达式求值时引发了异常，则对处理器的原始搜索会被取消并在周边代码和调用栈上启动对新异常的搜索（它会被视作是整个 `try` 语句所引发的异常）。
+如果在对 `except` 子句头部的表达式求值时引发了异常，则对处理器的原始搜索会被取消并在周边代码和调用栈上启动对新异常的搜索（它会被视作是整个 [`try`](python-09-errors.zh_CN.md#section-2) 语句所引发的异常）。
 
-当找到一个匹配的 `except` 子句时，异常将被赋值给该 `except` 子句在 `as` 关键字之后指定的目标，如果存在此关键字的话，并且该 `except` 子句的代码块将被执行。所有 `except` 子句都必须有可执行的代码块。当到达此类代码块的末尾时，通常会转到整个 `try` 语句之后继续执行。 （这意味着如果对同一异常存在两个嵌套的处理器，并且异常发生在内层处理器的 `try` 子句中，则外层处理器将不会处理该异常。）
+当找到一个匹配的 `except` 子句时，异常将被赋值给该 `except` 子句在 `as` 关键字之后指定的目标，如果存在此关键字的话，并且该 `except` 子句的代码块将被执行。所有 `except` 子句都必须有可执行的代码块。当到达此类代码块的末尾时，通常会转到整个 [`try`](python-09-errors.zh_CN.md#section-2) 语句之后继续执行。 （这意味着如果对同一异常存在两个嵌套的处理器，并且异常发生在内层处理器的 `try` 子句中，则外层处理器将不会处理该异常。）
 
 **else 子句**
 
-如果控制流离开 `try` 子句体时没有引发异常，并且没有执行 `return`, `continue` 或 `break` 语句，可选的 `else` 子句将被执行。 `else` 子句中的异常不会由之前的 `except` 子句处理。
+如果控制流离开 [`try`](python-09-errors.zh_CN.md#section-2) 子句体时没有引发异常，并且没有执行 [`return`](python-06-statements.zh_CN.md#section-6), [`continue`](python-06-statements.zh_CN.md#section-7) 或 [`break`](python-06-statements.zh_CN.md#section-7) 语句，可选的 `else` 子句将被执行。 `else` 子句中的异常不会由之前的 [`except`](python-09-errors.zh_CN.md#section-2) 子句处理。
 
 ```python
 def read_number(text):
@@ -148,7 +148,7 @@ print(read_number("7"), read_number("?"))  # 49 None
 
 **参见**　[内置异常](python-12-types-exceptions.zh_CN.md)按异常类型列出触发条件。
 
-多个异常需要同一处理方式时，把异常类写成一个元组，例如 `except (ValueError, IndexError):`。若需要查看异常对象，写成 `except ValueError as err:` 后可在处理器中使用 `err`。不带类型的 `except:` 必须放在最后，它也可能截获用户发出的 `KeyboardInterrupt`。
+多个异常需要同一处理方式时，把异常类写成一个元组，例如 `except (ValueError, IndexError):`。若需要查看异常对象，写成 `except ValueError as err:` 后可在处理器中使用 `err`。不带类型的 `except:` 必须放在最后，它也可能截获用户发出的 [`KeyboardInterrupt`](python-12-types-exceptions.zh_CN.md#api-KeyboardInterrupt)。
 
 | 异常发生的位置 | 在哪里继续查找处理器 |
 | --- | --- |
@@ -175,9 +175,9 @@ print(read_number("7"), read_number("?"))  # 49 None
 
 如果存在 `finally`，它将指定一个“清理”处理器。 `try` 子句会被执行，包括任何 `except` 和 `else` 子句。如果在这些子句中发生任何未处理的异常，该异常会被临时保存。 `finally` 子句将被执行。如果存在被保存的异常，它会在 `finally` 子句的末尾被重新引发。
 
-当 `return`, `break` 或 `continue` 语句在一个 `try`...`finally` 语句的 `try` 子句的代码块中被执行时，`finally` 子句也会在‘离开时’被执行。
+当 [`return`](python-06-statements.zh_CN.md#section-6), [`break`](python-06-statements.zh_CN.md#section-7) 或 [`continue`](python-06-statements.zh_CN.md#section-7) 语句在一个 `try`...`finally` 语句的 [`try`](python-09-errors.zh_CN.md#section-2) 子句的代码块中被执行时，`finally` 子句也会在‘离开时’被执行。
 
-函数的返回值是由最后被执行的 `return` 语句来决定的。由于 `finally` 子句总是会被执行，因此在 `finally` 子句中被执行的 `return` 语句将总是最后被执行的。下面的函数返回“finally”。
+函数的返回值是由最后被执行的 [`return`](python-06-statements.zh_CN.md#section-6) 语句来决定的。由于 `finally` 子句总是会被执行，因此在 `finally` 子句中被执行的 `return` 语句将总是最后被执行的。下面的函数返回“finally”。
 
 ```text
 def foo():
@@ -243,7 +243,7 @@ print(finish())  # [1, 2]
 
 ## 8.8.6. 阅读异常信息
 
-先看最后一行的异常类型。`TypeError` 常见于操作数类型不适用或传参数量不正确，`ValueError` 则表示类型可以接受而具体值不合要求。再向上找实际执行该操作的文件和行号。若问题来自调用者传入的数据，沿调用栈回到给实参赋值的位置。
+先看最后一行的异常类型。[`TypeError`](python-12-types-exceptions.zh_CN.md#api-TypeError) 常见于操作数类型不适用或传参数量不正确，[`ValueError`](python-12-types-exceptions.zh_CN.md#api-ValueError) 则表示类型可以接受而具体值不合要求。再向上找实际执行该操作的文件和行号。若问题来自调用者传入的数据，沿调用栈回到给实参赋值的位置。
 
 | 表达式 | 异常 | 检查方法 |
 | --- | --- | --- |

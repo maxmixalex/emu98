@@ -60,7 +60,7 @@ If you use a function often you can assign it to a local name.
 
 Each module has its own private symbol table. All functions defined in the module use this table as their global symbol table. Consequently the author of a module can use global names without accidental clashes with names in a user’s program. To access the global variables of a module explicitly, use the same syntax as for its functions, `modname.itemname`.
 
-Modules can import other modules. It is customary to put all `import` statements at the beginning of a module or script. At the top level of a module, an imported module’s name is added to the global namespace.
+Modules can import other modules. It is customary to put all [`import`](python-10-modules.en.md#section-1) statements at the beginning of a module or script. At the top level of a module, an imported module’s name is added to the global namespace.
 
 A variant of `import` brings names from a module directly into the importing module’s namespace.
 
@@ -104,7 +104,7 @@ The same notation also works with `from`.
 
 ## 7.3. Initialising Modules
 
-A module can contain executable statements as well as function definitions. On the first import the interpreter executes top-level statements in file order to initialize the module. A function body runs only when the function is called.
+A module can contain executable statements as well as function definitions. On the first import the interpreter executes top-level statements in file order to initialize the module.[^1] A function body runs only when the function is called.
 
 For example, save these two lines in a separate file named `counter.py`.
 
@@ -143,3 +143,7 @@ print(sum(terms))
 ```
 
 For the value of `__name__` when a file is run on the calculator, see [Program entry points](python-tportable.en.md#section-3).
+
+**Footnotes**
+
+[^1]: A function definition is itself an executable statement. Executing a module-level definition adds the function name to the module’s global namespace.

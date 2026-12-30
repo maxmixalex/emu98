@@ -890,6 +890,11 @@ void auto_skin_test() {
                     resource_files(QStringLiteral("macro"), true).size() == 6,
                 "Keyboard menu commands");
         record->trigger();
+        QApplication::processEvents();
+        auto* record_stop = keys.findChild<QToolButton*>(QStringLiteral("macro-record-stop"));
+        require(record_stop && !record_stop->isHidden() &&
+                    keys.windowTitle().contains(ui("Recording macro")),
+                "Recording indicator in the toolbar and title");
         button->click();
         QTimer::singleShot(0, &keys, [] {
             if (auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
@@ -897,7 +902,9 @@ void auto_skin_test() {
                 input->accept();
             }
         });
-        record->trigger();
+        record_stop->click();
+        require(!keys.windowTitle().contains(ui("Recording macro")),
+                "Stop from recording indicator");
         keys.set_running(false);
         const auto recordings = resource_files(QStringLiteral("macro"));
         require(recordings.size() == 1 &&
@@ -1640,7 +1647,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
         auto* basic = prefs->findChild<QComboBox*>("editor-theme-casio-basic");
         auto* python = prefs->findChild<QComboBox*>("editor-theme-casio-python");
         auto* macro = prefs->findChild<QComboBox*>("editor-theme-e98macro");
-        auto* manage = prefs->findChild<QPushButton*>("manage-editor");
+        auto* manage = prefs->findChild<QPushButton*>("manage-editor-casio-python");
         auto* color_section = prefs->findChild<QWidget*>("editor-color-section");
         auto* python_section = prefs->findChild<QWidget*>("editor-python-section");
         if (basic && python && macro && manage && color_section && python_section &&
@@ -1797,7 +1804,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                 .source.ends_with("S◢"),
             "Save a native BASIC token");
     capture("basic.png");
-    require(lang->count() == 1 && lang->currentText() == "CASIO BASIC",
+    require(lang->count() == 1 && lang->currentText() == "Casio BASIC",
             "No Python selection without a guest interpreter");
     require(form->close(), "Close BASIC editor");
     CalculatorWindow offline(std::unique_ptr<Machine>{}, {}, true);
@@ -1819,9 +1826,24 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     auto* python_editor = dynamic_cast<CodeEditor*>(code);
     require(python_editor, "Python source editor");
     toggle->trigger();
+    form->findChild<QAction*>("program-edit-breakpoint")->trigger();
+    auto* condition = form->findChild<QLineEdit*>("breakpoint-condition");
+    require(condition && condition->isVisible(), "Edit a regular breakpoint in place");
+    condition->setText("radius > 2");
+    capture("breakpoint.png");
+    const auto before_condition = code->toPlainText();
+    QKeyEvent submit_condition(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier,
+                               QStringLiteral("\r"));
+    QApplication::sendEvent(condition, &submit_condition);
+    require(code->toPlainText() == before_condition,
+            "Submitting a breakpoint condition cannot edit the program");
+    require(python_editor->breakpoint_conditions().value(4).expression == "radius > 2",
+            "Attach an expression to a regular breakpoint");
     code->moveCursor(QTextCursor::Start);
     code->insertPlainText("# header\n\n");
-    require(python_editor->breakpoint_lines() == QList<int>{6}, "Move a Python breakpoint");
+    require(python_editor->breakpoint_lines() == QList<int>{6} &&
+                python_editor->breakpoint_conditions().value(6).expression == "radius > 2",
+            "Move a Python breakpoint and its condition");
     code->undo();
     require(python_editor->breakpoint_lines() == QList<int>{4}, "Undo moves the breakpoint back");
     code->moveCursor(QTextCursor::End);
@@ -1915,18 +1937,37 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
         code->setTextCursor(code->document()->find("radius"));
         const auto original_selection = code->textCursor();
         const int scroll = code->verticalScrollBar()->value();
-        QTimer::singleShot(0, form, [] {
-            if (auto* ask = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-                ask->setTextValue("missing_symbol_xyz");
-                ask->accept();
-            }
-        });
         form->findChild<QAction*>("program-find")->trigger();
+        auto* find = form->findChild<QLineEdit*>("find-text");
+        auto* count = form->findChild<QLabel*>("find-count");
+        require(find && find->isVisible() && find->text() == "radius", "Seed inline search");
+        find->setText("missing_symbol_xyz");
         require(code->textCursor().position() == original_selection.position() &&
                     code->textCursor().anchor() == original_selection.anchor() &&
-                    code->verticalScrollBar()->value() == scroll &&
-                    form->statusBar()->currentMessage() == ui("No matches"),
+                    code->verticalScrollBar()->value() == scroll && count &&
+                    count->text() == ui("No matches"),
                 "Unsuccessful find preserves selection and viewport");
+        form->findChild<QAction*>("program-replace")->trigger();
+        auto* replace = form->findChild<QLineEdit*>("replace-text");
+        require(replace && replace->isVisible(), "Expand inline replace");
+        find->setText("radius");
+        replace->setText("length");
+        capture("replace.png");
+        form->findChild<QToolButton*>("replace-once")->click();
+        require(code->toPlainText().count("length") == 1 &&
+                    code->textCursor().selectedText() == "radius",
+                "Replace and advance");
+        code->undo();
+        form->findChild<QToolButton*>("find-regex")->click();
+        find->setText("(radi)us");
+        replace->setText("$1i");
+        form->findChild<QToolButton*>("replace-all")->click();
+        require(code->toPlainText().count("radii") == 2 && !code->toPlainText().contains("radius"),
+                "Replace all with captured text");
+        code->undo();
+        require(code->toPlainText() == prior, "Undo replace all in one step");
+        form->findChild<QToolButton*>("find-close")->click();
+        require(!find->isVisible(), "Dismiss inline search");
     }
     const auto plus = folder.filePath("plus.py");
     write_resource(plus, QByteArray("def add(x: int, y: int):\n    return x+"));
@@ -2001,7 +2042,10 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     code->undo();
     require(code->toPlainText() == original, "Undo the auto import with the name");
     code->setPlainText("forw");
-    code->moveCursor(QTextCursor::End);
+    code->moveCursor(QTextCursor::Start);
+    QKeyEvent downEnd(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+    QApplication::sendEvent(code, &downEnd);
+    require(code->textCursor().atEnd(), "Down moves to the end of the last line");
     QApplication::sendEvent(code, &requestCompletion);
     require(completion->currentCompletion() == "forward", "Complete Graph turtle.forward");
     QApplication::sendEvent(code, &acceptCompletion);
@@ -2151,6 +2195,9 @@ void sd_image_drop_test(CalculatorWindow& window, const QTemporaryDir& folder) {
     auto* card = window.findChild<QMenu*>(QStringLiteral("sd-menu"));
     auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
     auto* import = window.findChild<QAction*>(QStringLiteral("sd-import-files"));
+    auto* sd_mount = window.findChild<QAction*>(QStringLiteral("sd-mount"));
+    require(sd_mount && card && card->actions().contains(sd_mount) && !sd_mount->icon().isNull(),
+            "SD card has a separate mount command");
     require(menu && card && mount && import && !menu->actions().contains(import) &&
                 card->actions().contains(import),
             "SD file import lives in the SD submenu");
@@ -2228,11 +2275,11 @@ void sd_open_mode_test(const std::vector<u8>& rom, const QTemporaryDir& folder) 
         const auto* root = tree ? tree->topLevelItem(0) : nullptr;
         require(drop.isAccepted() && chosen && confirmed && state.sd_present &&
                     state.sd_writable == writable && state.sd_file_backed && root &&
-                    root->text(0) == ui("SD card (%1)").arg(mode) &&
+                    root->text(0) == (writable ? ui("SD card") : ui("SD card (%1)").arg(mode)) &&
                     root->toolTip(0).contains(file),
                 "Selected SD access mode matches the controller, title and backing file");
     };
-    open(QStringLiteral("drop.img"), QStringLiteral("sd-open-direct"), ui("Direct write"), true);
+    open(QStringLiteral("drop.img"), QStringLiteral("sd-open-direct"), ui("Read/write"), true);
     open(QStringLiteral("drop.vhd"), QStringLiteral("sd-open-readonly"), ui("Read-only"), false);
     target.close();
 }
@@ -3465,10 +3512,10 @@ void rom_wizard_test() {
     auto* go_forward = book->findChild<QAction*>(QStringLiteral("manual-forward"));
     require(sidebar && sidebar->count() == 3 && toggle_sidebar && contents && keyword && terms &&
                 search && go_back && go_forward && contents->topLevelItemCount() == 4 &&
-                contents->topLevelItem(0)->childCount() == 0 &&
+                contents->topLevelItem(0)->childCount() > 0 &&
                 contents->topLevelItem(1)->childCount() >= 7 &&
                 contents->topLevelItem(2)->childCount() >= 12 &&
-                contents->topLevelItem(3)->childCount() == 9,
+                contents->topLevelItem(3)->childCount() == 8,
             "Native Qt Help contents, index and search");
     toggle_sidebar->trigger();
     require(sidebar->isHidden(), "Hide manual navigation");
@@ -3478,6 +3525,16 @@ void rom_wizard_test() {
     book->resize(720, 420);
     QApplication::processEvents();
     auto* chapter = contents->topLevelItem(0);
+    const auto active_topic = [contents] {
+        auto* item = contents->currentItem();
+        return item->data(0, Qt::UserRole + 1).toBool() ? item->parent() : item;
+    };
+    require(chapter->isExpanded(), "The current page exposes its sections");
+    contents->itemActivated(chapter->child(0), 0);
+    require(contents->currentItem() == chapter->child(0) &&
+                reader->textCursor().block().text() == chapter->child(0)->text(0),
+            "Jump to a page heading from the contents tree");
+    contents->itemActivated(chapter, 0);
     // Reproduce collations in which longer substring matches sort first.
     auto* collision = new QListWidgetItem("Example and execution trace");
     terms->insertItem(0, collision);
@@ -3495,9 +3552,9 @@ void rom_wizard_test() {
     QMetaObject::invokeMethod(keyword, "returnPressed");
     require(reader->verticalScrollBar()->value() > 0, "Jump from index to a section");
     go_back->trigger();
-    require(contents->currentItem() == chapter && go_forward->isEnabled(), "Manual history back");
+    require(active_topic() == chapter && go_forward->isEnabled(), "Manual history back");
     go_forward->trigger();
-    require(contents->currentItem() == chapter && reader->verticalScrollBar()->value() > 0 &&
+    require(active_topic() == chapter && reader->verticalScrollBar()->value() > 0 &&
                 reader->textCursor().selectedText() == QString(QChar::ObjectReplacementCharacter),
             "Stay on the same manual page and restore the selected key in history");
     contents->itemActivated(chapter, 0);
@@ -3511,23 +3568,23 @@ void rom_wizard_test() {
     keyword->clear();
     search->setText(QStringLiteral("Calc.Rom.Series"));
     QMetaObject::invokeMethod(search, "returnPressed");
-    require(contents->currentItem() == contents->topLevelItem(1) &&
+    require(active_topic() == contents->topLevelItem(1) &&
                 reader->textCursor().selectedText() == QStringLiteral("Calc.Rom.Series"),
             "Search jumps to macro syntax in a separate topic");
     search->clear();
     reader->anchorClicked(QUrl(QStringLiteral("macro-01-source.en.html")));
-    require(contents->currentItem() == contents->topLevelItem(1)->child(0) &&
+    require(active_topic() == contents->topLevelItem(1)->child(0) &&
                 contents->topLevelItem(1)->isExpanded() &&
                 reader->toPlainText().contains(QStringLiteral("UTF-8")),
             "A reference link opens a child page and expands its chapter");
     go_back->trigger();
-    require(contents->currentItem() == contents->topLevelItem(1), "Back to reference overview");
+    require(active_topic() == contents->topLevelItem(1), "Back to reference overview");
     go_forward->trigger();
-    require(contents->currentItem() == contents->topLevelItem(1)->child(0),
+    require(active_topic() == contents->topLevelItem(1)->child(0),
             "Forward to linked reference page");
     go_back->trigger();
     go_back->trigger();
-    require(contents->currentItem() == chapter, "Back across topics");
+    require(active_topic() == chapter, "Back across topics");
     reader->moveCursor(QTextCursor::Start);
     search->setText(QStringLiteral("EXE"));
     QMetaObject::invokeMethod(search, "returnPressed");
@@ -3551,7 +3608,7 @@ void rom_wizard_test() {
     require(reader->toPlainText().contains(QStringLiteral("开始使用 Emu98")) &&
                 book->windowTitle() == QStringLiteral("用户手册 - Emu98"),
             "Localize open manual");
-    require(contents->topLevelItemCount() == 4 && contents->topLevelItem(0)->childCount() == 0 &&
+    require(contents->topLevelItemCount() == 4 && contents->topLevelItem(0)->childCount() > 0 &&
                 contents->topLevelItem(0)->text(0) == QStringLiteral("开始使用 Emu98") &&
                 contents->accessibleName() == QStringLiteral("目录") &&
                 sidebar->tabText(1) == QStringLiteral("索引"),
@@ -3570,13 +3627,26 @@ void rom_wizard_test() {
                 reader->toPlainText().contains(QChar::ObjectReplacementCharacter) &&
                 !reader->toPlainText().contains("[[key:"),
             "Python instructions use physical key images");
-    auto* python_book = contents->currentItem();
+    auto* python_book = active_topic();
     require(python_book->childCount() > 0 &&
                 python_book->child(0)->text(0) == QStringLiteral("Python 教程"),
             "Tutorial first in Python contents");
     capture_dialog(book, "EMU98_QT_TEST_PYTHON_HOME");
     contents->itemActivated(python_book->child(0), 0);
     capture_dialog(book, "EMU98_QT_TEST_PYTHON_TUTORIAL");
+    require(contents->topLevelItem(0)->childCount() == 0,
+            "Only the current page displays an outline");
+    reader->anchorClicked(QUrl(QStringLiteral("python-interpreter.zh_CN.html#section-2")));
+    const auto emphasis = reader->document()->find(QStringLiteral("交互模式"),
+                                                   reader->textCursor().block().next().position());
+    require(!emphasis.isNull() && emphasis.charFormat().fontItalic(), "Emphasis in Python prose");
+    reader->anchorClicked(QUrl(QStringLiteral("python-arithmetic.zh_CN.html#section-1")));
+    reader->anchorClicked(QUrl(QStringLiteral("#fn-1")));
+    require(reader->textCursor().charFormat().anchorHref() == "#fnref-1",
+            "Open the footnote from a superscript");
+    reader->anchorClicked(QUrl(QStringLiteral("#fnref-1")));
+    require(reader->textCursor().charFormat().anchorHref() == "#fn-1",
+            "Return to the footnote reference");
     reader->anchorClicked(QUrl(QStringLiteral("python-versions.zh_CN.html")));
     QImage previous_model;
     for (const auto* name : {"fx-9750GIII", "fx-9860GIII", "Graph 35+E II"}) {
@@ -3617,7 +3687,7 @@ void rom_wizard_test() {
     auto* viewer = book->findChild<QDialog*>("manual-figure");
     auto* original = viewer ? viewer->findChild<QLabel*>() : nullptr;
     require(viewer && viewer->isVisible() && original &&
-                original->pixmap().size() == QSize(1420, 630),
+                original->pixmap().size() == QSize(1420, 760),
             "Open the original screenshot independently of column width");
     viewer->close();
     reader->anchorClicked(QUrl(QStringLiteral("basic-01-program.zh_CN.html")));
@@ -3628,10 +3698,10 @@ void rom_wizard_test() {
     require(reader->textCursor().block().text().contains(QStringLiteral("标识符")),
             "Reference subsection anchor");
     reader->anchorClicked(QUrl(QStringLiteral("python-14-plot.zh_CN.html")));
-    auto* graphics = contents->currentItem()->parent();
+    auto* graphics = active_topic()->parent();
     auto* library = graphics ? graphics->parent() : nullptr;
     require(graphics && graphics->text(0) == QStringLiteral("图形与显示") && library &&
-                library->text(0) == QStringLiteral("库参考") &&
+                library->text(0) == QStringLiteral("Python 标准库") &&
                 library->parent() == contents->topLevelItem(3) && library->isExpanded() &&
                 graphics->isExpanded() &&
                 reader->toPlainText().contains(QStringLiteral("绘图函数")) &&
@@ -3702,10 +3772,10 @@ void rom_wizard_test() {
     reader->anchorClicked(QUrl(QStringLiteral("python-library.zh_CN.html")));
     reader->anchorClicked(QUrl(QStringLiteral("python-13-math.zh_CN.html#api-math.sqrt")));
     require(reader->textCursor().selectedText() == "math.sqrt" &&
-                contents->currentItem()->parent()->parent() == library,
+                active_topic()->parent()->parent() == library,
             "Open an exact library definition");
     go_back->trigger();
-    require(contents->currentItem() == library, "Return to the Python library");
+    require(active_topic() == library, "Return to the Python library");
     reader->anchorClicked(QUrl(QStringLiteral("python-11-builtins.zh_CN.html")));
     auto* scroll = reader->verticalScrollBar();
     const int middle = scroll->maximum() / 2;
@@ -3955,9 +4025,19 @@ void debug_workspace_test(QApplication& app) {
                 return trace_text->toPlainText().count(QLatin1Char('\n')) == qsizetype(captured);
             }),
             "Pause to read every trace record");
+    auto* scroll_trace = trace_text->verticalScrollBar();
+    scroll_trace->setValue(12);
+    capture->setChecked(true);
+    window.advance(6);
+    capture->setChecked(false);
+    require(wait_for([&] {
+                return trace_text->toPlainText().count(QLatin1Char('\n')) > qsizetype(captured);
+            }) &&
+                scroll_trace->value() == 12,
+            "Reading position survives trace append");
     auto* clear = trace->findChild<QPushButton*>(QStringLiteral("clear-instruction-trace"));
-    require(clear && trace->findChild<QPushButton*>(QStringLiteral("clear-all-traces")),
-            "Trace controls distinguish the current channel from all channels");
+    require(clear && !trace->findChild<QPushButton*>(QStringLiteral("clear-all-traces")),
+            "Trace docks only clear their own channel");
     clear->click();
     require(wait_for([&] { return trace_text->toPlainText().isEmpty(); }),
             "Clear instruction trace");
@@ -5556,7 +5636,18 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         picker_copy->reject();
                 } else if (auto* prompt =
                                qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                    prompt->setTextValue(QStringLiteral("A/B"));
+                    auto* warning = prompt->findChild<QAction*>(QStringLiteral("input-warning"));
+                    auto* line = prompt->findChild<QLineEdit*>();
+                    auto* submit =
+                        prompt->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                    require(!submit->isEnabled() && line && !line->hasAcceptableInput() &&
+                                warning && warning->isVisible() && !warning->toolTip().isEmpty(),
+                            "Invalid input stays editable with a warning");
                     prompt->setTextValue(QStringLiteral("Renamed file.txt"));
+                    require(submit->isEnabled() && line->hasAcceptableInput() &&
+                                !warning->isVisible(),
+                            "Valid name clears warning");
                     prompt->accept();
                 } else if (auto* message =
                                qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
@@ -5631,7 +5722,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     "SD target folder fixture");
             sd_root->setExpanded(true);
             auto* destination = sd_root->child(0);
-            destination->setExpanded(true);
+            destination->setExpanded(false);
             edit_tree->clearSelection();
             sd_root->setSelected(true);
             QApplication::processEvents();
@@ -5679,6 +5770,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         drop_status->text().contains(QStringLiteral("/TARGET")) &&
                         hover_move.answerRect().size() == QSize(1, 1),
                     "Drag motion identifies exact SD folder without changing selection");
+            QElapsedTimer expand_time;
+            expand_time.start();
+            while (!destination->isExpanded() && expand_time.elapsed() < 2500)
+                QApplication::processEvents(QEventLoop::AllEvents, 20);
+            require(destination->isExpanded(), "Hovering a closed SD folder expands it");
             QDragLeaveEvent hover_leave;
             QApplication::sendEvent(edit_tree->viewport(), &hover_leave);
             require(sd_root->isSelected() && !destination->isSelected() &&
@@ -5815,7 +5911,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 edit_dock->findChild<QCheckBox*>(QStringLiteral("storage-auto-refresh"));
             require(auto_refresh && auto_refresh->isChecked(), "Event-driven refresh defaults on");
             auto_refresh->setChecked(false);
-            const auto normal_icon = edit_refresh->icon().pixmap(16, 16).toImage();
+            const auto* stale =
+                edit_dock->findChild<QWidget*>(QStringLiteral("storage-stale-banner"));
             editable_window.test_session([](Session& session) {
                 const std::array<SdEditRequest, 1> files{
                     {{SdEdit::import_file, {u"EVENT.TXT"}, {}, {1, 2, 3}, std::nullopt}}};
@@ -5824,15 +5921,15 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             QEventLoop update_loop;
             QTimer::singleShot(150, &update_loop, &QEventLoop::quit);
             update_loop.exec();
-            require(root_sd()->childCount() == 0 && edit_refresh->isEnabled() &&
-                        edit_refresh->icon().pixmap(16, 16).toImage() != normal_icon &&
+            require(root_sd()->childCount() == 0 && edit_refresh->isEnabled() && stale &&
+                        !stale->isHidden() &&
                         edit_refresh->toolTip() ==
                             ui("Storage has changed. Refresh to see the latest files."),
                     "Disabled auto refresh warns without reading a changed medium");
             edit_refresh->click();
             wait_edit();
             require(root_sd()->childCount() == 1 && edit_refresh->toolTip() == ui("Refresh") &&
-                        edit_refresh->icon().pixmap(16, 16).toImage() == normal_icon,
+                        stale->isHidden(),
                     "Manual refresh clears the stale catalog indicator");
             editable_window.test_session([](Session& session) {
                 const std::array<SdEditRequest, 1> files{
@@ -6201,6 +6298,40 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 require(nav && nav->count() == 8 &&
                             !dialog->findChild<QTableWidget*>("bindings-table"),
                         "All preferences pages");
+                const auto available = dialog->screen()->availableGeometry().size() - QSize(40, 64);
+                const auto minimum = QSize(740, 480).boundedTo(available);
+                require(dialog->minimumWidth() >= minimum.width() &&
+                            dialog->minimumHeight() >= minimum.height(),
+                        "Preferences minimum fits the desktop");
+                for (const char* button_id :
+                     {"preferences-manage-layouts", "preferences-manage-skins",
+                      "preferences-manage-lcd", "preferences-manage-hotkeys",
+                      "manage-editor-casio-basic", "manage-editor-e98macro",
+                      "manage-editor-casio-python"}) {
+                    auto* manager_button = dialog->findChild<QPushButton*>(button_id);
+                    require(manager_button && manager_button->text().isEmpty() &&
+                                !manager_button->icon().isNull() &&
+                                !manager_button->toolTip().isEmpty() &&
+                                !manager_button->accessibleName().isEmpty(),
+                            "Icon-only manager button with accessible name");
+                }
+                int keyboard_rows = 0;
+                for (const auto* box : dialog->findChildren<QComboBox*>()) {
+                    const auto id = box->property("keyboardLayout").toString();
+                    if (!id.isEmpty()) {
+                        require(box->count() && !box->accessibleName().isEmpty(),
+                                "Named keyboard layout and its shortcut sets");
+                        ++keyboard_rows;
+                    }
+                }
+                require(keyboard_rows == 3,
+                        "Independent shortcut settings for all keyboard layouts");
+                auto* scheme = dialog->findChild<QComboBox*>("preferences-lcd-colors");
+                auto* skin = dialog->findChild<QComboBox*>("preferences-skin");
+                require(scheme && !scheme->itemIcon(scheme->currentIndex()).isNull() && skin &&
+                            !skin->itemIcon(skin->currentIndex()).isNull() &&
+                            !skin->currentData(Qt::UserRole + 1).toString().isEmpty(),
+                        "LCD swatches and illustrated skin series");
                 auto* kind = dialog->findChild<QComboBox*>("battery-type");
                 auto* speed = dialog->findChild<QComboBox*>("preferences-speed");
                 require(nav->item(1)->text() == ui("Emulation") &&
@@ -6232,6 +6363,20 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     require(order && order->isVisible() == (i == 0), "Status order under General");
                     require(kind->isVisible() == (i == 1) && speed->isVisible() == (i == 1),
                             "Power and speed under Emulation");
+                    if (i == 0) {
+                        auto* split = dialog->findChild<QCheckBox*>("preferences-split");
+                        auto* lcd_angle = dialog->findChild<QComboBox*>("preferences-rotation-1");
+                        auto* key_angle = dialog->findChild<QComboBox*>("preferences-rotation-2");
+                        require(split && lcd_angle && key_angle, "Separate rotation controls");
+                        const auto previous = split->isChecked();
+                        split->setChecked(true);
+                        QApplication::processEvents();
+                        require(lcd_angle->isVisible() && key_angle->isVisible() &&
+                                    lcd_angle->y() == key_angle->y(),
+                                "LCD and keypad rotations share one row");
+                        split->setChecked(previous);
+                        QApplication::processEvents();
+                    }
                     auto* filter_picker = dialog->findChild<QComboBox*>("pixel-scaling");
                     require(filter_picker && filter_picker->count() == 6, "Scaling algorithm list");
                     for (int column = 0; column < 3; ++column) {
@@ -6246,6 +6391,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                                         QSize(128, 64) * (1.0 + column * 0.5) &&
                                     glyph_sample->size() == QSize(60, 8) * (1.0 + column * 0.5),
                                 "Matching LCD and glyph magnifications under Appearance");
+                    }
+                    if (i == 2 && available.width() >= 900 && available.height() >= 600) {
+                        auto* section = dialog->findChild<QWidget*>("scaling-section");
+                        auto* viewport = section->parentWidget()->parentWidget();
+                        require(viewport->rect().contains(
+                                    QRect(section->mapTo(viewport, QPoint()), section->size())),
+                                "Scaling section fits the initial Preferences size");
                     }
                     if (i == 2) {
                         auto* glyphs = dialog->findChild<QWidget*>("scaling-glyphs-1");
@@ -6291,6 +6443,26 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         kind->setCurrentIndex(original);
                     }
                 }
+                const auto initial_skin = window.current_skin_path();
+                const auto open_manager = [&](const QString& button_id, const QString& expected) {
+                    bool opened = false;
+                    QTimer::singleShot(0, dialog, [&] {
+                        auto* manager = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                        if (manager && manager != dialog) {
+                            opened = manager->objectName() == expected;
+                            manager->reject();
+                        }
+                    });
+                    dialog->findChild<QPushButton*>(button_id)->click();
+                    require(opened, "Open the resource manager from Preferences");
+                };
+                nav->setCurrentRow(0);
+                open_manager("preferences-manage-layouts", "layout-manager");
+                nav->setCurrentRow(2);
+                open_manager("preferences-manage-skins", "skin-manager");
+                open_manager("preferences-manage-lcd", "lcd-palette-dialog");
+                require(window.current_skin_path() == initial_skin,
+                        "Closing resource managers leaves the active skin unchanged");
                 inspected = true;
             } catch (...) {
                 pref_error = std::current_exception();
@@ -6683,6 +6855,16 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     disasm_address->text().toUInt(nullptr, 16) == window.observation().cpu.pc,
                 "Escape restores the current PC");
         disasm_address->setText(QStringLiteral("A0000000"));
+        disassembly_panel->show();
+        disassembly_panel->raise();
+        disasm_address->setFocus();
+        QApplication::processEvents();
+        QKeyEvent enter_address(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(disasm_address, &enter_address);
+        require(window.test_machine(
+                    [](Machine& m) { return (m.read(0xa44b0000, 2) & (1u << 10)) == 0; }),
+                "Enter in the disassembly address must not press EXE");
+        disasm_address->clearFocus();
         disasm_go->click();
         require(disasm->toPlainText().contains(QStringLiteral("bra 0xa0000000")),
                 "Disassembly output");

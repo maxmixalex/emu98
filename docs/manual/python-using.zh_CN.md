@@ -1,4 +1,4 @@
-# 计算器与 Emu98 的使用
+# Emu98 中 Python 的使用
 
 在机内文件列表中运行程序，或在 Emu98 中将本地源码发送至存储闪存。两种方式都由当前 ROM 中的解释器执行。编辑器的静态分析在电脑上完成。
 
@@ -49,8 +49,22 @@
   - [行内类型提示](python-17-editor.zh_CN.md#section-4)
   - [模块名补全](python-17-editor.zh_CN.md#section-5)
   - [字体与主题](python-17-editor.zh_CN.md#section-6)
+  - [查找与替换](python-17-editor.zh_CN.md#section-7)
 
 - [调试器](python-18-debug.zh_CN.md)
   - [启动和控制](python-18-debug.zh_CN.md#section-1)
   - [检查调用栈](python-18-debug.zh_CN.md#section-2)
   - [定位跨文件错误](python-18-debug.zh_CN.md#section-3)
+  - [条件断点](python-18-debug.zh_CN.md#section-4)
+
+- [类型标注](python-16-types.zh_CN.md)
+  - [函数标注](python-16-types.zh_CN.md#section-1)
+  - [Literal](python-16-types.zh_CN.md#section-2)
+  - [运行时限制](python-16-types.zh_CN.md#section-3)
+  - [模块存根](python-16-types.zh_CN.md#section-4)
+
+- [版本与兼容性](python-versions.zh_CN.md)
+  - [可用模块](python-versions.zh_CN.md#section-1)
+  - [从桌面 Python 移植](python-versions.zh_CN.md#section-2)
+  - [选择兼容的入口](python-versions.zh_CN.md#section-3)
+  - [文档来源](python-versions.zh_CN.md#section-4)

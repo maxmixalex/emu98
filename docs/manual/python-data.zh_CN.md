@@ -6,7 +6,7 @@
 
 ## 6.1. 列表详解
 
-列表数据类型具有更多的方法。 下面是列表对象的所有方法：
+[列表](python-12-methods.zh_CN.md#section-3)数据类型具有更多的方法。 下面是列表对象的所有方法：
 
 `list.append(value)`　在列表末尾添加一项。 类似于 `a[len(a):] = [x]`。
 
@@ -14,21 +14,21 @@
 
 `list.insert(index, value)`　在指定位置插入元素。第一个参数是插入元素的索引，因此，`a.insert(0, x)` 在列表开头插入元素， `a.insert(len(a), x)` 等同于 `a.append(x)`。
 
-`list.remove(value)`　从列表中移除第一个值为 value 的条目。 如果无此条目则会引发 `ValueError`。
+`list.remove(value)`　从列表中移除第一个值为 value 的条目。 如果无此条目则会引发 [`ValueError`](python-12-types-exceptions.zh_CN.md#api-ValueError)。
 
-`list.pop(index=-1)`　移除列表中给定位置上的条目，并返回该条目。 如果未指定索引号，则 `a.pop()` 将移除并返回列表中的最后一个条目。 如果列表为空或索引号在列表索引范围之外则会引发 `IndexError`。
+`list.pop(index=-1)`　移除列表中给定位置上的条目，并返回该条目。 如果未指定索引号，则 `a.pop()` 将移除并返回列表中的最后一个条目。 如果列表为空或索引号在列表索引范围之外则会引发 [`IndexError`](python-12-types-exceptions.zh_CN.md#api-IndexError)。
 
-`list.clear()`　移除列表中的所有项。 类似于 `del a[:]`。
+[`list.clear()`](python-12-methods.zh_CN.md#api-list.clear)　移除列表中的所有项。 类似于 `del a[:]`。
 
 `list.index(value[, start[, stop]])`　返回列表中 value 首次出现所在的从零开始的索引。 如无此条目则会引发 `ValueError`。
 
 `list.count(value)`　返回列表中 value 出现的次数。
 
-`list.sort(*, key=None, reverse=False)`　原地排序列表中的元素 (要了解自定义排序参数，详见 `sorted()`)。
+`list.sort(*, key=None, reverse=False)`　原地排序列表中的元素 (要了解自定义排序参数，详见 [`sorted()`](python-11-builtins.zh_CN.md#api-sorted))。
 
-`list.reverse()`　翻转列表中的元素。
+[`list.reverse()`](python-12-methods.zh_CN.md#api-list.reverse)　翻转列表中的元素。
 
-`list.copy()`　返回列表的浅拷贝。 类似于 `a[:]`。
+[`list.copy()`](python-12-methods.zh_CN.md#api-list.copy)　返回列表的浅拷贝。 类似于 `a[:]`。
 
 多数列表方法示例：
 
@@ -55,7 +55,7 @@
 'pear'
 ```
 
-你可能已经注意到 `insert`, `remove` 或 `sort` 等仅修改列表的方法都不会打印返回值，它们返回默认值 `None`。 这是适用于 Python 中所有可变数据结构的设计原则。
+你可能已经注意到 `insert`, `remove` 或 `sort` 等仅修改列表的方法都不会打印返回值，它们返回默认值 [`None`](python-12-constants.zh_CN.md#api-None)。[^1] 这是适用于 Python 中所有可变数据结构的设计原则。
 
 你可能会注意到的另一件事是并非所有数据都可以排序或比较。 举例来说，`[None, 'hello', 10]` 就不可排序因为整数不能与字符串比较而 `None` 不能与其他类型比较。 此外，还存在一些没有定义顺序关系的类型。 例如，`3+4j < 5+7j` 就不是一个合法的比较。
 
@@ -144,7 +144,7 @@ print(combs)
 [(1, 3), (1, 4), (2, 3), (2, 1), (2, 4), (3, 1), (3, 4)]
 ```
 
-注意，上面两段代码中，`for` 和 `if` 的顺序相同。
+注意，上面两段代码中，[`for`](python-07-flow.zh_CN.md#section-2) 和 [`if`](python-07-flow.zh_CN.md#section-1) 的顺序相同。
 
 表达式是元组 (例如上例的 `(x, y)`) 时，必须加上圆括号。
 
@@ -197,7 +197,7 @@ print(combs)
 [[1, 5, 9], [2, 6, 10], [3, 7, 11], [4, 8, 12]]
 ```
 
-如我们在之前小节中看到的，内部的列表推导式是在它之后的 `for` 的上下文中被求值的，所以这个例子等价于：
+如我们在之前小节中看到的，内部的列表推导式是在它之后的 [`for`](python-07-flow.zh_CN.md#section-2) 的上下文中被求值的，所以这个例子等价于：
 
 ```pycon
 >>> transposed = []
@@ -222,7 +222,7 @@ print(combs)
 [[1, 5, 9], [2, 6, 10], [3, 7, 11], [4, 8, 12]]
 ```
 
-实际应用中，最好用内置函数替代复杂的流程语句。此时，`zip()` 函数更好用：
+实际应用中，最好用内置函数替代复杂的流程语句。此时，[`zip()`](python-11-builtins.zh_CN.md#api-zip) 函数更好用：
 
 ```pycon
 >>> list(zip(*matrix))
@@ -235,7 +235,7 @@ print(combs)
 
 ## 6.5. del 语句
 
-可以按索引而不是按值从一个列表移除条目：即使用 `del` 语句。 这不同于返回一个值的 `pop()` 方法。 `del` 语句还可被用来从列表移除切片或清空整个列表（之前我们通过将一个空列表赋值给切片实现此功能）。 例如：
+可以按索引而不是按值从一个列表移除条目：即使用 [`del`](python-06-statements.zh_CN.md#section-3) 语句。 这不同于返回一个值的 `pop()` 方法。 `del` 语句还可被用来从列表移除切片或清空整个列表（之前我们通过将一个空列表赋值给切片实现此功能）。 例如：
 
 ```pycon
 >>> a = [-1, 1, 66.25, 333, 333, 1234.5]
@@ -250,13 +250,13 @@ print(combs)
 []
 ```
 
-`del` 也可以用来删除整个变量：
+[`del`](python-06-statements.zh_CN.md#section-3) 也可以用来删除整个变量：
 
 ```pycon
 >>> del a
 ```
 
-此后，再引用 `a` 就会报错（直到为它赋与另一个值）。后文会介绍 `del` 的其他用法。
+此后，再引用 `a` 就会报错（直到为它赋与另一个值）。后文会介绍 [`del`](python-06-statements.zh_CN.md#section-3) 的其他用法。
 
 <a id="section-6"></a>
 
@@ -297,7 +297,7 @@ TypeError: 'tuple' object does not support item assignment
 ('hello',)
 ```
 
-语句 `t = 12345, 54321, 'hello!'` 是元组打包的例子：值 `12345`, `54321` 和 `'hello!'` 一起被打包进元组。逆操作也可以：
+语句 `t = 12345, 54321, 'hello!'` 是*元组打包*的例子：值 `12345`, `54321` 和 `'hello!'` 一起被打包进元组。逆操作也可以：
 
 ```pycon
 >>> x, y, z = t
@@ -309,9 +309,9 @@ TypeError: 'tuple' object does not support item assignment
 
 ## 6.7. 集合
 
-Python 还包括一个表示集合的数据类型。 集合是由不重复元素组成的无序多项集。 基本用法包括成员检测和消除重复元素。 集合对象还支持合集、交集、差集和对称差集等数学运算。
+Python 还包括一个表示[集合](python-12-methods.zh_CN.md#section-5)的数据类型。 集合是由不重复元素组成的无序多项集。 基本用法包括成员检测和消除重复元素。 集合对象还支持合集、交集、差集和对称差集等数学运算。
 
-创建集合用花括号或 `set()` 函数。注意，创建空集合只能用 `set()`，不能用 `{}`，`{}` 创建的是空字典，下一小节介绍数据结构：字典。
+创建集合用花括号或 [`set()`](python-11-builtins.zh_CN.md#api-set) 函数。注意，创建空集合只能用 `set()`，不能用 `{}`，`{}` 创建的是空字典，下一小节介绍数据结构：字典。
 
 由于集合是无序的，在迭代或打印它们时可能会以不符合你预期的顺序输出元素。
 
@@ -354,11 +354,11 @@ False
 
 另一个常用的 Python 内置数据类型是字典。 字典在其他编程语言中可能称为“联合内存”或“联合数组”。 与以连续整数为索引的序列不同，字典是以键来索引的，键可以是任何不可变类型；字符串和数字总是可以作为键。 元组在其仅包含字符串、数字或元组时也可以作为键；如果一个元组直接或间接地包含了任何可变对象，则不可以用作键。 你不能使用列表作为键，因为列表可使用索引赋值、切片赋值或 `append()` 和 `extend()` 等方法进行原地修改。
 
-可以把字典理解为键值对的集合，但字典的键必须是唯一的。花括号 `{}` 用于创建空字典。另一种初始化字典的方式是，在花括号里输入逗号分隔的键值对，这也是字典的输出方式。
+可以把字典理解为*键值对*的集合，但字典的键必须是唯一的。花括号 `{}` 用于创建空字典。另一种初始化字典的方式是，在花括号里输入逗号分隔的键值对，这也是字典的输出方式。
 
 字典的主要操作是通过键来存储值并根据给定的键来提取值。 通过 `del` 也可以删除键值对。 如果你使用已存在的键进行存储，则与该键相关联的旧值将丢失。
 
-通过下标操作 (`d[key]`) 提取不存在的键的值会引发 `KeyError`。 要避免在试图访问可能不存在的键时遇到这种错误，可改用 `get()` 方法，它会在字典不存在某个键时返回 `None` (或指定的默认值)。
+通过下标操作 (`d[key]`) 提取不存在的键的值会引发 [`KeyError`](python-12-types-exceptions.zh_CN.md#api-KeyError)。 要避免在试图访问可能不存在的键时遇到这种错误，可改用 [`get()`](python-12-methods.zh_CN.md#api-dict.get) 方法，它会在字典不存在某个键时返回 `None` (或指定的默认值)。
 
 用 `in` 检查字典中是否存在某个键。要按顺序列出各个键，可以使用 `sorted(d)`。
 
@@ -381,7 +381,7 @@ True
 False
 ```
 
-`dict()` 构造函数可以直接用键值对序列创建字典：
+[`dict()`](python-11-builtins.zh_CN.md#api-dict) 构造函数可以直接用键值对序列创建字典：
 
 ```pycon
 >>> dict([('sape', 4139), ('guido', 4127), ('jack', 4098)])
@@ -419,7 +419,7 @@ robin the brave
 gallahad the pure
 ```
 
-同时循环两个或多个序列时，用 `zip()` 函数可以将其内的元素一一匹配：
+同时循环两个或多个序列时，用 [`zip()`](python-11-builtins.zh_CN.md#api-zip) 函数可以将其内的元素一一匹配：
 
 ```python
 questions = ['name', 'quest', 'favorite color']
@@ -434,7 +434,7 @@ What is your quest?  It is the holy grail.
 What is your favorite color?  It is blue.
 ```
 
-按指定顺序循环序列，可以用 `sorted()` 函数，在不改动原序列的基础上，返回一个重新排序的序列：
+按指定顺序循环序列，可以用 [`sorted()`](python-11-builtins.zh_CN.md#api-sorted) 函数，在不改动原序列的基础上，返回一个重新排序的序列：
 
 ```python
 basket = ['apple', 'orange', 'apple', 'pear', 'orange', 'banana']
@@ -463,7 +463,7 @@ pear
 
 比较操作可以用布尔运算符 `and` 和 `or` 组合，并且，比较操作（或其他布尔运算）的结果都可以用 `not` 取反。这些操作符的优先级低于比较操作符；`not` 的优先级最高， `or` 的优先级最低，因此，`A and not B or C` 等价于 `(A and (not B)) or C`。与其他运算符操作一样，此处也可以用圆括号表示想要的组合。
 
-布尔运算符 `and` 和 `or` 是所谓的短路运算符：其参数从左至右求值，一旦可以确定结果，求值就会停止。例如，如果 `A` 和 `C` 为真，`B` 为假，那么 `A and B and C` 不会对 `C` 求值。用作普通值而不是布尔值时，短路运算符的返回值通常是最后一个求了值的参数。
+布尔运算符 `and` 和 `or` 是所谓的*短路*运算符：其参数从左至右求值，一旦可以确定结果，求值就会停止。例如，如果 `A` 和 `C` 为真，`B` 为假，那么 `A and B and C` 不会对 `C` 求值。用作普通值而不是布尔值时，短路运算符的返回值通常是最后一个求了值的参数。
 
 还可以把比较运算或其它布尔表达式的结果赋值给变量，例如：
 
@@ -489,3 +489,7 @@ pear
 (1, 2, 3)             == (1.0, 2.0, 3.0)
 (1, 2, ('aa', 'ab'))   < (1, 2, ('abc', 'a'), 4)
 ```
+
+**脚注**
+
+[^1]: 有些语言会返回修改后的对象，从而允许把多个方法调用写在一起。Python 中若要排序后再反转列表，依次调用 `a.sort()` 和 `a.reverse()`。

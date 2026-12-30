@@ -25,8 +25,8 @@ instruction PCs. Execution trace records actual fetched instructions, including
 delay slots. Each trace retains the newest 4096 entries and reports discarded
 entries. The live view shows the latest 512 records. Pause the machine or
 turn off capture to inspect the entire buffer. **Clear trace** affects only
-the current channel and its overwrite count. **Clear all traces** clears
-instructions, MMIO and exceptions. Saving a snapshot excludes trace contents.
+the current channel and its overwrite count. Scroll up to review earlier
+records while capture continues. Return to the last line to follow new records. Saving a snapshot excludes trace contents.
 
 The system stack panel has two tabs: raw mapped 32-bit words at R15 with PR
 and SPC, and a native call history. Enable capture to follow completed
@@ -81,7 +81,7 @@ or explicit `NAME HEX_ADDRESS WIDTH` records, where width is 1, 2 or 4 bytes.
 Undefined symbols are skipped; duplicate names, overflow, invalid widths and
 malformed input are rejected without replacing the current table. Maximum
 4096 defined symbols and 1 MiB per input. The imported values are raw memory
-watches, not decoded CASIO BASIC variables.
+watches, not decoded Casio BASIC variables.
 
 ## Native system variables
 

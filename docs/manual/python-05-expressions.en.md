@@ -14,7 +14,7 @@ comprehension ::= expression "for" target "in" iterable [comp_iter]
 comp_iter ::= "for" target "in" iterable [comp_iter] | "if" expression [comp_iter]
 ```
 
-A name evaluates to the object bound to it. A single parenthesized expression without a comma retains its value. A comma forms a nonempty tuple. `{}` creates an empty dictionary. Use `set()` for an empty set. Comprehension clauses nest from left to right.
+A name evaluates to the object bound to it. A single parenthesized expression without a comma retains its value. A comma forms a nonempty tuple. `{}` creates an empty dictionary. Use [`set()`](python-11-builtins.en.md#api-set) for an empty set. Comprehension clauses nest from left to right.
 
 ```python
 print((3), (3,))
@@ -56,9 +56,9 @@ slicing      ::= primary "[" [lower] ":" [upper] [":" [step]] "]"
 call         ::= primary "(" [arguments] ")"
 ```
 
-Primary operations can be chained. `a[i].f(x)` evaluates `a[i]`, obtains its attribute `f` and calls it with the value of `x`. Sequence indices start at zero. Negative indices count from the end. Slices exclude the stop position. The default step is 1. A zero step raises `ValueError`.
+Primary operations can be chained. `a[i].f(x)` evaluates `a[i]`, obtains its attribute `f` and calls it with the value of `x`. Sequence indices start at zero. Negative indices count from the end. Slices exclude the stop position. The default step is 1. A zero step raises [`ValueError`](python-12-types-exceptions.en.md#api-ValueError).
 
-**Implementation note.** Lists support negative and non-unit steps. Strings, bytes and tuples raise `NotImplementedError` for non-unit steps. For example, `"abcd"[::-1]` fails. The following example reverses a list of characters instead.
+**Implementation note.** Lists support negative and non-unit steps. Strings, bytes and tuples raise [`NotImplementedError`](python-12-types-exceptions.en.md#api-NotImplementedError) for non-unit steps. For example, `"abcd"[::-1]` fails. The following example reverses a list of characters instead.
 
 ```python
 a = "abcd"
@@ -80,9 +80,9 @@ print(s[-8:9:2])   # [10, 30]
 
 ## 6.3. Arithmetic and shifts
 
-`/` performs true division. `//` rounds the quotient down. A nonzero remainder from `%` has the sign of the divisor. For integers, `x == (x // y) * y + x % y`. A left shift by n multiplies by `2**n` and a right shift uses floor division by that power. A negative shift raises `ValueError`.
+`/` performs true division. `//` rounds the quotient down. A nonzero remainder from `%` has the sign of the divisor. For integers, `x == (x // y) * y + x % y`. A left shift by n multiplies by `2**n` and a right shift uses floor division by that power. A negative shift raises [`ValueError`](python-12-types-exceptions.en.md#api-ValueError).
 
-For positive `y` the integer remainder is in `0 <= r < y`. For negative `y` it is in `y < r <= 0`. Thus `divmod(7, -3)` gives `(-3, -2)`. A zero divisor raises `ZeroDivisionError`. The floating-point operation [math.fmod](python-13-math.en.md#api-math.fmod) uses a different sign rule.
+For positive `y` the integer remainder is in `0 <= r < y`. For negative `y` it is in `y < r <= 0`. Thus `divmod(7, -3)` gives `(-3, -2)`. A zero divisor raises [`ZeroDivisionError`](python-12-types-exceptions.en.md#api-ZeroDivisionError). The floating-point operation [math.fmod](python-13-math.en.md#api-math.fmod) uses a different sign rule.
 
 **Power and unary operations**　On the left of `**`, exponentiation binds more tightly than unary minus. On the right a signed factor is allowed. `-2**2` gives −4, `(-2)**2` gives 4 and `2**-2` gives 0.25. Powers group from right to left, so `2**3**2` means `2**(3**2)`. Grouping determines the expression structure. The operands themselves are still evaluated from left to right.
 
@@ -111,7 +111,7 @@ print(0 < next(it) < 10)  # True
 print(next(it))           # 8
 ```
 
-**Equality, ordering and identity**　Numbers compare by value, so `1 == 1.0` is true. Lists and tuples are different sequence types. `[1] == (1,)` is false despite the equal items. Ordering this pair with `<` raises `TypeError`. Lists compare lexicographically. The first unequal pair determines the order. A proper prefix comes first.
+**Equality, ordering and identity**　Numbers compare by value, so `1 == 1.0` is true. Lists and tuples are different sequence types. `[1] == (1,)` is false despite the equal items. Ordering this pair with `<` raises [`TypeError`](python-12-types-exceptions.en.md#api-TypeError). Lists compare lexicographically. The first unequal pair determines the order. A proper prefix comes first.
 
 For sets `<` means proper inclusion. Two distinct sets can be incomparable, making `a < b`, `a == b` and `a > b` all false. To order sets by cardinality use `sorted(groups, key=len)`.
 
@@ -136,7 +136,7 @@ For sets `<` means proper inclusion. Two distinct sets can be incomparable, maki
 
 Bitwise AND, XOR and OR use `&`, `^` and `|`.
 
-A `lambda` expression has lower precedence than a conditional expression. `lambda x: x if x > 0 else 0` yields a function that tests its argument when called. To select one of two functions immediately, use `f if enabled else g`.
+A [`lambda`](python-08-functions.en.md#section-4) expression has lower precedence than a conditional expression. `lambda x: x if x > 0 else 0` yields a function that tests its argument when called. To select one of two functions immediately, use `f if enabled else g`.
 
 <a id="section-6"></a>
 
@@ -169,13 +169,13 @@ d = {next(items): next(items), next(items): next(items)}
 print(d[2], d[4])  # 1 3
 ```
 
-To read in key, value order, perform `key = next(items)` and `value = next(items)` first, followed by `d[key] = value`. This also identifies the step that raises `StopIteration` if there is a final key without a value.
+To read in key, value order, perform `key = next(items)` and `value = next(items)` first, followed by `d[key] = value`. This also identifies the step that raises [`StopIteration`](python-12-types-exceptions.en.md#api-StopIteration) if there is a final key without a value.
 
 <a id="section-7"></a>
 
 ## 6.7. Comprehensions and generator expressions
 
-A list comprehension collects all its results. A generator expression in parentheses yields results on demand. Successive `for` clauses nest from left to right. Each `if` filters combinations produced by the preceding clauses.
+A list comprehension collects all its results. A generator expression in parentheses yields results on demand. Successive [`for`](python-07-flow.en.md#section-2) clauses nest from left to right. Each [`if`](python-07-flow.en.md#section-1) filters combinations produced by the preceding clauses.
 
 ```python
 pairs = [(x, y) for x in [1, 2] for y in [2, 3] if x < y]
@@ -184,7 +184,7 @@ squares = (x * x for x in range(4))
 print(sum(squares), list(squares))  # 14 []
 ```
 
-The call to `sum` exhausts the iterator. Recreate the generator or retain a list if a second pass is necessary and the data fits in memory.
+The call to [`sum`](python-11-builtins.en.md#api-sum) exhausts the iterator. Recreate the generator or retain a list if a second pass is necessary and the data fits in memory.
 
 The iterable expression in the first `for` is evaluated once. Each following `for` evaluates its iterable for a particular choice of the variables in the preceding clauses. The inner bounds can therefore refer to an outer variable. Moving a filter outward can also reduce the number of evaluations of the inner iterable.
 
@@ -196,7 +196,7 @@ pairs = [(i, j) for i in range(n)
 print(pairs)  # [(2, 0), (2, 1)]
 ```
 
-For `i` equal to 0 the filter passes, but `range(0)` is empty and contributes no items. With 1 or 3 the inner `range` is never evaluated. Putting the `if` last gives the same result but evaluates the condition once per pair `(i, j)`.
+For `i` equal to 0 the filter passes, but `range(0)` is empty and contributes no items. With 1 or 3 the inner [`range`](python-11-builtins.en.md#api-range) is never evaluated. Putting the `if` last gives the same result but evaluates the condition once per pair `(i, j)`.
 
 <a id="section-8"></a>
 
@@ -222,7 +222,7 @@ print((value >> 2) & 7)   # 2
 expression_list ::= expression ("," expression)* [","]
 ```
 
-Expressions in a list are evaluated from left to right. On the right of an assignment or after `return`, an expression list containing at least one comma yields a tuple. Its length is the number of expressions.
+Expressions in a list are evaluated from left to right. On the right of an assignment or after [`return`](python-06-statements.en.md#section-6), an expression list containing at least one comma yields a tuple. Its length is the number of expressions.
 
 In a call, commas normally separate arguments. `f(1, 2)` passes two integers, `f((1, 2))` one pair and `f((1,))` a one-item tuple. In `f(1,)` the comma ends the argument list, so the argument is an integer.
 

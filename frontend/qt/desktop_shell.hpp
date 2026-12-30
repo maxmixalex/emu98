@@ -10,6 +10,7 @@ namespace emu98::desktop {
 QMargins fullscreen_overlap_margins(const QRect& client, const QRect& occluder, qreal dpr);
 void initialize_desktop_shell();
 void configure_desktop_window(QWidget& window);
+void size_desktop_window(QWidget& window, QSize minimum, QSize preferred);
 bool has_desktop_icons(QWidget& window);
 void publish_recent_roms(const QStringList& paths, const QString& opened = {});
 // Detect a visible taskbar above the fullscreen HWND, including secondary monitors.

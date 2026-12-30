@@ -173,6 +173,16 @@ void conditional_breakpoints() {
         Session session(std::make_unique<Machine>(rom, true, std::nullopt, profile.id));
         auto& m = session.machine();
         constexpr u32 start = 0xa0000000, loop = start + 4, ram = 0x88001000;
+        for (const auto* text : {"x ==", "(2+3", "5 < > 4", "print(123)", "a[2]", "3..4"})
+            require(!SourceCondition(text).valid(), "Reject invalid source condition");
+        require(!SourceCondition("0", true).valid() && !SourceCondition("-2", true).valid(),
+                "Hit count must be positive");
+        const SourceCondition condition("1 < 4 < 7 and (-5 % 3 == 1 or undefined)");
+        require(condition.valid() && condition.matches(m, true) && !condition.failed(m.cpu.cycles),
+                "Numeric conditions and short-circuit evaluation");
+        const SourceCondition unknown("missing > 0");
+        require(unknown.matches(m, true) && unknown.failed(m.cpu.cycles),
+                "Unavailable variables stop with a condition error");
         const auto initial = session.save_snapshot();
         m.add_conditional_breakpoint(start, "R0 != 0");
         m.add_conditional_breakpoint(loop, "R0 & 0xff == 5");

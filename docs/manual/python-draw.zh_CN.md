@@ -121,7 +121,7 @@ cp.show_screen()
 >>> forward(30)
 ```
 
-尝试使用这些命令，也可以尝试 `backward()` 和 `right()`。许多命令还具有较短的别名，例如 `forward()` 的别名为 `fd()`。
+尝试使用这些命令，也可以尝试 `backward()` 和 `right()`。许多命令还具有较短的别名，例如 [`forward()`](python-15-graph.zh_CN.md#api-turtle.forward) 的别名为 `fd()`。
 
 <a id="section-6"></a>
 

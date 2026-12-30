@@ -25,7 +25,7 @@
 
 当发生错误时，解释器会打印错误消息和栈回溯。 在交互模式下，将返回到主提示符。从文件执行程序时，未处理的异常会终止脚本。
 
-执行命令时按 [[key:AC/ON]] 引发 `KeyboardInterrupt` 异常，可以由 `try` 语句处理。下面的程序在两次读取之间被中断时，会显示已读入的整数个数。
+执行命令时按 [[key:AC/ON]] 引发 [`KeyboardInterrupt`](python-12-types-exceptions.zh_CN.md#api-KeyboardInterrupt) 异常，可以由 [`try`](python-09-errors.zh_CN.md#section-2) 语句处理。下面的程序在两次读取之间被中断时，会显示已读入的整数个数。
 
 ```python
 values = []
@@ -36,13 +36,13 @@ except KeyboardInterrupt:
     print(len(values))
 ```
 
-`except KeyboardInterrupt` 只处理用户中断。输入无法转换为整数的文本仍会触发 `ValueError`。要允许重新输入，参阅[异常的处理](python-terrors.zh_CN.md#section-2)。
+`except KeyboardInterrupt` 只处理用户中断。输入无法转换为整数的文本仍会触发 [`ValueError`](python-12-types-exceptions.zh_CN.md#api-ValueError)。要允许重新输入，参阅[异常的处理](python-terrors.zh_CN.md#section-2)。
 
 <a id="section-3"></a>
 
 ## 16.3. 编码风格
 
-现在你即将编写更长、更复杂的 Python 代码段，是时候讨论一下代码风格了。 大多数语言都能被书写为（或更准确地说，是被格式化为）不同的风格；有些风格相比其他风格可读性更好。 能让别人轻松阅读你的代码总是一个好主意，而采用一种良好的代码风格对此会很有帮助。
+现在你即将编写更长、更复杂的 Python 代码段，是时候讨论一下*代码风格*了。 大多数语言都能被书写为（或更准确地说，是*被格式化*为）不同的风格；有些风格相比其他风格可读性更好。 能让别人轻松阅读你的代码总是一个好主意，而采用一种良好的代码风格对此会很有帮助。
 
 Python 项目大多都遵循 PEP 8 的风格指南；它推行的编码风格易于阅读、赏心悦目。Python 开发者均应抽时间悉心研读；以下是该提案中的核心要点：
 

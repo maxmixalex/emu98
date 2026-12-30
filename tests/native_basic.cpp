@@ -502,7 +502,8 @@ void scalars(const char* path) {
              "+",     "E",     "STORE", "F",     "EXE",   "EXIT"});
     const auto p = program(m, "D");
     require(p.statements.size() == 9 && p.statements[1].text == "2+3i->B", "Native i token");
-    m.debug_basic_break("D", p.statements[7].offset);
+    m.debug_basic_break("D", p.statements[6].offset, {"E > 0"});
+    m.debug_basic_break("D", p.statements[7].offset, {"A=1 And C+E≥6.5"});
     m.key("F1");
     stop(s, "D", p.statements[7].offset, 8);
     const auto vars = inspect_basic_scalars(m);

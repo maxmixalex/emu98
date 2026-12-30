@@ -1,4 +1,4 @@
-"""Numeric functions of the monochrome CASIO Python interpreter."""
+"""Numeric functions of the monochrome MicroPython interpreter."""
 
 pi: float
 e: float

@@ -1,26 +1,70 @@
 # 12. 绘图与坐标系
 
+绘图命令使用两套坐标。数学坐标随视窗缩放，适合函数、几何图形和数据点。屏幕坐标直接指定像素，适合图例、读数和固定位置的标记。
+
 ## 数学坐标
 
-`ViewWindow xmin,xmax,xscale,ymin,ymax,yscale` 按横轴、纵轴顺序给出两个坐标轴的下界、上界和刻度间隔。ClrGraph 清除图形。
+```text
+ViewWindow xmin,xmax,xscale,ymin,ymax,yscale
+```
+
+前三个参数给出横轴的下界、上界和刻度间隔，后三个给出纵轴的对应值。`xscale` 和 `yscale` 决定坐标轴上相邻刻度之间的数值差。改变刻度间隔时，视窗所覆盖的范围保持不变。
+
+黑白图形区有 127 列、63 行像素。最左列和最右列的中心之间相隔 126 个像素间距，最上行和最下行相隔 62 个。若两个方向每个像素代表的单位数相同，圆在屏幕上也呈圆形。
 
 ```basic
-ViewWindow -6,6,1,-3,3,1
 ClrGraph
-F-Line -4,-2,4,2
+ViewWindow -6.3,6.3,1,-3.1,3.1,1
+Circle 0,0,2
+F-Line 0,0,2,0
 PlotOn 0,2
 ```
 
-线段从 (−4, −2) 延伸到 (4, 2)。最后在纵轴上标出点 (0, 2)。
-
-| 形式 | 参数和效果 |
-| --- | --- |
-| `PlotOn x,y`　`PlotOff x,y`　`PlotChg x,y` | 标记、擦除、反转点 |
-| `F-Line x1,y1,x2,y2` | 给出两端点 |
-| `Circle x,y,r` | 指定圆心和半径 |
-| `Vertical x`　`Horizontal y` | 指定竖线的横坐标或横线的纵坐标 |
-| `DrawGraph`　`DrawStat` | 使用现有函数或统计数据作图 |
+这里两个方向上每个像素都对应 0.1 个单位。圆心在屏幕中央，半径约为 20 个像素。`F-Line` 画出向右的半径。`PlotOn` 将圆的最高点置为亮点。
 
 ## 屏幕坐标
 
-`PxlOn row,col`、`PxlOff row,col` 和 `PxlChg row,col` 直接操作像素，先行后列。`PxlTest(row,col)` 检查像素是否点亮。`Text row,col,item` 在图形屏输出文字或数值。使用文本屏的 [Locate](basic-09-console.zh_CN.md) 时要交换行列。
+`PxlOn`、`PxlOff`、`PxlChg` 都先写行，再写列。左上角为 `(1,1)`，行号向下增加，列号向右增加。中心像素为 `(32,64)`。`PxlTest(row,col)` 在像素已置位时返回 1，否则返回 0。
+
+```basic
+ClrGraph
+PxlOn 12,50
+PxlTest(12,50)→A
+PxlChg 12,50
+PxlTest(12,50)→B
+Text 20,5,A
+Text 30,5,B
+```
+
+程序先置位再反转同一个像素。`A` 为 1，`B` 为 0。`Text row,col,item` 从指定的像素位置开始绘制文字或表达式的值。应给完整字形留下空间。文本屏上的 [Locate](basic-09-console.zh_CN.md#section-3) 使用字符格，先列后行。
+
+## 点、直线和圆
+
+| 命令 | 作用 |
+| --- | --- |
+| `PlotOn x,y` | 标出数学坐标点 |
+| `PlotOff x,y` | 擦除该点 |
+| `PlotChg x,y` | 反转该点 |
+| `F-Line x1,y1,x2,y2` | 连接两个端点 |
+| `Horizontal y` | 画纵坐标为 y 的水平线 |
+| `Vertical x` | 画横坐标为 x 的竖线 |
+| `Circle x,y,r` | 画圆心为 (x,y)、半径为 r 的圆 |
+
+`PlotChg` 和 `PxlChg` 都执行反转。对同一点连续执行两次反转，原来的像素状态就会恢复。若要在已有图形上临时标记一个点，使用反转可以保留该点原先的内容。
+
+## 从数据点绘制折线
+
+```basic
+{2,4,3,6,5}→List 1
+ClrGraph
+ViewWindow 0,6,1,0,7,1
+For 2→I To Dim List 1
+F-Line I-1,List 1[I-1],I,List 1[I]
+Next
+```
+
+把下标作为横坐标，列表项作为纵坐标。循环从 2 开始，因为第一条线段同时需要第 1、2 项。五个点组成四条线段。换用其他数据时应保证[列表](basic-10-arrays.zh_CN.md#section-1)至少含两项，并相应调整视窗。
+
+## 函数图与统计图
+
+`DrawGraph` 绘制已选中的图形函数，`DrawStat` 使用当前统计图设置和指定的数据列表。若要在曲线上添加线段或标记，先画底图，再执行草图命令。在叠加操作之间执行 `ClrGraph` 会将已画内容一并清除。

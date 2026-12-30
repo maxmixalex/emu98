@@ -1,6 +1,6 @@
 # 1. Introduction
 
-This reference specifies the syntax and semantics of programs executed by CASIO Python. Chapters 2 to 9 cover tokens, objects, execution, imports, expressions, statements and program entry points. Chapter 10 collects the grammar rules. The [library reference](python-library.en.md) describes built-in functions and modules.
+This reference specifies the syntax and semantics of programs executed by MicroPython. Chapters 2 to 9 cover tokens, objects, execution, imports, expressions, statements and program entry points. Chapter 10 collects the grammar rules. See [The Python Built-in Objects Reference](python-builtins.en.md) and [The Python Standard Library](python-library.en.md) for built-in functions and modules.
 
 <a id="section-1"></a>
 
@@ -20,7 +20,7 @@ The uppercase names `NEWLINE`, `INDENT` and `DEDENT` refer to tokens produced by
 
 **Lexical and syntactic definitions**　The lexical analyzer operates on individual characters. The parser operates on the stream of tokens produced by the lexical analyzer. White space that does not give rise to a token such as `INDENT` or `NEWLINE` is discarded. Thus `10 + 3` and `10+3` produce the same three tokens, but the two numbers in `1 03` cannot be combined into an expression by the parser.
 
-**Semantic constraints**　Some constructs belong only in certain blocks. For example, `break` has the syntax of a simple statement but cannot appear outside a loop. Other constraints depend on values available only at run time. The subscription `x[0]` can return an item, raise `IndexError` or raise `TypeError` according to whether `x` is a nonempty list, an empty list or an integer.
+**Semantic constraints**　Some constructs belong only in certain blocks. For example, [`break`](python-06-statements.en.md#section-7) has the syntax of a simple statement but cannot appear outside a loop. Other constraints depend on values available only at run time. The subscription `x[0]` can return an item, raise [`IndexError`](python-12-types-exceptions.en.md#api-IndexError) or raise [`TypeError`](python-12-types-exceptions.en.md#api-TypeError) according to whether `x` is a nonempty list, an empty list or an integer.
 
 <a id="section-2"></a>
 
@@ -71,6 +71,6 @@ table = [7]
 print(choose(True))
 ```
 
-Compiling `choose` records a reference to a global name. The first call takes the branch that does not need it, so the program prints `0`. The assignment binds `table` before the second call, which returns `7`. Move the assignment below the second call to obtain `NameError`. Replace the initializer with `[]` to obtain `IndexError` instead. These failures arise at different stages of the same expression.
+Compiling `choose` records a reference to a global name. The first call takes the branch that does not need it, so the program prints `0`. The assignment binds `table` before the second call, which returns `7`. Move the assignment below the second call to obtain [`NameError`](python-12-types-exceptions.en.md#api-NameError). Replace the initializer with `[]` to obtain [`IndexError`](python-12-types-exceptions.en.md#api-IndexError) instead. These failures arise at different stages of the same expression.
 
-Each imported source module is a separate unit of compilation. Execution of the entry file can already be under way when an import encounters a syntax error in another file. A `try` in one module can therefore handle a `SyntaxError` raised while compiling another. This also applies to a new code block compiled from a string. See [expression input](python-toplevel.en.md#section-4).
+Each imported source module is a separate unit of compilation. Execution of the entry file can already be under way when an import encounters a syntax error in another file. A [`try`](python-09-errors.en.md#section-2) in one module can therefore handle a [`SyntaxError`](python-12-types-exceptions.en.md#api-SyntaxError) raised while compiling another. This also applies to a new code block compiled from a string. See [expression input](python-toplevel.en.md#section-4).

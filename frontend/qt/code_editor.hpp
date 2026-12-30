@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor_tools.hpp"
+#include "emu98/debug_tools.hpp"
 #include "emu98/program_font.hpp"
 #include "language_server.hpp"
 #include <QCompleter>
@@ -25,6 +26,7 @@ struct CodeHint {
     int active_start = -1, active_end = -1;
     int overload = 0, total = 0;
 };
+using EditorBreakpoints = QMap<int, SourceCondition>;
 struct CodeLanguage {
     QString id, path;
     bool graph_modules = true;
@@ -40,6 +42,7 @@ struct CodeLanguage {
     std::function<int(const QTextCursor&)> definition;
     std::function<QVector<int>(const QStringList&)> folds;
     std::function<void(int)> breakpoint;
+    std::function<void(int, SourceCondition)> edit_breakpoint;
     std::function<CodeHint(const QString&)> documentation;
     std::function<bool(QChar)> token;
     Qt::CaseSensitivity sensitivity = Qt::CaseInsensitive;
@@ -87,12 +90,18 @@ class CodeEditor : public QPlainTextEdit {
         return language_.id == "casio-basic";
     }
     void snap_selection();
+    void set_search_matches(const QList<QPair<int, int>>& matches) {
+        search_matches_ = matches;
+        mark_line();
+    }
     void mouseReleaseEvent(QMouseEvent* event) override;
     void insertFromMimeData(const QMimeData* source) override;
     void jump(int line);
     void set_diagnostic(int line, const QString& message);
     QList<int> breakpoint_lines() const;
-    void set_breakpoints(const QList<int>& lines, int active = 0);
+    EditorBreakpoints breakpoint_conditions() const;
+    void set_breakpoints(const EditorBreakpoints& points, int active = 0);
+    void edit_breakpoint(int line);
     void fold_all(bool collapse);
     void toggle_fold(int header);
     void toggle_comment();
@@ -126,6 +135,7 @@ class CodeEditor : public QPlainTextEdit {
     QHash<int, QList<Semantic>> semantic_;
     bool show_types_ = false;
     QHash<int, QList<TypeHint>> type_hints_;
+    QList<QPair<int, int>> search_matches_;
     bool highlighting_ = false;
     int link_start_ = -1, link_end_ = -1;
     void analyze_tokens();
@@ -142,7 +152,7 @@ class CodeEditor : public QPlainTextEdit {
     QCompleter completion_;
     QString completion_prefix_;
     QVector<int> ends_, parents_;
-    QList<QTextCursor> breakpoints_;
+    QList<std::pair<QTextCursor, SourceCondition>> breakpoints_;
     int active_line_ = 0, error_line_ = 0;
     QString diagnostic_;
     bool stale_ = true;

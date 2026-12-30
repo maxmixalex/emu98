@@ -36,6 +36,16 @@ QString localized_error(const char* message) {
         text.compare(QStringLiteral("SD edit cancelled"), Qt::CaseInsensitive) == 0 ||
         text.compare(QStringLiteral("SD export cancelled"), Qt::CaseInsensitive) == 0)
         return ui("Storage operation cancelled");
+    if (text == QLatin1String("Wrong snapshot flash baseline size") ||
+        text == QLatin1String("Snapshot requires the exact original flash"))
+        return ui("This state belongs to a different ROM. Open the original ROM and try again.");
+    if (text ==
+        QLatin1String("Snapshot requires the exact attached external SD image and access mode"))
+        return ui("Insert the SD image used when saving this state, with the same contents and "
+                  "read/write mode.");
+    if (text == QLatin1String("Snapshot requires the exact read-only sparse SD image") ||
+        text == QLatin1String("Snapshot requires the exact read-only SD image"))
+        return ui("Insert the original read-only SD image and try again.");
     // Interpolate guest input only after translating the fixed text.
     // A key name or address must never become part of the catalog key.
     static constexpr std::pair<const char*, const char*> details[]{

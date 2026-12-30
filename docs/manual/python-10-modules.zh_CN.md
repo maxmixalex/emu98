@@ -12,7 +12,7 @@ names       ::= name ["as" name] ("," name ["as" name])*
 
 一个模块内的 Python 代码通过导入操作就能够访问另一个模块内的代码。 `import` 语句是唤起导入机制的最常用方式，但不是唯一的方式。内置函数 [`__import__`](python-11-builtins.zh_CN.md#api-__import__) 也可以用来唤起导入机制。
 
-对 `__import__()` 的直接调用将仅执行模块搜索以及在找到时的模块创建操作。不过也可能产生某些副作用，例如导入父包和更新各种缓存，只有 `import` 语句会执行名称绑定操作。
+对 [`__import__()`](python-11-builtins.zh_CN.md#api-__import__) 的直接调用将仅执行模块搜索以及在找到时的模块创建操作。不过也可能产生某些副作用，例如导入父包和更新各种缓存，只有 `import` 语句会执行名称绑定操作。
 
 导入使用模块名，省略文件后缀 `.py`。内置模块名和源文件的主名不应重名。
 
@@ -27,7 +27,7 @@ names       ::= name ["as" name] ("," name ["as" name])*
 
 - 查找一个模块，如果有必要还会加载并初始化模块。
 
-- 在当前命名空间中为 `import` 语句发生位置所处的作用域定义一个或多个名称，正如赋值语句所做的那样（包括 `global` 和 `nonlocal` 语义）。
+- 在当前命名空间中为 `import` 语句发生位置所处的作用域定义一个或多个名称，正如赋值语句所做的那样（包括 [`global`](python-06-statements.zh_CN.md#section-8) 和 `nonlocal` 语义）。
 
 当语句包含多个子句（由逗号分隔）时这两个步骤将对每个子句分别执行，如同这些子句被分成独立的 import 语句一样。
 
@@ -47,7 +47,7 @@ names       ::= name ["as" name] ("," name ["as" name])*
 
 - 如果没有，尝试导入具有该名称的子模块，然后再次检查被导入模块是否有该属性。
 
-- 如果未找到该属性，则引发 `ImportError`。
+- 如果未找到该属性，则引发 [`ImportError`](python-12-types-exceptions.zh_CN.md#api-ImportError)。
 
 - 否则的话，将对该值的引用存入当前命名空间，如果有 `as` 子句则使用其指定的名称，否则使用该属性的名称。
 
@@ -72,13 +72,13 @@ print(root, int(m.sqrt(9)))  # 12 3
 
 ## 5.2. 模块的初始化
 
-当一个模块首次被导入时，Python 会搜索该模块，如果找到就创建一个模块对象并初始化它。如果指定名称的模块未找到，则会引发 `ImportError`。
+当一个模块首次被导入时，Python 会搜索该模块，如果找到就创建一个模块对象并初始化它。如果指定名称的模块未找到，则会引发 [`ImportError`](python-12-types-exceptions.zh_CN.md#api-ImportError)。
 
 在计算器的文件列表中运行脚本会以模块名执行脚本。例如，运行 `main.py` 时，`__name__` 为 `"main"`。执行到函数定义时创建函数，执行到调用表达式时才进入函数体。仅在 `__name__ == "__main__"` 时调用的入口在此环境中不会运行。
 
 `from m import x` 在导入方创建绑定。此后对 `m.x` 重新赋值不会更新该绑定。循环导入可能在另一个模块完成初始化之前访问它的属性。
 
-把输入、绘图和输出放到入口脚本里，可以控制这些操作发生的时机。公用模块顶层的一条 `input()` 在首次导入时就会等待输入，即使调用者只打算使用其中一个计算函数。默认参数的表达式同样在执行[函数定义](python-08-functions.zh_CN.md#section-1)时求值。
+把输入、绘图和输出放到入口脚本里，可以控制这些操作发生的时机。公用模块顶层的一条 [`input()`](python-11-builtins.zh_CN.md#api-input) 在首次导入时就会等待输入，即使调用者只打算使用其中一个计算函数。默认参数的表达式同样在执行[函数定义](python-08-functions.zh_CN.md#section-1)时求值。
 
 循环导入尤其容易受到定义顺序的影响。假定 `a.py` 先从 `b` 导入 `plot`，随后才定义 `scale`。如果 `b.py` 的第一行是 `from a import scale`，此时 `a` 还没有执行到 `scale` 的定义。把 `scale` 移到独立的 `units.py`，让两个模块都从 `units` 导入它，就能解除相互依赖。
 
@@ -195,4 +195,4 @@ load
 | `twice(3)` 引发 `NameError` | 检查当前代码块绑定的是 `arith`、`twice` 还是别名。 |
 | 结果仍和修改前相同 | 保存依赖文件，退出原有 SHELL，确认发送目标后重新运行入口。 |
 
-`ImportError` 还可能来自模块体中更深的一层导入。例如 `main` 导入 `curve`，`curve` 又导入 `units`。即使 `curve.py` 在存储闪存中，缺少 `units.py` 也会使入口文件中的导入操作失败。此时异常报告中的 `curve.py` 行号指向真正需要补齐的依赖，详见[怎样读懂一句错误信息](python-faq.zh_CN.md#section-1)。
+[`ImportError`](python-12-types-exceptions.zh_CN.md#api-ImportError) 还可能来自模块体中更深的一层导入。例如 `main` 导入 `curve`，`curve` 又导入 `units`。即使 `curve.py` 在存储闪存中，缺少 `units.py` 也会使入口文件中的导入操作失败。此时异常报告中的 `curve.py` 行号指向真正需要补齐的依赖，详见[怎样读懂一句错误信息](python-faq.zh_CN.md#section-1)。

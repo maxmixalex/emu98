@@ -3,6 +3,7 @@
 #include "emu98/cpu_state.hpp"
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -148,9 +149,33 @@ struct BasicLocation {
     u32 offset, line;
     bool end;
 };
+// Interpreter conditions are debugger state. Evaluation reads the innermost
+// guest frame or the calculator's real BASIC scalars without running guest code.
+struct SourceCondition {
+    std::string expression;
+    bool hit_count = false;
+    bool valid() const;
+    bool matches(const Machine& machine, bool python) const;
+    bool failed(u64 cycle) const {
+        return error_cycle_ == cycle;
+    }
+    bool operator==(const SourceCondition& other) const {
+        return expression == other.expression && hit_count == other.hit_count;
+    }
+    SourceCondition() = default;
+    SourceCondition(std::string text, bool count = false)
+        : expression(std::move(text)), hit_count(count) {}
+
+  private:
+    mutable u64 hits_ = 0;
+    mutable std::optional<u64> last_cycle_, error_cycle_;
+    mutable bool matched_ = false;
+};
+using SourceConditions = std::map<u32, SourceCondition>;
 struct BasicBreakpoint {
     std::string program, digest;
     u32 offset;
+    SourceCondition condition{};
     bool operator==(const BasicBreakpoint&) const = default;
 };
 enum class BasicStep : u8 { resume, into, over, out };
@@ -203,6 +228,7 @@ struct PythonVariable {
 struct PythonScript {
     std::string file, source;
     std::vector<u32> breakpoints;
+    SourceConditions conditions{};
 };
 // The inherited fields describe the displayed frame. The remaining scripts
 // retain independent source maps and line breakpoints, even before import.

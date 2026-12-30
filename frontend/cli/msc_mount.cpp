@@ -111,7 +111,7 @@ bool device_number(HANDLE handle, DWORD& number) {
 }
 class NativeMount {
   public:
-    explicit NativeMount(const std::filesystem::path& path) {
+    explicit NativeMount(const std::filesystem::path& path, bool readonly) : readonly_(readonly) {
         // Microsoft VHD provider GUID (virtdisk.h). Defining it locally avoids
         // relying on an SDK-specific external GUID definition at link time.
         constexpr GUID microsoft{
@@ -120,9 +120,9 @@ class NativeMount {
         OPEN_VIRTUAL_DISK_PARAMETERS open{};
         open.Version = OPEN_VIRTUAL_DISK_VERSION_1;
         open.Version1.RWDepth = 1;
-        const auto access =
-            VIRTUAL_DISK_ACCESS_MASK(VIRTUAL_DISK_ACCESS_ATTACH_RW | VIRTUAL_DISK_ACCESS_DETACH |
-                                     VIRTUAL_DISK_ACCESS_GET_INFO);
+        const auto access = VIRTUAL_DISK_ACCESS_MASK(
+            (readonly ? VIRTUAL_DISK_ACCESS_ATTACH_RO : VIRTUAL_DISK_ACCESS_ATTACH_RW) |
+            VIRTUAL_DISK_ACCESS_DETACH | VIRTUAL_DISK_ACCESS_GET_INFO);
         require_win(OpenVirtualDisk(&type, path.c_str(), access, OPEN_VIRTUAL_DISK_FLAG_NONE, &open,
                                     disk_.out()),
                     "OpenVirtualDisk");
@@ -130,8 +130,10 @@ class NativeMount {
         attach.Version = ATTACH_VIRTUAL_DISK_VERSION_1;
         // No permanent lifetime: closing our last handle also detaches on
         // cancellation or an exception. The staging file itself is retained.
-        require_win(AttachVirtualDisk(disk_.get(), nullptr, ATTACH_VIRTUAL_DISK_FLAG_NONE, 0,
-                                      &attach, nullptr),
+        require_win(AttachVirtualDisk(disk_.get(), nullptr,
+                                      readonly ? ATTACH_VIRTUAL_DISK_FLAG_READ_ONLY
+                                               : ATTACH_VIRTUAL_DISK_FLAG_NONE,
+                                      0, &attach, nullptr),
                     "AttachVirtualDisk");
     }
 
@@ -176,7 +178,7 @@ class NativeMount {
                 wchar_t kind[32]{};
                 if (GetVolumeInformationW(root.c_str(), nullptr, 0, nullptr, nullptr, nullptr, kind,
                                           32) &&
-                    std::wstring_view(kind) == L"FAT")
+                    (std::wstring_view(kind) == L"FAT" || std::wstring_view(kind) == L"FAT32"))
                     return std::filesystem::path(root);
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -201,9 +203,9 @@ class NativeMount {
                 throw Fault("Cannot identify the attached MSC staging disk");
         }
         {
-            Handle mounted(CreateFileW(volume.c_str(), GENERIC_READ | GENERIC_WRITE,
-                                       FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                                       0, nullptr));
+            Handle mounted(CreateFileW(
+                volume.c_str(), readonly_ ? GENERIC_READ : (GENERIC_READ | GENERIC_WRITE),
+                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
             DWORD number = 0;
             if (!mounted.valid() || !device_number(mounted.get(), number) || number != wanted)
                 throw Fault("MSC staging volume changed before dismount");
@@ -221,7 +223,7 @@ class NativeMount {
                     require_win(error, "Lock staging volume");
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
-            if (!FlushFileBuffers(mounted.get()))
+            if (!readonly_ && !FlushFileBuffers(mounted.get()))
                 require_win(GetLastError(), "Flush staging volume");
             if (!DeviceIoControl(mounted.get(), FSCTL_DISMOUNT_VOLUME, nullptr, 0, nullptr, 0,
                                  &returned, nullptr))
@@ -232,6 +234,7 @@ class NativeMount {
     }
 
   private:
+    bool readonly_;
     Handle disk_;
 };
 #endif
@@ -264,6 +267,23 @@ std::shared_ptr<const unsigned> reserve_msc_mount_id() {
 #endif
 }
 
+bool visit_host_volume(const std::filesystem::path& path, bool manual, bool readonly,
+                       const std::function<bool(const std::filesystem::path&)>& confirm) {
+#ifdef _WIN32
+    if (!manual) {
+        NativeMount mount(path, readonly);
+        const bool commit = confirm(mount.drive_root());
+        mount.detach();
+        return commit;
+    }
+#else
+    (void)readonly;
+    if (!manual)
+        throw Fault("Automatic system mounting is currently available on Windows only");
+#endif
+    return confirm(path);
+}
+
 std::optional<std::vector<u8>>
 edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, bool manual,
                    const std::function<bool(const std::filesystem::path&)>& confirm,
@@ -292,17 +312,7 @@ edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, 
         }
     } cleanup{absolute};
     for (;;) {
-        bool commit = false;
-#ifdef _WIN32
-        if (!manual) {
-            NativeMount mount(absolute);
-            commit = confirm(mount.drive_root());
-            mount.detach();
-        } else
-#endif
-        {
-            commit = confirm(absolute);
-        }
+        const bool commit = visit_host_volume(absolute, manual, false, confirm);
         if (!commit)
             return std::nullopt;
         // Release the VHD handle before exclusive readback. Keep the original

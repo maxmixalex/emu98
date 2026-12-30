@@ -1,4 +1,5 @@
 #include "emu98/session.hpp"
+#include "emu98/msc_mount.hpp"
 #include "emu98/sd_catalog.hpp"
 #include <algorithm>
 #include <chrono>
@@ -701,6 +702,37 @@ void external_media_fault(const std::filesystem::path& path, bool writing) {
               << " fault, completed-sector accounting and eject/reinsert\n";
 }
 #endif
+void sd_mount(const std::filesystem::path& dir) {
+    auto rom = fixture();
+    std::copy_n(std::array<u8, 4>{0xaf, 0xfe, 0, 9}.begin(), 4, rom.begin());
+    Session session(std::make_unique<Machine>(rom));
+    const auto source = dir / "card.img", staged = dir / "mounted.vhd";
+    FileSdImage::create(source, 16 * mib);
+    session.configure_file_sd(FileSdImage::open(source, true));
+    auto* card = session.machine().sd();
+    const auto digest = card->media_digest();
+    const auto generation = session.media_generation();
+    stage_sd_mount(*card, staged);
+    check(!session.apply_sd_mount(staged, generation, digest), "Unchanged mount");
+    {
+        SdController host(FileSdImage::open(staged, true));
+        const std::array<SdEditRequest, 1> request{
+            {{SdEdit::import_file, {u"NEW.TXT"}, {}, {1, 2, 3}, {}}}};
+        edit_sd_files(host, request);
+    }
+    rejects([&] { session.apply_sd_mount(staged, generation + 1, digest); });
+    rejects([&] { session.apply_sd_mount(staged, generation, "wrong"); });
+    check(card->media_digest() == digest, "Staged writes leave the card untouched");
+    check(session.apply_sd_mount(staged, generation, digest), "Apply staged SD mount");
+    session.configure_sd({}, false);
+    session.configure_file_sd(FileSdImage::open(source, false));
+    check(extract(*session.machine().sd(), {u"NEW.TXT"}, 3) == std::vector<u8>({1, 2, 3}),
+          "SD mount persisted to original RAW card");
+    rejects([&] {
+        session.apply_sd_mount(staged, session.media_generation(),
+                               session.machine().sd()->media_digest());
+    });
+}
 void maximum_media(const std::filesystem::path& path) {
     constexpr u64 size = 32ull * 1024 * mib;
     FileSdImage::create(path, size);
@@ -733,6 +765,7 @@ int main() {
         file_edits(temp.path / "edit.vhd", 32 * mib);
         file_edits(temp.path / "edit32.img", 4ull * 1024 * mib);
         session_sd_edit();
+        sd_mount(temp.path);
         convert_media(temp.path);
         reject_containers(temp.path);
         large_media(temp.path / "large.img");

@@ -365,6 +365,9 @@ QString import_resource_file(const QString& source, const QString& category) {
     check(QFile::copy(source, path), "Cannot copy personalization resource");
     return reference;
 }
+bool resource_filename_allowed(const QString& category, const QString& name) {
+    return valid_name(name + suffix(category), category);
+}
 QString rename_resource_file(const QString& reference, const QString& name) {
     check(reference.startsWith(QStringLiteral("data:user/")), "Cannot rename a built-in resource");
     const auto category = reference.mid(10).section(QLatin1Char('/'), 0, 0);

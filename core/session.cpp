@@ -158,6 +158,45 @@ void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
     machine().configure_file_sd(std::move(image));
     ++media_generation_;
 }
+bool Session::apply_sd_mount(const std::filesystem::path& path, u64 generation,
+                             const std::string& digest) {
+    auto& m = machine();
+    require_legacy_storage(m);
+    if (!m.sd_ || !m.sd_->present() || !m.sd_->writable() || m.sd_->busy() || m.serial_attached() ||
+        (m.usb() && m.usb()->attached()) || generation != media_generation_ ||
+        m.sd_->media_digest() != digest)
+        throw Fault("SD card changed during the mount");
+    auto& original = *m.sd_;
+    auto file = FileSdImage::open(path, false);
+    if (file->format() != SdImageFormat::FixedVhd || file->size() != original.capacity())
+        throw Fault("Invalid mounted SD image");
+    const SdController edited(std::move(file));
+    (void)read_sd_catalog(edited);
+    (void)read_sd_volume_usage(edited);
+    // Stream the logical disk. Only changed sectors and their rollback data
+    // must be resident, even for a multi-gigabyte card.
+    SdSectorChanges changes;
+    constexpr std::size_t chunk = 1024 * 1024;
+    std::vector<u8> before(chunk), after(chunk);
+    for (u64 offset = 0; offset < original.capacity(); offset += chunk) {
+        original.read_media(offset, before);
+        edited.read_media(offset, after);
+        if (before == after)
+            continue;
+        for (std::size_t index = 0; index < chunk; index += 512) {
+            const auto block = std::span(after).subspan(index, 512);
+            if (std::ranges::equal(block, std::span(before).subspan(index, 512)))
+                continue;
+            std::ranges::copy(block, changes[(offset + index) / 512].begin());
+        }
+    }
+    if (changes.empty())
+        return false;
+    original.apply_media_changes(changes);
+    ++media_generation_;
+    m.reinsert_sd();
+    return true;
+}
 void Session::edit_sd(std::span<const SdEditRequest> requests,
                       const std::function<bool()>& cancelled,
                       const std::function<void(std::size_t)>& staged) {

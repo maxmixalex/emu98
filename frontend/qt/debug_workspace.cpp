@@ -1,3 +1,4 @@
+#include "validated_input.hpp"
 #include "resource_library.hpp"
 #include "debug_workspace.hpp"
 #include "python_project.hpp"
@@ -32,6 +33,8 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QScrollBar>
+#include <QTextBlock>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScopeGuard>
@@ -267,8 +270,27 @@ QString dump(u32 address, std::span<const u8> bytes) {
     return text;
 }
 void update_text(QPlainTextEdit* view, const QString& text) {
-    if (view->toPlainText() != text)
+    if (view->toPlainText() == text)
+        return;
+    auto* vertical = view->verticalScrollBar();
+    const int x = view->horizontalScrollBar()->value();
+    const int top = vertical->value();
+    const bool follow = top == vertical->maximum() && !view->textCursor().hasSelection();
+    // Keep a stable reading window even when an entire ring has rolled
+    // over between two polls. Scrolling to the end resumes live updates.
+    if (!follow && !text.isEmpty()) {
+        const auto previous = view->document()->findBlockByNumber(top).text();
+        if (!previous.isEmpty() && !text.contains(previous))
+            return;
+        if (view->textCursor().hasSelection())
+            return;
         view->setPlainText(text);
+        vertical->setValue(int(QStringView(text).left(text.indexOf(previous)).count('\n')));
+    } else {
+        view->setPlainText(text);
+        vertical->setValue(vertical->maximum());
+    }
+    view->horizontalScrollBar()->setValue(x);
 }
 } // namespace
 
@@ -818,12 +840,6 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     capture_instructions_->setObjectName(QStringLiteral("debug-capture-instructions"));
     trace_row->addWidget(capture_instructions_);
     auto* clear_trace = button(trace_row, "Clear trace", "clear-instruction-trace");
-    auto* clear_all = button(trace_row, "Clear all traces", "clear-all-traces");
-    QObject::connect(clear_all, &QPushButton::clicked, &window_, [this] {
-        if (available())
-            window_.runtime_.call([](Session& session) { session.machine().clear_trace(); });
-        refresh();
-    });
     auto* trace_fields = form(execution_layout);
     trace_count_ = field(trace_fields, "Records");
     trace_dropped_ = field(trace_fields, "Overwritten");
@@ -1740,9 +1756,18 @@ void DebugWorkspace::edit_string() {
     const auto entry = strings_[std::size_t(string_table_->currentRow())];
     const auto raw = QByteArray::fromHex(QByteArray::fromStdString(entry.hex));
     bool ok = false;
-    const auto value = QInputDialog::getText(
+    const auto value = input_name(
         &window_, ui("Edit…"), ui("Same-length printable ASCII (%1 bytes)").arg(entry.bytes),
-        QLineEdit::Normal, QString::fromLatin1(raw), &ok);
+        QString::fromLatin1(raw), &ok,
+        [&](const QString& text) {
+            return text.size() == qsizetype(entry.bytes) &&
+                           std::ranges::all_of(
+                               text,
+                               [](QChar ch) { return ch.unicode() >= 32 && ch.unicode() <= 126; })
+                       ? QString{}
+                       : ui("Same-length printable ASCII (%1 bytes)").arg(entry.bytes);
+        },
+        {}, InputKind::literal);
     if (!ok)
         return;
     try {
@@ -1906,9 +1931,17 @@ void DebugWorkspace::edit_port() {
             return;
         const auto& port = ports[std::size_t(row)];
         bool ok = false;
-        const auto value = QInputDialog::getText(
-            &window_, ui("Edit selected port…"), QString::fromStdString(port.name),
-            QLineEdit::Normal, hx(port.value, int(port.width * 2)), &ok);
+        const auto value =
+            input_name(&window_, ui("Edit selected port…"), QString::fromStdString(port.name),
+                       hx(port.value, int(port.width * 2)), &ok, [&](const QString& text) {
+                           try {
+                               if ((u64(address_of(text)) >> (port.width * 8)) != 0)
+                                   return ui("Invalid port value");
+                           } catch (const std::exception& e) {
+                               return localized_error(e.what());
+                           }
+                           return QString{};
+                       });
         if (!ok)
             return;
         const auto number = address_of(value);

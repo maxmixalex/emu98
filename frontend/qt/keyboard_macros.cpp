@@ -1,3 +1,5 @@
+#include "validated_input.hpp"
+#include "desktop_shell.hpp"
 #include "editor_tools.hpp"
 #include "workbench.hpp"
 #include "faceplate.hpp"
@@ -155,7 +157,60 @@ CalculatorWindow::MacroRecipe CalculatorWindow::read_macro(const QString& path) 
     return result;
 }
 
+void CalculatorWindow::update_activity() {
+    const bool recording_gif = gif_.has_value();
+    if (macro_indicator_) {
+        macro_indicator_->setVisible(recording_keys_);
+        gif_indicator_->setVisible(recording_gif);
+        recording_space_->setVisible((recording_keys_ || recording_gif) && !playback_);
+    }
+    QStringList parts;
+    if (recording_keys_)
+        parts << QStringLiteral("● ") + ui("Recording macro");
+    if (recording_gif)
+        parts << QStringLiteral("● ") + ui("Recording GIF");
+    if (playback_)
+        parts << QStringLiteral("▶ ") + ui("Macro playback");
+    if (observation().loaded)
+        parts << (source_.isEmpty() ? ui("Virtual calculator") : QFileInfo(source_).fileName());
+    parts << QStringLiteral("Emu98");
+    const auto title = parts.join(QStringLiteral(" - "));
+    if (windowTitle() != title)
+        setWindowTitle(title);
+}
+
 void CalculatorWindow::build_keyboard_menu(QMenu* menu) {
+    auto* toolbar = findChild<QToolBar*>(QStringLiteral("emulation-toolbar"));
+    auto* space = new QWidget(toolbar);
+    space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    recording_space_ = toolbar->addWidget(space);
+    recording_space_->setVisible(false);
+    const auto indicator = [this, toolbar](const QString& id, const QString& name,
+                                           const QString& tip, auto action) {
+        auto* button = new QToolButton(toolbar);
+        button->setObjectName(id);
+        button->setText(name);
+        button->setIcon(macro_icon(palette(), true));
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setToolTip(tip);
+        button->setAccessibleName(tip);
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setAutoRaise(true);
+        connect(button, &QToolButton::clicked, this, action);
+        auto* item = toolbar->addWidget(button);
+        item->setVisible(false);
+        return item;
+    };
+    macro_indicator_ = indicator(QStringLiteral("macro-record-stop"), ui("Recording macro"),
+                                 ui("Stop and save macro…"), [this] {
+                                     if (recording_keys_)
+                                         toggle_record_keys();
+                                 });
+    gif_indicator_ = indicator(QStringLiteral("gif-record-stop"), ui("Recording GIF"),
+                               ui("Stop GIF recording"), [this] {
+                                   if (gif_)
+                                       stop_gif();
+                               });
     menu->setObjectName(QStringLiteral("keyboard-menu"));
     menu->setIcon(macro_icon(palette()));
     auto* divider = menu->addSeparator();
@@ -250,6 +305,7 @@ void CalculatorWindow::toggle_record_keys() {
         if (!observation().running)
             set_running(true);
         recording_keys_ = true;
+        update_activity();
         note(ui("Recording keyboard macro…"));
         return;
     }
@@ -261,6 +317,7 @@ bool CalculatorWindow::finish_recording(bool leaving) {
         return true;
     const auto finish = [this] {
         recording_keys_ = false;
+        update_activity();
         recording_full_ = false;
         recording_.clear();
         return true;
@@ -281,8 +338,7 @@ bool CalculatorWindow::finish_recording(bool leaving) {
             return finish();
     }
     for (;;) {
-        const auto name =
-            QInputDialog::getText(this, ui("Stop and save macro…"), ui("Name")).trimmed();
+        const auto name = input_name(this, ui("Stop and save macro…"), ui("Name")).trimmed();
         if (name.isEmpty()) {
             if (!leaving &&
                 QMessageBox::question(this, ui("Keyboard macros"), ui("Discard the recording?"),
@@ -417,7 +473,8 @@ void CalculatorWindow::show_playback(const QString& title) {
     connect(stop, &QToolButton::clicked, this, [this] { release_inputs(); });
     row->addWidget(stop);
     update_playback(playing_.front().step);
-    playback_action_ = toolbar->addWidget(playback_);
+    playback_action_ = toolbar->insertWidget(recording_space_, playback_);
+    update_activity();
     playback_->show();
 }
 void CalculatorWindow::update_playback(int line) {
@@ -451,7 +508,10 @@ void CalculatorWindow::close_playback() {
         playback_action_->deleteLater();
     }
     playback_action_ = nullptr;
-    playback_ = nullptr;
+    if (playback_) {
+        playback_ = nullptr;
+        update_activity();
+    }
     if (keypad_shade_) {
         if (auto* face = dynamic_cast<Faceplate*>(keypad_shade_->parentWidget()))
             face->shade_legends(false);
@@ -888,8 +948,7 @@ void CalculatorWindow::manage_macros(bool play) {
     dialog.setWindowTitle(ui("Keyboard macros") + QStringLiteral(" - Emu98"));
     dialog.setWindowFlag(Qt::WindowMaximizeButtonHint);
     dialog.setSizeGripEnabled(true);
-    dialog.resize(QSize(940, 640).boundedTo(
-        (screen()->availableGeometry().size() - QSize(48, 64)).expandedTo(QSize(400, 300))));
+    size_desktop_window(dialog, {670, 420}, {940, 640});
     auto* outer = new QHBoxLayout(&dialog);
     auto* left = new QVBoxLayout;
     outer->addLayout(left);
@@ -1297,8 +1356,13 @@ void CalculatorWindow::manage_macros(bool play) {
         connect(control, &QPushButton::clicked, &dialog, checked_action(fn, needs_check));
     };
     const auto ask_name = [&](const QString& initial = QString{}) {
-        return QInputDialog::getText(&dialog, ui("Keyboard macros"), ui("Name"), QLineEdit::Normal,
-                                     initial)
+        return input_name(&dialog, ui("Keyboard macros"), ui("Name"), initial, nullptr,
+                          [&](const QString& name) {
+                              return !initial.isEmpty() &&
+                                             !resource_filename_allowed(category, name.trimmed())
+                                         ? ui("Invalid name")
+                                         : QString{};
+                          })
             .trimmed();
     };
     const auto create_file = [&](const QString& script) {

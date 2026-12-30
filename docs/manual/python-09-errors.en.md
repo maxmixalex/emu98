@@ -28,9 +28,9 @@ for sample in ([9, 5, 8], [4], []):
         print("No data")
 ```
 
-The three output lines are `4`, `0` and `No data`. In the third call, `raise` ends the function before it calculates the maximum. The outer `print` call never starts.
+The three output lines are `4`, `0` and `No data`. In the third call, `raise` ends the function before it calculates the maximum. The outer [`print`](python-11-builtins.en.md#api-print) call never starts.
 
-An exception handler can translate a low-level failure into an exception meaningful to the caller. Outer handlers match the new type. `raise ... from ...` allows an explicit source exception. Here a missing field becomes a `ValueError` identifying the field.
+An exception handler can translate a low-level failure into an exception meaningful to the caller. Outer handlers match the new type. `raise ... from ...` allows an explicit source exception. Here a missing field becomes a [`ValueError`](python-12-types-exceptions.en.md#api-ValueError) identifying the field.
 
 ```python
 def period(record):
@@ -47,7 +47,7 @@ except ValueError as err:
 
 The arguments to the new exception supply the message. To log a failure while retaining the original exception type, use a bare `raise` as in [Exception propagation](python-09-errors.en.md#section-3).
 
-The form `raise ... from ...` can translate one exception to another. The new exception’s `args` contains its constructor arguments. Exceptions on the calculator do not expose `__cause__` or `__context__`. A field name needed by the caller can be passed to the new exception. A bare `raise` with no active exception raises `RuntimeError`.
+The form `raise ... from ...` can translate one exception to another. The new exception’s `args` contains its constructor arguments. Exceptions on the calculator do not expose `__cause__` or `__context__`. A field name needed by the caller can be passed to the new exception. A bare `raise` with no active exception raises [`RuntimeError`](python-12-types-exceptions.en.md#api-RuntimeError).
 
 <a id="section-2"></a>
 
@@ -65,9 +65,9 @@ except ZeroDivisionError:
     print("Zero")
 ```
 
-Entering `2` displays the quotient. With `0`, conversion succeeds but division raises `ZeroDivisionError`. With `2.5`, `int` cannot interpret the string as an integer. The first handler runs before any division takes place.
+Entering `2` displays the quotient. With `0`, conversion succeeds but division raises [`ZeroDivisionError`](python-12-types-exceptions.en.md#api-ZeroDivisionError). With `2.5`, [`int`](python-11-builtins.en.md#api-int) cannot interpret the string as an integer. The first handler runs before any division takes place.
 
-Control normally resumes after the entire `try` statement. To retry, put the prompt and conversion inside a loop. Protect only the conversion so that a `ValueError` in later calculations will not be reported as bad input.
+Control normally resumes after the entire `try` statement. To retry, put the prompt and conversion inside a loop. Protect only the conversion so that a [`ValueError`](python-12-types-exceptions.en.md#api-ValueError) in later calculations will not be reported as bad input.
 
 ```python
 while True:
@@ -116,7 +116,7 @@ The output is `Bad: ?` followed by `11`. In the second iteration the call on the
 
 If the `try` suite raises an exception, the interpreter examines the `except` clauses in order until one matches the exception class or a base class. An `except` clause without an expression must come last and matches any exception.
 
-The optional `else` suite runs if control leaves the `try` suite normally, without raising an exception or executing `return`, `continue` or `break`. Exceptions raised in `else` or in a handler are not caught by the handlers of the same `try` statement.
+The optional `else` suite runs if control leaves the `try` suite normally, without raising an exception or executing [`return`](python-06-statements.en.md#section-6), [`continue`](python-06-statements.en.md#section-7) or `break`. Exceptions raised in `else` or in a handler are not caught by the handlers of the same `try` statement.
 
 ```python
 def read_number(text):
@@ -132,7 +132,7 @@ print(read_number("7"), read_number("?"))  # 49 None
 
 **See also** [Built-in exceptions](python-12-types-exceptions.en.md) for the conditions that raise each exception.
 
-To handle several exceptions alike, supply a tuple of classes, as in `except (ValueError, IndexError):`. To inspect the exception object, use `except ValueError as err:` and refer to `err` in the handler. A bare `except:` must come last and may also intercept a user's `KeyboardInterrupt`.
+To handle several exceptions alike, supply a tuple of classes, as in `except (ValueError, IndexError):`. To inspect the exception object, use `except ValueError as err:` and refer to `err` in the handler. A bare `except:` must come last and may also intercept a user's [`KeyboardInterrupt`](python-12-types-exceptions.en.md#api-KeyboardInterrupt).
 
 | Where the exception occurs | Where the search continues |
 | --- | --- |
@@ -159,7 +159,7 @@ A name bound by `except ... as err` belongs to the current handling of the excep
 
 A `finally` clause specifies cleanup code. An unhandled exception from `try`, `except` or `else` is saved temporarily. Normal completion of `finally` re-raises the saved exception. If `finally` raises a new exception, that exception propagates.
 
-A `return` in `try` evaluates its expression, executes `finally` and then passes the saved value to the caller. An exception during cleanup prevents the original return.
+A [`return`](python-06-statements.en.md#section-6) in `try` evaluates its expression, executes `finally` and then passes the saved value to the caller. An exception during cleanup prevents the original return.
 
 ```python
 def result(log):
@@ -215,7 +215,7 @@ The reference saved by `return` points to the list created at entry. Appending c
 
 ## 8.8.6. Reading an exception report
 
-Start at the exception type on the last line. `TypeError` often indicates unsuitable operand types or a wrong argument count. `ValueError` signals an unacceptable value of a suitable type. Find the file and line that performed the operation. If its inputs came from a caller, follow the stack back to the argument’s origin.
+Start at the exception type on the last line. [`TypeError`](python-12-types-exceptions.en.md#api-TypeError) often indicates unsuitable operand types or a wrong argument count. [`ValueError`](python-12-types-exceptions.en.md#api-ValueError) signals an unacceptable value of a suitable type. Find the file and line that performed the operation. If its inputs came from a caller, follow the stack back to the argument’s origin.
 
 | Expression | Exception | Diagnosis |
 | --- | --- | --- |

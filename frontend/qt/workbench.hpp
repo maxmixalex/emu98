@@ -204,7 +204,7 @@ class CalculatorWindow final : public QMainWindow {
     void select_hotkeys(const QString& reference, bool remember);
     void rebuild_hotkey_menu(QMenu* menu);
     void preferences(const QString& editor_language = {});
-    void manage_layouts();
+    void manage_layouts(QString* pending = nullptr);
     void import_dropped_resources(const QStringList& paths);
     bool storage_drop_at(const QPoint& global) const;
     void dispatch_file_drop(QDropEvent& event, const QPoint& global, bool commit);
@@ -342,8 +342,8 @@ class CalculatorWindow final : public QMainWindow {
     std::map<std::string, unsigned> held_, manual_held_;
 
     void build_calculator();
-    void manage_skins();
-    void populate_skin_choices(QComboBox* choices);
+    bool manage_skins(QString* pending = nullptr);
+    QComboBox* populate_skin_choices(QComboBox* choices = nullptr);
     void build_actions();
     void build_docks();
     void update_actions();
@@ -395,6 +395,10 @@ class CalculatorWindow final : public QMainWindow {
     void show_playback(const QString& title);
     void update_playback(int step);
     void close_playback();
+    QAction* recording_space_ = nullptr;
+    QAction* macro_indicator_ = nullptr;
+    QAction* gif_indicator_ = nullptr;
+    void update_activity();
     QAction* playback_action_ = nullptr;
     QLabel* playback_label_ = nullptr;
     QWidget* playback_ = nullptr;
@@ -421,6 +425,8 @@ class CalculatorWindow final : public QMainWindow {
     QAction* sd_create_action_ = nullptr;
     QAction* sd_attach_action_ = nullptr;
     QAction* sd_readonly_action_ = nullptr;
+    void mount_sd();
+    QAction* sd_mount_action_ = nullptr;
     QAction* sd_export_action_ = nullptr;
     QAction* sd_eject_action_ = nullptr;
     bool save_flash();
