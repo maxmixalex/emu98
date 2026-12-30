@@ -105,6 +105,8 @@ Set the window with four numbers, lower endpoint first for each axis. Return the
 
 Use `"on"` and `"off"` to control axis visibility. Both return `None`. Use `"auto"` to calculate limits from the series and return the resulting list. Set the same explicit limits on separate plots when comparing experiments. Automatic scaling can make different amplitudes occupy similar heights.
 
+With horizontal limits `[0, 100]` and vertical limits `[0, 1]` the point `(50, 0.5)` lies at the center of the plotting area. Changing the horizontal limits to `[40, 60]` keeps it centered but spreads points one horizontal unit apart over five times the former distance. Labels use these same data coordinates.
+
 <a id="api-matplotlib.pyplot.grid"></a>
 
 `matplotlib.pyplot.grid(visible)`
@@ -122,6 +124,8 @@ Add a string at the data coordinates `(x, y)` and return `None`. Make space for 
 `matplotlib.pyplot.arrow(x, y, dx, dy)`
 
 Draw an arrow starting at `(x, y)` and ending at `(x + dx, y + dy)`. Return `None`. Given an endpoint `(u, v)`, pass the differences `u - x` and `v - y` as the last two arguments.
+
+For an arrow pointing to an observation, place the label above and to the left of the point and draw from near the label to the observation. A downward displacement gives a negative `dy`. Equal `dx` and `dy` can span different numbers of pixels when the two axes have different scales.
 
 <a id="api-matplotlib.pyplot.show"></a>
 

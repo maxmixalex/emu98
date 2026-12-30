@@ -297,7 +297,7 @@ int main() {
         try {
             runtime.call([](Session& s) { s.export_storage_batch({}); });
         } catch (const Fault& error) {
-            refused = std::string_view(error.what()) == "Storage export requires 1..64 files";
+            refused = std::string_view(error.what()) == "Storage export requires at least one file";
         }
         require(refused && runtime.observation().cpu.cycles == cycles + 2 &&
                     runtime.call([](Session& s) { return s.machine().cpu.cycles; }) == cycles + 2,

@@ -25,7 +25,7 @@ print(cp.get_pixel(64, 64))
 cp.show_screen()
 ```
 
-The first result is black, `(0, 0, 0)`. The second is `None` because row 64 is just outside the buffer. A successful display contains a horizontal mark nine pixels wide near the center. Check this small drawing before applying a coordinate transformation to a full data series.
+The first read picks up a black point `(0, 0, 0)` on the nine-pixel horizontal line near the center. The second returns `None` because the bottom row has coordinate 63. Since `get_pixel` reads the drawing buffer, both calls see the new drawing even though the two `print` statements come before `show_screen`.
 
 <a id="section-3"></a>
 
@@ -42,13 +42,25 @@ print()
 
 This prints `OISAC`. The excluded stop of −1 lets the traversal reach index 0. For the empty string the starting index is already −1, so the loop performs no indexing and the final call prints only a newline.
 
+To compare text with its reversal, work inward from both ends. In a string of odd length the middle character always equals itself and can be skipped. The loop needs just one index even for a long string.
+
+```python
+def palindrome(s):
+    for i in range(len(s) // 2):
+        if s[i] != s[-1-i]:
+            return False
+    return True
+
+print(palindrome("LEVEL"), palindrome("LEVER"))
+```
+
 <a id="section-4"></a>
 
 ## Why does a type-checked program raise ImportError?
 
 A `.pyi` stub describes an interface. Check whether the ROM supplies it or a matching `.py` implementation is available for transfer. The `typing` declarations support analysis only. These ROMs do not supply that module. See [static typing](python-16-types.en.md).
 
-If `scale.pyi` declares `convert` but `scale.py` is missing, the editor can still show the declaration. On the calculator, try `import scale` before testing `scale.convert(3, 2)`. A successful import followed by `AttributeError` means the module loaded without that member. Compare the deployed implementation with the declaration.
+If `scale.pyi` declares `convert`, the editor can display the name even when `scale.py` is missing. If `import scale` succeeds and evaluating `scale.convert` raises `AttributeError`, an executable module is present but lacks the attribute. The stub on the computer and the program in storage memory often come from different revisions.
 
 <a id="section-5"></a>
 

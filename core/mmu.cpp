@@ -1,7 +1,16 @@
 #include "emu98/mmu.hpp"
+#include <bit>
 
 namespace emu98 {
 namespace {
+// LRUI encodes the six pairwise comparisons of the four ITLB slots
+// (SH4AL-DSP sec. 7.2.5). Count how many slots are newer to obtain
+// the rank of a physical slot in the saved MRU list.
+constexpr u32 slot_mask[] = {0x38, 0x26, 0x15, 0x0b};
+constexpr u32 slot_used[] = {0x00, 0x20, 0x14, 0x0b};
+unsigned slot_rank(u32 control, unsigned slot) {
+    return unsigned(std::popcount(((control >> 26) ^ slot_used[slot]) & slot_mask[slot]));
+}
 u32 page_mask(const TlbEntry& e) {
     constexpr u32 masks[] = {0x3ff, 0xfff, 0xffff, 0xfffff};
     return masks[((e.data >> 6) & 2) | ((e.data >> 4) & 1)];
@@ -51,13 +60,21 @@ u32 Sh4Mmu::translate(u32 address, bool write, bool privileged, u32 pteh, u32 mm
     return 0xa0000000 | ((e.data & 0x1ffffc00 & ~mask) | (address & mask));
 }
 
-bool Sh4Mmu::instruction_miss() noexcept {
+bool Sh4Mmu::instruction_miss(u32* mmucr) noexcept {
     unsigned i = 0;
     while (i < instruction_.size() && instruction_[i] != last_)
         ++i;
     const bool miss = i == instruction_.size();
     if (miss)
         --i;
+    if (mmucr) {
+        for (unsigned slot = 0; slot < 4; ++slot) {
+            if (slot_rank(*mmucr, slot) == i) {
+                *mmucr = (*mmucr & ~(slot_mask[slot] << 26)) | (slot_used[slot] << 26);
+                break;
+            }
+        }
+    }
     for (; i > 0; --i)
         instruction_[i] = instruction_[i - 1];
     instruction_[0] = u8(last_);
@@ -68,13 +85,19 @@ void Sh4Mmu::invalidate_instruction(unsigned index) noexcept {
         if (i == index)
             i = 64;
 }
-u32 Sh4Mmu::write_control(u32 value) noexcept {
+u32 Sh4Mmu::write_control(u32 value, u32 previous) noexcept {
     hits_ = {};
     if (value & 4) {
         instruction_.fill(64);
         for (auto& e : entries_)
             e.data &= ~0x100u;
         value &= ~4u;
+    } else if ((value ^ previous) >> 26) {
+        // Writing LRUI changes the replacement order, not which pages
+        // occupy the four physical slots.
+        const auto before = instruction_;
+        for (unsigned slot = 0; slot < 4; ++slot)
+            instruction_[slot_rank(value, slot)] = before[slot_rank(previous, slot)];
     }
     enabled_ = (value & 1u) != 0;
     return value;

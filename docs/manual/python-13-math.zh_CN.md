@@ -122,6 +122,8 @@ OS 3.50 对 `math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太�
 
 返回 x 的正弦。`math.sin(0)` 为 `0.0`。若输入为度数 d，应先将其换算为 `d * math.pi / 180`。
 
+`math.pi` 是 π 的有限精度近似值，因而 `math.sin(math.pi)` 在 fx-9860GIII OS 3.50 上约为 `1.23e-16`。用整周的编号确定波形的零点，比把正弦值与零精确比较更合适。
+
 <a id="api-math.cos"></a>
 
 `math.cos(x)`
@@ -134,11 +136,15 @@ OS 3.50 对 `math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太�
 
 返回 x 的正切。`math.tan(math.pi / 4)` 近似为 1。正切在 π/2 的奇数倍处无定义，不能用返回值的大小判断是否恰好到达这些角度。
 
+例如，在 fx-9860GIII OS 3.50 上，`math.tan(math.pi / 2)` 返回约 `1.63e16`。若输入来自以整度表示的角，可在换算之前用 `d % 180 == 90` 判断是否正好落在极点。
+
 <a id="api-math.asin"></a>
 
 `math.asin(x)`
 
 返回 [−π/2, π/2] 内的反正弦。x 必须在 [−1, 1] 内。
+
+区间两端分别返回 −π/2 和 π/2 的近似值。`math.asin(0.5)` 约为 π/6。若所求角限制在 `[0, π]`，同一个正弦值通常还有另一个解 `math.pi - math.asin(x)`。
 
 <a id="api-math.acos"></a>
 
@@ -146,11 +152,15 @@ OS 3.50 对 `math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太�
 
 返回 [0, π] 内的反余弦。x 必须在 [−1, 1] 内。
 
+对相交于同一点的两个非零向量，可把点积除以两向量的长度之积，再取反余弦求夹角。结果不会给出从第一个向量转到第二个向量的旋转方向。要保留这个方向，可用带符号的叉积分量和点积作为 `atan2` 的两个实参。
+
 <a id="api-math.atan"></a>
 
 `math.atan(x)`
 
 返回 [−π/2, π/2] 内的反正切。
+
+对于有限实数，数学上的反正切严格介于两个端点之间。`math.atan(1)` 为 π/4 的近似值，`math.atan(-1)` 的符号相反。输入是斜率时，正方向与反方向有相同斜率。已知两个坐标分量时，使用 `atan2` 可区别这两个方向。
 
 <a id="api-math.atan2"></a>
 
@@ -174,7 +184,21 @@ print(round(angle * 180 / math.pi))  # 135
 
 若显示时要求方向角非负，可先换算为度，再用 `degrees % 360` 归一化。按此约定，−90 度变成 270 度。若使用 `math.fmod` 则会保留负号。
 
-两个参数均为零时，方向没有定义。Graph 35+E II 的 OS 3.50 对 `math.atan2(0, 0)` 引发 `ValueError`。求向量方向前可以先用 `if x or y:` 排除零向量。
+两个参数均为零时，方向没有定义。Graph 35+E II 和 fx-9860GIII 的 OS 3.50 对 `math.atan2(0, 0)` 引发 `ValueError`。求向量方向前可以先用 `if x or y:` 排除零向量。
+
+下例计算从平面向量 `(a, b)` 到 `(c, d)` 的有向角。行列式 `a*d - b*c` 给出转向的符号，点积 `a*c + b*d` 区分锐角和钝角。两者含有相同的长度因子，无须分别对向量作归一化。
+
+```python
+import math
+
+def turn(a, b, c, d):
+    if (a == b == 0) or (c == d == 0):
+        raise ValueError("zero vector")
+    return math.atan2(a*d - b*c, a*c + b*d)
+
+print(round(180 * turn(1, 0, -1, 1) / math.pi))  # 135
+print(round(180 * turn(0, 1, 1, 0) / math.pi))   # -90
+```
 
 <a id="section-4"></a>
 
@@ -186,11 +210,15 @@ print(round(angle * 180 / math.pi))  # 135
 
 返回双曲正弦，其定义为 `(exp(x) - exp(-x)) / 2`。它是奇函数，在零点取值为 0。
 
+在原点附近，`sinh(x)` 与 `x` 很接近。用两个分别算出的指数值相减会使舍入误差相对于差值变大。计算双曲正弦时可直接调用这个函数。
+
 <a id="api-math.cosh"></a>
 
 `math.cosh(x)`
 
 返回双曲余弦，其定义为 `(exp(x) + exp(-x)) / 2`。它是偶函数，在零点取得最小值 1。
+
+均匀悬链线的一种写法是 `y = a * math.cosh(x / a)`，其中 `a > 0`。最低点在 `(0, a)`。以最低点作为高度零点时，改用 `a * (math.cosh(x / a) - 1)`。
 
 <a id="api-math.tanh"></a>
 
@@ -218,6 +246,8 @@ print(abs(math.tanh(x) - s/c) < 0.0001)
 `math.pi`
 
 圆周率 π 的浮点近似值。
+
+一整周为 `2 * math.pi` 弧度。弧度换算成度可用 `r * 180 / math.pi`，度换算成弧度可用 `d * math.pi / 180`。`math` 三角函数用弧度，Graph 35+E II 的 `turtle` 转向函数用度。
 
 <a id="api-math.e"></a>
 

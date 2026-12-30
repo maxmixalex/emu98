@@ -137,6 +137,8 @@ A divisor or modulus is zero.
 
 Integer division, true division and integer remainder all require a nonzero divisor. When averaging a filtered sample, check the number of accepted items before dividing. A nonempty original list can still leave no accepted items.
 
+The change of base in `math.log(x, 1)` divides by `log(1)` and can also raise this exception. On fx-9860GIII OS 3.50 the exception from `math.fmod(x, 0)` is `ValueError`. See [math](python-13-math.en.md#section-6) for argument domains.
+
 <a id="api-OverflowError"></a>
 
 `OverflowError`
@@ -168,6 +170,8 @@ For a nonempty list of length `n` the valid single indices extend from `-n` thro
 A requested mapping key is absent.
 
 The key `"1"` differs from the integer key `1`. Convert input before looking up a numeric key. A missing element passed to `set.remove` also raises this exception.
+
+For an optional key, `d.get(k)` returns `None` on absence. Use `k in d` to distinguish an absent key from a stored `None`. The operation `d.pop(k)` also requires an existing key unless a second positional argument supplies a fallback.
 
 <a id="api-TypeError"></a>
 

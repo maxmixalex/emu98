@@ -13,7 +13,6 @@ namespace emu98 {
 namespace {
 constexpr u32 ram_alias = 0x80000000u;
 constexpr std::size_t descriptor_size = 16, file_header_size = 20, program_prefix = 10;
-constexpr std::size_t max_programs = 512;
 constexpr std::string_view runmat_name{"@RUNMAT\0", 8}, main_name{"main\0\0\0\0", 8},
     work_name{"@APLWORK", 8};
 
@@ -63,7 +62,8 @@ struct ProgramView {
     u32 address;
     std::span<const u8> code; // includes native NUL terminator
 };
-std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t root) {
+std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t root,
+                                  bool archive = false) {
     if (!directory_at(ram, base, root) || ram.size() - root < file_header_size)
         return {};
     const auto group = ram.subspan(root);
@@ -72,8 +72,7 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
     if (word(group, 16) != 0xc7000093u)
         return {};
     const auto headers = std::size_t(word(group, 8));
-    if (!headers || headers % file_header_size || headers > group.size() ||
-        headers / file_header_size > max_programs)
+    if (!headers || headers % file_header_size || headers > group.size())
         return {};
     std::vector<ProgramView> result;
     std::size_t expected = headers;
@@ -87,8 +86,8 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
             size % 4 || offset > limit || size > limit - offset)
             return {};
         expected += size;
-        // Only expose unprotected, normal BASIC programs with a valid name.
-        // BASE programs and unrecognized name encodings are left untouched.
+        // Protected and BASE programs may be copied as opaque records, but are
+        // never exposed as source code to the program debugger.
         const auto name = group.subspan(i, 8);
         const auto stop = std::ranges::find(name, u8(0));
         if (stop == name.begin() ||
@@ -97,7 +96,8 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
             !std::all_of(stop, name.end(), [](u8 c) { return c == 0; }))
             continue;
         const auto payload = group.subspan(offset, size);
-        if (std::ranges::any_of(payload.first(program_prefix), [](u8 c) { return c != 0; }))
+        if (!archive &&
+            std::ranges::any_of(payload.first(program_prefix), [](u8 c) { return c != 0; }))
             continue;
         const auto source = payload.subspan(program_prefix);
         std::size_t end = 0;
@@ -139,7 +139,7 @@ std::vector<MainObjectView> main_objects(std::span<const u8> ram, u32 base, std:
         return {};
     const auto count = std::size_t(half(ram, descriptor + 12));
     const auto group = ram.subspan(start, end - start);
-    if (count > 512 || count * file_header_size > group.size())
+    if (count * file_header_size > group.size())
         return {};
     std::vector<MainObjectView> result;
     std::size_t expected = count * file_header_size;
@@ -572,7 +572,7 @@ std::vector<StorageFile> Machine::main_memory_files() const {
             result.push_back(main_archive("ALPHAMEM.g1m", "ALPHA MEM", "$GLOBAL", alpha, 0,
                                           ram.subspan(start, 696)));
     }
-    for (const auto& program : programs(ram, base, *root)) {
+    for (const auto& program : programs(ram, base, *root, true)) {
         const auto start = std::size_t(program.address - base) - program_prefix;
         // The validated name is the first field of the native record.
         const auto header = std::size_t(program.native_name.data() - ram.data());
@@ -596,13 +596,32 @@ std::vector<StorageFile> Machine::main_memory_files() const {
             break;
         const std::string folder(bytes.begin(), stop);
         for (const auto& object : main_objects(ram, base, *root, index)) {
-            if ((object.tag >> 24) != 0xd4 || object.id.empty() ||
+            if (((object.tag >> 24) != 0xd4 && folder != "@REV2") || object.id.empty() ||
                 !std::ranges::all_of(object.id, printable))
                 continue;
             const auto* native_name = reinterpret_cast<const u8*>(object.id.data());
-            result.push_back(main_archive(object.id + ".g2m",
-                                          folder == "@RUNMAT" ? "SYSTEM" : folder, folder,
-                                          {native_name, object.id.size()}, 0xfe, object.payload));
+            if (folder == "@SSHEET" && object.id == "@SNAME")
+                continue; // OS's active sheet pointer
+            const bool capture = folder == "@REV2" && object.id.starts_with("CAPT");
+            std::string category = folder;
+            if (capture)
+                category = "CAPT " + object.id.substr(4);
+            else if (folder == "@RUNMAT" || folder == "@REV2")
+                category = "SYSTEM";
+            else if (folder == "@SSHEET")
+                category = "S-SHEET";
+            else if (folder == "@RECUR")
+                category = "RECURSION";
+            else if (folder == "@DYNA")
+                category = "DYNA MEM";
+            else if (folder == "@CONICS" || folder == "@TABLE" || folder == "@STAT" ||
+                     folder == "@EQUATION")
+                category = folder.substr(1);
+            else if (folder == "@FINANCE")
+                category = "FINANCIAL";
+            result.push_back(main_archive(object.id + (capture ? ".g1m" : ".g2m"), category, folder,
+                                          {native_name, object.id.size()},
+                                          folder == "@REV2" ? 0x0a : 0xfe, object.payload));
         }
     }
     for (const auto& object : main_objects(ram, base, *root)) {
@@ -614,6 +633,48 @@ std::vector<StorageFile> Machine::main_memory_files() const {
             result.push_back(detail::data_archive(type, object.id, object.payload));
             continue;
         }
+        const auto archive = [&](std::string_view category, u8 kind, bool g2 = false) {
+            const auto* native_name = reinterpret_cast<const u8*>(object.id.data());
+            result.push_back(main_archive(object.id + (g2 ? ".g2m" : ".g1m"), category, "main",
+                                          {native_name, object.id.size()}, kind, object.payload));
+        };
+        const auto& id = object.id;
+        if (object.tag == 0x85000002 && id.starts_with("STR")) {
+            archive("STRING " + id.substr(3), 4, true);
+            continue;
+        }
+        if (type == 6 && (id.starts_with("VCT_") || id == "MAT_ANS")) {
+            archive(id.substr(0, 3) + " " + id.substr(4), 6, id.starts_with("VCT_"));
+            continue;
+        }
+        if (type == 6 && (id.starts_with("SIML") || id.starts_with("POLY"))) {
+            archive("EQUATION", 6);
+            continue;
+        }
+        if (type == 5 && id == "0LIST0") {
+            archive("LIST ANS", 5);
+            continue;
+        }
+        if (type == 5 && (id == "VWIN" || id.starts_with("VMEM") || id == "LISTANS" ||
+                          id.starts_with("STATV"))) {
+            archive(id == "VWIN"             ? "Y=DATA"
+                    : id == "LISTANS"        ? "LIST ANS"
+                    : id.starts_with("VMEM") ? "V-WIN " + id.substr(4)
+                                             : "STAT",
+                    5);
+            continue;
+        }
+        if (object.tag == 0xc8000002) {
+            const bool recursion =
+                id.starts_with("AN") || id.starts_with("BN") || id.starts_with("CN");
+            archive(recursion ? "RECURSION" : "Y=DATA", 2);
+            // The native transfer representation sets bit 1 in byte 2 of
+            // each recursion formula header. The RAM directory stores it
+            // clear. Recreate the wire encoding without touching live RAM.
+            if (recursion && object.payload.size() >= 4)
+                result.back().data[76 + 2] |= 2;
+            continue;
+        }
         // Unknown record types are useful for inspection. Do not pass
         // their native RAM representation off as an interchange archive.
         result.push_back({object.id + ".bin", {object.payload.begin(), object.payload.end()}});
@@ -622,7 +683,7 @@ std::vector<StorageFile> Machine::main_memory_files() const {
 }
 
 std::vector<StorageFile> Session::main_memory_files() const {
-    return main_records(false);
+    return main_records(true);
 }
 
 // The direct catalog covers only records with a one-to-one USB projection.
@@ -702,6 +763,7 @@ std::vector<StorageFile> Session::main_records(bool include_usb_setup) const {
     if (source.examination_mode())
         throw Fault("Storage is unavailable during examination mode.");
     auto result = source.main_memory_files();
+    const u8 setup_type = source.uses_usb_mass_storage() ? 0 : 0x14;
     if ((!include_usb_setup && source.uses_usb_mass_storage()) ||
         !(source.storage_transfer_idle() || source.sh3_storage_idle()) ||
         source.serial_attached() || (source.usb() && source.usb()->attached()))
@@ -715,7 +777,7 @@ std::vector<StorageFile> Session::main_records(bool include_usb_setup) const {
         if (setup_location_ && setup_location_->generation == media_generation_ &&
             setup_location_->writes == source.flash_change_count()) {
             constexpr std::array<u8, 8> name{'S', 'E', 'T', 'U', 'P'};
-            result.push_back(main_archive("SETUP.g2m", "SETUP", "$GLOBAL", name, 0x14,
+            result.push_back(main_archive("SETUP.g2m", "SETUP", "$GLOBAL", name, setup_type,
                                           read_array(setup_location_->address, 100)));
             return result;
         }
@@ -738,7 +800,7 @@ std::vector<StorageFile> Session::main_records(bool include_usb_setup) const {
             length != 100 || !in_ram(address, length))
             return result;
         result.push_back(main_archive("SETUP.g2m", "SETUP", "$GLOBAL",
-                                      std::span(info).subspan(22, 8), 0x14,
+                                      std::span(info).subspan(22, 8), setup_type,
                                       read_array(address, length)));
         setup_location_ = SetupLocation{media_generation_, source.flash_change_count(), address};
     } catch (const Fault&) {

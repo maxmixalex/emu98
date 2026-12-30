@@ -93,6 +93,26 @@ print(calibrate(3, **options))  # 7
 
 **OS 3.50 syntax restrictions**　Function definitions reject the positional-only marker `/`. A call can contain at most one `*expr` and one `**expr`. Both `f(*a, *b)` and `f(**a, **b)` raise `SyntaxError` at compilation. For the first case, combine the positional arguments into one list and unpack that list.
 
+The argument expressions are evaluated before execution of the function body. If parameter binding subsequently fails, earlier evaluations and their side effects remain in effect. This call supplies the first positional argument for `x` and then supplies another value for `x` by keyword.
+
+```python
+seen = []
+def mark(n):
+    seen.append(n)
+    return n
+
+def point(x, y):
+    seen.append("body")
+    return x, y
+
+try:
+    point(mark(1), x=mark(2), y=mark(3))
+except TypeError:
+    print(seen)  # [1, 2, 3]
+```
+
+All three calls to `mark` finish and the suite of `point` never starts. Missing a required parameter and assigning multiple values to one parameter are both call-time `TypeError` cases. Giving two parameters the same name in a `def` is a `SyntaxError` in the definition itself.
+
 <a id="section-3"></a>
 
 ## 8.7.3. return
@@ -129,6 +149,8 @@ print(difference(lambda x: x*x, 2, 5))  # 21
 ```
 
 A conditional expression is allowed. For a body containing assignments, loops or several `return` statements, use `def`.
+
+The body of a `lambda` is an expression. A conditional expression in it can select between two return values. The condition in `lambda x: x if x >= 0 else -x` is evaluated at every call. In `(lambda x: x) if keep else (lambda x: -x)` the choice of function is made when the whole expression is evaluated. Subsequent changes to `keep` leave the previously selected function object unchanged.
 
 <a id="section-5"></a>
 

@@ -53,6 +53,23 @@ for target in (4, 7):
 
 依次显示 `0` 和 `missing`。如果写成 `if not pos:`，下标 0 也会被当作未找到。`None` 也可作为容器内的普通元素。要区分缺键和已存入的 `None`，可用 `key in d` 或者给 [dict.get](python-12-methods.zh_CN.md#api-dict.get) 提供单独的默认对象。
 
+省略实参和显式传入 `None` 也可以表示不同的请求。例如查找一个键时，调用者可能愿意把 `None` 当作缺键时的返回值，同时希望在没有提供默认值时收到异常。用单独创建的对象来表示“未提供”就能保留两种含义。
+
+```python
+missing = object()
+
+def lookup(table, key, fallback=missing):
+    if fallback is missing:
+        return table[key]
+    return table.get(key, fallback)
+
+table = {"zero": 0}
+print(lookup(table, "zero", None))  # 0
+print(lookup(table, "one", None))   # None
+```
+
+若省略第二次调用的第三个实参，程序就会执行下标访问并引发 `KeyError`。`missing` 只与它自己按同一性比较，无须规定一个不能出现在数据中的特殊数值。
+
 <a id="section-3"></a>
 
 ## 其他常量

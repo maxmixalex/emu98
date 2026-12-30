@@ -50,6 +50,8 @@ plot([0, 1, 2], [0, 1, 4])
 
 对测量序列，可把 `enumerate(values)` 改写为 `for i in range(len(values)):`，循环内读取 `values[i]`。若输入是只能遍历一次的迭代器，另设计数器，每读一项就加 1。编号表示原始位置时，被筛掉的读数也占一个编号。
 
+移植中还有一些差别要到运行时才看得出来。例如 `sorted(values, key=abs)` 在比较键相等时可能改变两项的先后次序，`round(1.25, 1)` 和 `"{:.1f}".format(1.25)` 在中点的选择也会不同。若名次相同的记录须按输入顺序排列，可把位置加入[排序键](python-11-builtins.zh_CN.md#api-sorted)。要以显示的结果继续计算，先按规定的位数[舍入数值](python-11-builtins.zh_CN.md#api-round)，再将它转成文本。
+
 <a id="section-3"></a>
 
 ## 选择兼容的入口

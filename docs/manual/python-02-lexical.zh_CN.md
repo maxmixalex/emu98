@@ -51,6 +51,20 @@ DEDENT NAME(y) "=" NAME(x) NEWLINE
 ENDMARKER
 ```
 
+缩进层次由各个非空逻辑行行首的空白决定。开始读文件时，缩进宽度为零。新行比当前层更深时，记录新的宽度，产生一个 `INDENT`。回到较小的宽度时，逐层撤销记录，每层产生一个 `DEDENT`。要退回的宽度必须是先前记录过的宽度。
+
+```python
+def first_even(values):
+    for x in values:
+        if x % 2 == 0:
+            return x
+    return None
+
+print(first_even([1, 3, 8]))
+```
+
+这里 `return x` 的行首有 12 个空格，`return None` 只有 4 个。相邻的两条语句之间产生两个 `DEDENT`，分别结束 `if` 和 `for` 的语句组。`print` 又退回到零，结束函数体。
+
 <a id="section-2"></a>
 
 ## 2.2. 标识符和关键字
@@ -74,6 +88,8 @@ return try     while   with    yield
 关键字必须是一个完整的词法单元。`for2` 与 `is_ready` 都是合法名称。`x not in s` 中的 `not` 与 `in` 之间需要分隔，去掉空格会得到单个标识符 `notin`。`list`、`print` 等名称按普通名称查找规则指向内置对象。可以给它们赋值，赋值将改变该作用域中后续查找的结果。
 
 OS 3.50 允许把 `async` 和 `await` 用作普通名称。`async def` 声明会引发 `SyntaxError`。若函数需要逐项提供结果，可使用 [yield](python-08-functions.zh_CN.md#section-6)，由调用方依次请求各项。
+
+连续的标识符字符组成单个词法单元。例如 `notin` 是一个名称，`not in` 则是两个关键字，在比较表达式中合成一次运算。`x1` 是一个名称，`x 1` 是两个词法单元。`obj.class` 不能表示名为 `class` 的属性，因为点后的语法位置要求一个标识符。属性名称保存在字符串中时，使用内置函数 [getattr](python-11-builtins.zh_CN.md#api-getattr) 读取。
 
 <a id="section-3"></a>
 
@@ -139,6 +155,8 @@ imaginary ::= (digit+ | float) ("j" | "J")
 机内数值字面值不接受数字分隔符。在 OS 3.50 上，`1_000` 与 `0xA_F` 都引发 `SyntaxError`，应写成 `1000` 和 `0xAF`。下划线仍可用于 `max_count` 这样的名称中。
 
 OS 3.50 把 `012` 读作十进制 12。八进制的 12 写作 `0o12`，其十进制值为 10。要使文件也能在桌面 Python 3 上解析，十进制整数省去多余的前导零。数字作为标识代码需要保留前导零时，使用字符串，例如 `"012"`。
+
+小数点只需一侧有数字。`.25`、`0.25`、`25e-2` 都生成浮点数。指数中的符号是数字的一部分，`1e-3` 是单个词法单元。虚数后缀也须紧接数字，`2j` 表示虚部为 2 的数，`2 * j` 则查找名为 `j` 的对象并执行乘法。`3+2j` 有三个词法单元。
 
 <a id="section-5"></a>
 

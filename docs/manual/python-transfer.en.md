@@ -36,6 +36,8 @@ From the file list, the shell looks in the displayed directory for modules. From
 
 A project with `main.py`, `units.py` and `units.pyi` needs only the two `.py` files in storage. In `main.py` write `import units`. A file named `units.py.txt` has the wrong extension, even if the computer hides the final suffix. Two versions named `UNITS.py` and `units.py` refer to the same calculator file. Give them different base names if both are needed.
 
+Suppose `main.py` imports `draw` and `series` and `draw.py` also imports `series`. The program needs three source files in total. Two references to `series.py` still require just one copy. An accompanying `series.pyi` declaration stays on the computer. Copying just `main.py` into another directory can leave the other two files unavailable when launching there.
+
 <a id="section-3"></a>
 
 ## Sending a project from the computer
@@ -44,7 +46,7 @@ Save each module and open the entry file in the program editor. F5 sends the ent
 
 Double-click a script in storage management to edit its calculator copy. Use Save As to keep a local copy. If the files have diverged, save them separately and compare before replacing either one.
 
-To identify a deployed version, put `revision = 2` at the top of `units.py`. Leave SHELL, return to the directory containing the entry script and start SHELL again. Enter `import units` followed by `units.revision`. An older value identifies a different copy. An `AttributeError` means the loaded module lacks that binding. Check the directory and the transferred contents before changing the calculation.
+The same name can occur in the entry directory, in storage memory and in the current shell namespace. Replacing just `units.py` can leave the existing `units` module and a function obtained with `from units import convert` derived from the old source. Leaving the shell and running the entry again recreates the bindings using the files in storage memory.
 
 **Project preview**　After pressing F5, choose a source file if several local files match one module. In the preview, review the source, size and action for the entry point and each dependency.
 

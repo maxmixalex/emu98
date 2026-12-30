@@ -18,6 +18,10 @@
 
 **Target** The destination of an assignment or unpacking operation. In `i, a[i] = 1, 4` the first target binds a name and the second stores an item in a container. See [assignment targets](python-06-statements.en.md#section-1).
 
+**Comprehension** An expression constructing a container with one or more `for` clauses and optional `if` clauses. For example, `[x*x for x in values if x > 0]` collects the squares of the positive values in order.
+
+**Dictionary display** A brace-delimited collection of key-value pairs or a dictionary comprehension. The expression `{"x": 3}` creates a dictionary with one item.
+
 <a id="section-2"></a>
 
 ## Objects and names
@@ -39,6 +43,10 @@
 **Hashable object** An object whose hash stays fixed and agrees with the hash of equal objects. Dictionary keys and set elements must be hashable. A tuple of integers qualifies, a list does not.
 
 **Slice** A selection of a sequence by start, stop and step. For a forward slice `s[2:5]`, positions 2 through 4 can contribute items. Position 5 is excluded. See [sequence types](python-12-methods.en.md#section-2) for supported steps.
+
+**Hashable** Having a stable hash value shared by objects that compare equal. Dictionary keys and set elements must be hashable.
+
+**Sentinel** An object representing a special state. For example, an empty string from `input` can signal the end of a series. If all ordinary values are legitimate data, `object()` can supply a unique marker. See [None](python-12-constants.en.md#api-None).
 
 <a id="section-3"></a>
 
@@ -79,3 +87,5 @@
 **Breakpoint** A source location where execution should pause. An executable line is identified by its file as well as its line number. Pausing preserves the [active calls](python-18-debug.en.md#section-2) for inspection.
 
 **Exception handler** A clause that receives control when an exception matches its declared class. Handlers in one `try` statement are considered in source order. An unmatched exception propagates to the enclosing context.
+
+**Floating-point number** A number represented with a finite-precision significand and an exponent. Different decimal inputs can round to the same floating-point value. See [floating-point arithmetic](python-tfloats.en.md).

@@ -24,10 +24,18 @@ struct DspResult {
     u32 sr, dsr, mach, macl;
     explicit DspResult(const CpuState& c)
         : registers(c.dsp), sr(c.sr), dsr(c.dsr), mach(c.mach), macl(c.macl) {}
-    void flags(Wide result, bool overflow, bool carry, bool force_carry) {
-        const bool neg = result < 0, zero = result == 0, gt = (!zero && (neg == overflow));
-        const auto select = [&](u32 mode) {
-            switch (mode & 7u) {
+    enum class Conditions : std::uint8_t { arithmetic, with_carry, shift, logical };
+    void flags(Wide value, Conditions mode, bool carry, bool overflow) {
+        // Arithmetic N and Z include all eight guard bits, even if the destination
+        // only stores 32 bits. GT/GE use the sign before a 40-bit wrap (sec. 6.5.4).
+        const bool compare = mode == Conditions::arithmetic || mode == Conditions::with_carry;
+        const bool neg = (u64(value) >> (mode == Conditions::logical ? 31 : 39)) & 1u;
+        const bool zero = !(u64(value) & 0xffffffffffu);
+        const bool ge = compare && value >= 0;
+        const bool gt = ge && !zero;
+        const bool v = overflow && !(sr & S);
+        const auto select = [&](u32 selector, bool link) {
+            switch (selector & 7u) {
             case 0:
                 return carry;
             case 1:
@@ -35,36 +43,41 @@ struct DspResult {
             case 2:
                 return zero;
             case 3:
-                return overflow;
+                return link ? overflow : v;
             case 4:
                 return gt;
             case 5:
-                return gt || zero;
+                return ge;
             default:
                 return false;
             }
         };
-        const u32 bits =
-            (gt ? 128u : 0u) | (zero ? 64u : 0u) | (neg ? 32u : 0u) | (overflow ? 16u : 0u);
-        dsr = (dsr & 0xff0eu) | bits | u32(force_carry ? carry : select(dsr >> 1));
+        const u32 bits = (gt ? 128u : 0u) | (zero ? 64u : 0u) | (neg ? 32u : 0u) | (v ? 16u : 0u);
+        const bool dc = mode == Conditions::with_carry ? carry : select(dsr >> 1, false);
+        dsr = (dsr & 0xff0eu) | bits | u32(dc);
+        // Overflow protection suppresses V and overflow-mode DC but preserves
+        // the original overflow for accumulation and the T link (sec. 6.5.12).
         if (dsr & 0xf00u)
-            dsr |= bits << 8;
+            dsr |= (bits << 8) | (overflow ? 0x1000u : 0u);
         if (dsr & 0x100u)
-            sr = (sr & ~T) | u32(select(dsr >> 9));
+            sr = (sr & ~T) | u32(select(dsr >> 9, true));
     }
-    void arithmetic(unsigned dest, Wide v, bool set_flags, bool carry = false, bool force = false) {
-        const bool acc = dest == 5 || dest == 7;
+    void arithmetic(unsigned dest, Wide v, bool set_flags, bool carry = false,
+                    Conditions mode = Conditions::arithmetic) {
         const bool overflow = v > INT32_MAX || v < INT32_MIN;
         if ((sr & S) && overflow)
             v = std::clamp<Wide>(v, INT32_MIN, INT32_MAX);
-        if (!acc)
-            v = signed32(u32(v));
-        else
-            v = Wide(std::int8_t(v >> 32)) * 0x100000000LL + u32(v);
         if (dest)
             dsp_store(registers, dest, v);
         if (set_flags)
-            flags(v, overflow, carry, force);
+            flags(v, mode, carry, overflow);
+    }
+    void logical(unsigned dest, u32 value, bool update, bool carry = false) {
+        // Logical operations write only the high word and clear the guard.
+        value &= 0xffff0000u;
+        dsp_store(registers, dest, value);
+        if (update)
+            flags(value, Conditions::logical, carry, false);
     }
     bool execute(u16 w) {
         constexpr unsigned xs[] = {8, 9, 7, 5}, ys[] = {10, 11, 12, 14}, du[] = {8, 10, 7, 5};
@@ -76,7 +89,8 @@ struct DspResult {
             const Wide res = sub ? a - b - extra : a + b + extra;
             const bool carry = sub ? u64(u32(a)) < u64(u32(b)) + extra
                                    : u64(u32(a)) + u32(b) + extra > 0xffffffffu;
-            arithmetic(dest, res, update, carry, with_dc);
+            arithmetic(dest, res, update, carry,
+                       with_dc ? Conditions::with_carry : Conditions::arithmetic);
         };
         if ((w & 0xc000u) == 0x4000u) {
             constexpr unsigned se[] = {8, 9, 10, 5}, sf[] = {10, 11, 8, 5}, dg[] = {12, 14, 7, 5};
@@ -102,30 +116,30 @@ struct DspResult {
         }
         if (!dsp_data(z))
             return false;
-        const auto shift = [&](Wide a, int count, bool logical, bool update) {
-            if (count > 32 || count < -32)
+        const auto shift = [&](Wide a, unsigned encoded, bool word, bool update) {
+            // PSHL takes a signed 6-bit count and shifts bits 31:16. PSHA
+            // takes a signed 7-bit count and shifts the entire accumulator.
+            const int sign = word ? 32 : 64;
+            const int count = (int(encoded) & (sign - 1)) - (int(encoded) & sign);
+            const int width = word ? 16 : 32;
+            if (count > width || count < -width)
                 return false;
-            if (logical)
-                a = u32(a) & 0xffff0000u;
-            const auto raw = u64(a);
-            const bool carry = count > 0   ? ((raw >> (32 - count)) & 1u) != 0
+            const auto raw = word ? u64(u32(a) >> 16) : u64(a);
+            const bool carry = count > 0   ? ((raw >> (width - count)) & 1u) != 0
                                : count < 0 ? ((raw >> (-count - 1)) & 1u) != 0
                                            : false;
-            Wide value = count >= 0 ? std::bit_cast<Wide>(raw << count) : a >> (-count);
-            if (logical) {
-                value = signed32(u32(value) & 0xffff0000u);
-                dsp_store(registers, z, value);
-                if (update)
-                    flags(value, false, carry, false);
-            } else
-                arithmetic(z, value, update, carry);
+            if (word) {
+                const auto result = count >= 0 ? raw << count : raw >> (-count);
+                logical(z, u32(result << 16), update, carry);
+            } else {
+                const auto bits = count >= 0 ? raw << count : u64(a >> (-count));
+                const Wide result = Wide(std::int8_t(bits >> 32)) * 0x100000000LL + u32(bits);
+                arithmetic(z, result, update, carry, Conditions::shift);
+            }
             return true;
         };
-        if ((w & 0xe800u) == 0) {
-            const int amount = int((w >> 4) & 127u);
-            return shift(dsp_value(registers, z), amount >= 64 ? amount - 128 : amount,
-                         !(w & 0x1000u), true);
-        }
+        if ((w & 0xe800u) == 0)
+            return shift(dsp_value(registers, z), w >> 4, !(w & 0x1000u), true);
         if (code == 0xb0 || code == 0xa0) {
             add(z, lhs, rhs, code == 0xa0, true, true);
             return true;
@@ -135,7 +149,10 @@ struct DspResult {
             if (from_y ? x != 0 : y != 0)
                 return false;
             const auto v = from_y ? rhs : lhs;
-            arithmetic(z, (code & 16u) ? (v + 32768) & ~Wide(65535) : (v < 0 ? -v : v), true);
+            if (code & 16u)
+                arithmetic(z, (v + 32768) & ~Wide(65535), true, u32(v) >= 0xffff8000u);
+            else
+                arithmetic(z, v < 0 ? -v : v, true, v < 0);
             return true;
         }
         const auto cc = code & 3u;
@@ -173,17 +190,12 @@ struct DspResult {
             if (!enabled)
                 return true;
             const auto v = kind == 0x94 ? (lhs & rhs) : kind == 0xa4 ? (lhs ^ rhs) : (lhs | rhs);
-            auto result = signed32(u32(v) & 0xffff0000u);
-            dsp_store(registers, z, result);
-            if (update)
-                flags(result, false, false, false);
+            logical(z, u32(v), update);
             return true;
         }
         case 0x80:
         case 0x90: {
-            const auto amount = int((u32(rhs) >> 16) & 127u);
-            return !enabled ||
-                   shift(lhs, amount >= 64 ? amount - 128 : amount, kind == 0x80, update);
+            return !enabled || shift(lhs, u32(rhs) >> 16, kind == 0x80, update);
         }
         default:
             break;
@@ -196,24 +208,28 @@ struct DspResult {
             if (field)
                 return false;
             if (enabled)
-                arithmetic(z, family == 0xc8 ? -value : value, update);
+                arithmetic(z, family == 0xc8 ? -value : value, update,
+                           family == 0xc8 && u32(value) != 0);
             return true;
         }
         if ((family != 0x88 && family != 0x98 && family != 0x9c) || field > 1)
             return false;
         if (!enabled)
             return true;
-        if (family == 0x88)
+        bool carry = false;
+        if (family == 0x88) {
+            carry = field ? value < 0 : (u32(value) >> 16) == 0;
             value = field ? (value < 0 ? -value : value) : ((value >> 16) - 1) * 65536;
-        else if (family == 0x98)
+        } else if (family == 0x98) {
+            carry = field ? u32(value) >= 0xffff8000u : (u32(value) >> 16) == 0xffff;
             value = field ? ((value + 32768) & ~Wide(65535)) : ((value >> 16) + 1) * 65536;
-        else if (field)
+        } else if (field)
             value = signed32(std::rotl(u32(value), 16));
         else {
             const auto bits = value < 0 ? u64(~value) : u64(value);
             value = Wide(std::countl_zero(bits) - 33) * 65536;
         }
-        arithmetic(z, value, update);
+        arithmetic(z, value, update, carry);
         return true;
     }
 };

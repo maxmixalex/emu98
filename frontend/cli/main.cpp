@@ -44,7 +44,7 @@ std::vector<u8> load_sd(const std::string& path) {
         throw Fault("Unsupported SDSC image capacity");
     return load(path, std::size_t(f.tellg()));
 }
-StorageFile storage_file(const std::string& path, std::size_t max_size = 128 * 1024) {
+StorageFile storage_file(const std::string& path, std::size_t max_size = native_storage_capacity) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f || f.tellg() <= 0 || f.tellg() > std::streamoff(max_size))
         throw Fault("invalid import size");
@@ -134,6 +134,33 @@ void output(const std::string& path, std::span<const u8> data, bool pbm = false)
         ok = false;
     if (!ok)
         throw Fault("output write failed (partial output may remain): " + path);
+}
+// Keep exclusive creation as the default for unattended jobs. An explicit
+// replacement is published only after the complete snapshot has been closed.
+void save_state_file(const std::string& path, std::span<const u8> bytes, bool replace) {
+    if (!replace) {
+        output(path, bytes);
+        return;
+    }
+    const std::filesystem::path target(path);
+    const auto stage =
+        target.parent_path() /
+        (".emu98-state-" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    if (!std::filesystem::create_directory(stage))
+        throw Fault("Could not stage snapshot");
+    const auto temporary = stage / "state";
+    std::error_code ignored;
+    try {
+        output(temporary.string(), bytes);
+        FileSdImage::check_export_target(target);
+        std::filesystem::rename(temporary, target);
+    } catch (...) {
+        std::filesystem::remove(temporary, ignored);
+        std::filesystem::remove(stage, ignored);
+        throw;
+    }
+    std::filesystem::remove(stage, ignored);
 }
 std::vector<u8> load_state(const std::string& path) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
@@ -313,7 +340,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (m.sd() && !m.sd()->file_backed() && m.sd()->modified())
             throw Fault("Export the modified SD copy before replacing it");
         session.configure_file_sd(FileSdImage::open(path, cmd == "sd-insert"));
-    } else if (cmd == "snapshot-save" || cmd == "snapshot-load") {
+    } else if (cmd == "snapshot-save" || cmd == "snapshot-replace" || cmd == "snapshot-load") {
         std::string path;
         if (!std::getline(in >> std::ws, path) || path.empty())
             throw Fault("snapshot path required");
@@ -321,8 +348,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             path.pop_back();
         if (path.empty())
             throw Fault("snapshot path required");
-        if (cmd == "snapshot-save")
-            output(path, session.save_snapshot());
+        if (cmd != "snapshot-load")
+            save_state_file(path, session.save_snapshot(), cmd == "snapshot-replace");
         else
             session.load_snapshot(load_state(path));
     } else if (cmd == "snapshot-base") {
@@ -778,14 +805,23 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         output(b, session.export_storage(a));
     } else if (cmd == "storage-import" || cmd == "main-import") {
         std::vector<StorageFile> files;
+        auto conflict = ProgramConflict::reject;
         while (in >> std::ws && !in.eof()) {
-            if (files.size() == 16 || !(in >> std::quoted(a)) || a.empty())
-                throw Fault("Expected 1..16 quoted input paths");
-            files.push_back(storage_file(a, m.uses_usb_mass_storage() ? Session::export_byte_limit
-                                                                      : 128 * 1024));
+            const bool option = cmd == "main-import" && files.empty() &&
+                                conflict == ProgramConflict::reject && in.peek() == '-';
+            if (!(in >> std::quoted(a)) || a.empty())
+                throw Fault("Expected a quoted input path");
+            if (option && (a == "--skip" || a == "--replace")) {
+                conflict = a == "--skip" ? ProgramConflict::skip : ProgramConflict::replace;
+                continue;
+            }
+            const auto limit = cmd == "main-import"        ? std::numeric_limits<u32>::max()
+                               : m.uses_usb_mass_storage() ? Session::export_byte_limit
+                                                           : native_storage_capacity;
+            files.push_back(storage_file(a, limit));
         }
         if (cmd == "main-import")
-            session.import_main_programs(files);
+            session.import_main_programs(files, {}, conflict);
         else
             session.import_storage(files);
     } else if (cmd == "break-add" || cmd == "break-remove") {
@@ -874,7 +910,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     } else if (cmd == "usb-put") {
         if (!(in >> a >> b))
             throw Fault("guest path and host input required");
-        m.usb_host().put(a, storage_file(b, 768 * 1024).data);
+        m.usb_host().put(a, storage_file(b, native_storage_capacity).data);
     } else if (cmd == "usb-get") {
         if (!(in >> a >> b))
             throw Fault("guest path and host output required");
@@ -1079,7 +1115,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 73> commands{"status",
+    constexpr std::array<std::string_view, 74> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -1104,6 +1140,7 @@ void agent_session(Session& session) {
                                                         "shot",
                                                         "flash-save",
                                                         "snapshot-save",
+                                                        "snapshot-replace",
                                                         "snapshot-load",
                                                         "sd-insert",
                                                         "sd-insert-ro",
@@ -1345,11 +1382,13 @@ int main(int argc, char** argv) {
                    "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
                    "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                    "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
-                   "Main memory replay: main-list | main-import FILE ... | main-export CATEGORY "
+                   "Main memory replay: main-list | main-import [--skip|--replace] FILE ... | "
+                   "main-export CATEGORY "
                    "NAME OUTPUT\n"
                    "Watchpoints: watch-add ADDRESS LENGTH read|write|access | watch-list | "
                    "watch-remove INDEX | watch-clear | watch-resume\n"
-                   "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
+                   "Replay: snapshot-save PATH | snapshot-replace PATH | snapshot-load PATH | "
+                   "snapshot-base\n"
                    "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
                    "serial-tx | serial-status\n";
             return argc < 2 ? 2 : 0;
@@ -1428,8 +1467,8 @@ int main(int argc, char** argv) {
                     session.machine().key(argv[i], "tap");
                 } else if (op == "--frame") {
                     output(argv[i], session.machine().visible_lcd(), true);
-                } else if (op == "--save-state") {
-                    output(argv[i], session.save_snapshot());
+                } else if (op == "--save-state" || op == "--replace-state") {
+                    save_state_file(argv[i], session.save_snapshot(), op == "--replace-state");
                 } else if (op == "--load-state") {
                     session.load_snapshot(load_state(argv[i]));
                 } else if (op == "--msc-read") {
@@ -1474,7 +1513,7 @@ int main(int argc, char** argv) {
         bool sd_file = false;
         std::vector<StorageFile> imports;
         u64 cycles = 0, sd_create_mib = 0;
-        bool strict = false, recovery = false, large_addin = false, bfile = false;
+        bool strict = false, recovery = false, bfile = false;
         std::optional<NorProfile> nor;
         for (int i = 2; i < argc; ++i) {
             std::string a = argv[i];
@@ -1487,7 +1526,7 @@ int main(int argc, char** argv) {
             else if (a == "--import-bfile")
                 bfile = true;
             else if (a == "--large-addin")
-                large_addin = true;
+                continue; // Accepted for compatibility. The host always uses the volume capacity.
             else if (a == "--sd-new")
                 sd_new = true;
             else if (a == "--sd-empty")
@@ -1519,7 +1558,7 @@ int main(int argc, char** argv) {
                     sd_writable = a == "--sd-rw" || a == "--sd-file";
                     sd_file = a == "--sd-file" || a == "--sd-file-ro";
                 } else if (a == "--import")
-                    imports.push_back(storage_file(v, 768 * 1024));
+                    imports.push_back(storage_file(v, native_storage_capacity));
                 else if (a == "--nor-program-cycles") {
                     if (!nor)
                         nor.emplace();
@@ -1543,20 +1582,16 @@ int main(int argc, char** argv) {
         if (bfile && (imports.empty() || agent || recovery))
             throw Fault("--import-bfile requires offline --import, not agent or recovery mode");
         if (!imports.empty()) {
-            const auto limit = large_addin ? 768 * 1024 : 128 * 1024;
             if (has_sh3_boot_layout(image)) {
-                if (large_addin)
-                    throw Fault("Large SH3 add-in staging is not qualified");
                 Session staging(Machine::open_image(image, strict, nor, model));
                 staging.run(25'000'000);
                 staging.import_storage(imports);
                 const auto staged = staging.machine().flash_image();
                 image.assign(staged.begin(), staged.end());
             } else {
-                image =
-                    bfile ? Machine::stage_files_bfile(image, imports, nor.value_or(NorProfile{}),
-                                                       limit)
-                          : Machine::stage_files(image, imports, nor.value_or(NorProfile{}), limit);
+                image = bfile
+                            ? Machine::stage_files_bfile(image, imports, nor.value_or(NorProfile{}))
+                            : Machine::stage_files(image, imports, nor.value_or(NorProfile{}));
             }
         }
         if (int(sd_empty) + int(sd_new) + int(sd_create_mib != 0) + int(!sd_path.empty()) > 1)

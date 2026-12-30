@@ -86,6 +86,10 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
         timed_nor_.emplace(std::move(*nor), profile.flash_bytes);
     serial_ =
         std::make_unique<Scif>(profile.model_ips, profile.architecture == CpuArchitecture::sh3);
+    // Standard TMU only. TCOR and TCNT power up with all bits set
+    // (SH7705 sec. 12.3 and SH7724 sec. 20.2).
+    for (auto& t : tmu_)
+        t.reload = t.counter = 0xffffffffu;
     cpu.pc = profile.reset_pc;
     ipr_[1] = 0xc000;
     ipr_[5] = 0xd000;
@@ -275,12 +279,38 @@ u32 Machine::reg(u32 a, u32 fallback) const {
     auto i = regs_.find(a);
     return i == regs_.end() ? fallback : i->second;
 }
-u32 Machine::translate(u32 a, bool write) {
+u32 Machine::translate(u32 a, bool write, bool instruction) {
     if (!mmu_.translates(a))
         return a;
     if (profile.architecture == CpuArchitecture::sh3)
         return sh3_translate(a, write);
-    return mmu_.translate(a, write, (cpu.sr & MD) != 0, reg(0xff000000), reg(0xff000010));
+    auto& control = regs_.at(0xff000010);
+    const auto advance_urc = [&] {
+        // Compare after increment. Software can seed URC above URB, in
+        // which case it must reach 63 before wrapping (sec. 7.2.5).
+        const auto next = ((control >> 10) + 1) & 63u;
+        const auto boundary = (control >> 18) & 63u;
+        control = (control & ~0xfc00u) | (next == boundary ? 0u : next << 10);
+    };
+    u32 result;
+    try {
+        result = mmu_.translate(a, write, (cpu.sr & MD) != 0, reg(0xff000000), control);
+    } catch (const MmuFault&) {
+        if (issuing_)
+            advance_urc();
+        throw;
+    }
+    // Host probes are side-effect free. Guest data accesses always use
+    // the UTLB. Instruction fetches only use it on an ITLB miss.
+    if (issuing_ && (!instruction || mmu_.instruction_miss(&control))) {
+        advance_urc();
+        if (instruction && bus_.bus_hz) {
+            ++bus_stats_.itlb_fills;
+            bus_stats_.stalls += bus_.itlb_refill;
+            wait_cycles_ += bus_.itlb_refill;
+        }
+    }
+    return result;
 }
 void Machine::load_tlb() {
     if (profile.architecture == CpuArchitecture::sh3) {
@@ -303,13 +333,7 @@ u32 Machine::read(u32 a, unsigned n) {
 }
 u32 Machine::data_read(u32 va, unsigned n, bool instruction) {
     MemoryBus::check_width(n);
-    const auto a = translate(va, false);
-    if (instruction && issuing_ && bus_.bus_hz && profile.architecture == CpuArchitecture::sh4a &&
-        mmu_.translates(va) && mmu_.instruction_miss()) {
-        ++bus_stats_.itlb_fills;
-        bus_stats_.stalls += bus_.itlb_refill;
-        wait_cycles_ += bus_.itlb_refill;
-    }
+    const auto a = translate(va, false, instruction);
     if (a < 0xe0000000) {
         const auto physical = MemoryBus::physical(a);
         if (ccr_ && cacheable(va, physical, instruction))
@@ -1236,7 +1260,7 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         return;
     }
     if (a == 0xff000010 && n == 4) {
-        regs_[a] = mmu_.write_control(v);
+        regs_[a] = mmu_.write_control(v, reg(a));
         return;
     }
     // ICI and OCI are invalidate commands, not latched cache enable bits.

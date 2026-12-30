@@ -361,15 +361,39 @@ std::optional<std::vector<CopyChoice>> resolve_copy_names(QWidget& owner, NameRu
     return result;
 }
 
-QString g1m_label(u8 type, const std::string& name) {
-    auto id = QString::fromStdString(name);
-    if (type == 5)
+bool is_main_archive(const QString& path) {
+    const auto ext = path.right(4).toLower();
+    return ext == QStringLiteral(".g1m") || ext == QStringLiteral(".g1r") ||
+           ext == QStringLiteral(".g2m") || ext == QStringLiteral(".g2r");
+}
+
+QString g1m_category(const G1mRecord& record) {
+    if (record.type == 1)
+        return QStringLiteral("PROGRAM");
+    if (record.group == "LIST ANS")
+        return QStringLiteral("LIST");
+    if (record.type == 5 && record.name.size() >= 6 && record.name.substr(1, 4) == "LIST")
+        return QStringLiteral("LIST");
+    auto category = QString::fromStdString(record.group);
+    for (auto prefix : {"MAT ", "VCT ", "STRING ", "CAPT ", "PICTURE ", "V-WIN ", "S-SHEET "})
+        if (record.group.starts_with(prefix))
+            return category.section(' ', 0, 0);
+    return category;
+}
+
+QString g1m_label(const G1mRecord& record) {
+    auto id = QString::fromStdString(record.name);
+    if (record.type == 1 || record.folder == "$GLOBAL")
+        return id;
+    if (record.folder.starts_with('@'))
+        return QString::fromStdString(record.folder) + QLatin1Char('/') + id;
+    if (record.group == "LIST ANS" || record.group == "EQUATION")
+        return record.group == "LIST ANS" ? QStringLiteral("LIST ANS") : id;
+    if (record.type == 5 && id.mid(1, 4) == QStringLiteral("LIST"))
         return QStringLiteral("LIST %1 (FILE %2)").arg(id.mid(5), id.left(1));
-    if (type == 6)
-        return QStringLiteral("MAT %1").arg(id.mid(4));
-    if (type == 7)
-        return QStringLiteral("PICTURE %1").arg(id.mid(4));
-    return id;
+    if (record.type == 2 || record.name == "VWIN" || record.name.starts_with("STATV"))
+        return id;
+    return QString::fromStdString(record.group);
 }
 
 std::optional<ImportPlan> prepare_main_import(QWidget& owner, std::vector<StorageFile> files,
@@ -379,11 +403,17 @@ std::optional<ImportPlan> prepare_main_import(QWidget& owner, std::vector<Storag
     Choices fixed(Destination::fixed);
     bool has_fixed = false;
     for (const auto& file : current) {
-        if (editable_g1m_file(file))
-            (file.data[68] == 1 ? choices : fixed)
-                .add({g1m_label(file.data[68], file.name.substr(0, file.name.size() - 4)),
-                      ui("Main memory"), file.data.size() - 76, 0, 0, true});
+        if (!editable_g1m_file(file))
+            continue;
+        const auto records = inspect_g1m_records(file.data);
+        for (const auto& record : records)
+            (record.type == 1 ? choices : fixed)
+                .add({g1m_label(record), ui("Main memory"), record.size, 0, 0, true});
     }
+    // These two slots always exist, including when GIII is displaying its
+    // RAM catalog before the first USB connection.
+    fixed.add({QStringLiteral("ALPHAMEM"), ui("Main memory"), 696, 0, 0, true});
+    fixed.add({QStringLiteral("SETUP"), ui("Main memory"), 100, 0, 0, true});
     std::vector<std::vector<G1mRecord>> sources;
     for (std::size_t i = 0; i < files.size(); ++i) {
         const auto& records = sources.emplace_back(inspect_g1m_records(files[i].data));
@@ -394,7 +424,7 @@ std::optional<ImportPlan> prepare_main_import(QWidget& owner, std::vector<Storag
             if (records[j].type != 1)
                 has_fixed = true;
             (records[j].type == 1 ? choices : fixed)
-                .add({g1m_label(records[j].type, records[j].name), origin, records[j].size, i, j});
+                .add({g1m_label(records[j]), origin, records[j].size, i, j});
         }
     }
     if (!has_fixed)

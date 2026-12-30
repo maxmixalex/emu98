@@ -31,7 +31,7 @@ eval_input ::= expressions NEWLINE* ENDMARKER
 small      ::= expressions | assignment | augmented
              | "pass" | "break" | "continue"
              | "del" targets | "return" [expressions]
-                          | "raise" [expr ["from" expr]] | "assert" expr ["," expr]
+             | "raise" [expr ["from" expr]] | "assert" expr ["," expr]
              | "global" names | "nonlocal" names
              | yield_expr | import_stmt
 assignment ::= (targets "=")+ (expressions | yield_expr)
@@ -68,6 +68,8 @@ alias       ::= NAME ["as" NAME]
 ```
 
 解析器可以识别由点分隔的名称。能否加载相应模块由解释器的导入器决定。Emu98 对本地模块的定位规则见[导入系统](python-10-modules.zh_CN.md)。
+
+在 `from sensors import (low, high,)` 中，外层括号允许末尾多一个逗号。`import sensors as s` 则由 `module_as` 产生，绑定的名称是 `s`。语法中的点号属于 `module`，`as` 后只接受单个名称。
 
 <a id="section-4"></a>
 
@@ -149,6 +151,8 @@ comp_iter     ::= comp_for | "if" or_test [comp_iter]
 ```
 
 定界符决定显示式的种类。空圆括号产生空元组，空花括号产生空字典。用冒号分隔键和值时得到字典显示式。圆括号中的推导式产生生成器。生成器表达式是调用的唯一实参时，可直接使用调用的括号，例如 `sum(x*x for x in data)`。
+
+这里 `expressions` 以一个 `expr` 开始，因而单独一个逗号无法构成表达式列表。空的 `()` 由 `atom` 的可选部分产生。`(value)` 保留 `value` 本身，`(value,)` 取 `expressions` 末尾的可选逗号而构成单项元组。`(x for x in data)` 则使用 `display` 的第一种形式，得到生成器表达式。
 
 <a id="section-6"></a>
 

@@ -43,6 +43,29 @@ This scaling reduces the risk of overflow in the intermediate squares. The final
 
 For a numerical experiment, seed the random generator once and compare a computed quantity with a known bound. A random point inside the square `[-1, 1]` by `[-1, 1]` has distance at most `sqrt(2)` from its center. To count points inside the inscribed unit circle, compare the squared distance with 1. This avoids evaluating the square root on each pass.
 
+For two observations use the change in each coordinate for `x` and `y`. When both are zero, the distance remains zero but there is no unique direction. The call `math.atan2(0, 0)` raises `ValueError` on fx-9860GIII OS 3.50. To record a direction as degrees within one turn, reduce negative angles with `angle % 360` after conversion.
+
+Random numbers can also be used for numerical estimation. For uniform points in the unit square `[0, 1] × [0, 1]`, the region satisfying `x*x + y*y <= 1` is a quarter of the unit circle. Each point is needed only until its membership in this region has been decided.
+
+```python
+import random
+
+def estimate(n):
+    if n <= 0:
+        raise ValueError("sample size")
+    hits = 0
+    for i in range(n):
+        x = random.random()
+        y = random.random()
+        if x*x + y*y <= 1:
+            hits += 1
+    return 4 * hits / n
+
+print(estimate(500))
+```
+
+The typical error of this estimator scales as the reciprocal of the square root of the sample size. Increasing the count from 500 to 2000 roughly halves the typical fluctuation. The error of an individual run can still increase. A program needing the value of π can use [math.pi](python-13-math.en.md#api-math.pi) directly.
+
 <a id="section-2"></a>
 
 ## Modules

@@ -37,6 +37,8 @@ identifier_list ::= identifier ("," identifier)*
 
 这些是机内编辑约束。Emu98 能打开更长的源码，实际运行还受解释器可用内存限制。
 
+文件名的各个部分由不同的规则处理。列表中的 `series.py` 是一个存储文件名，语句 `import series` 中的 `series` 是一个标识符，表达式 `series.values` 中的点则引出属性名。把后缀也写入导入语句会请求一个名为 `series.py` 的分级模块。
+
 <a id="section-3"></a>
 
 ## 1.3. 解释器配置
@@ -48,6 +50,8 @@ OS 3.50 和 3.71 提供下列内置模块。项目可以用源文件形式提供
 | `builtins`、`math`、`random`、`casioplot` | 有 | 有 | 有 |
 | `turtle`、`matplotlib.pyplot` | 无 | 无 | 有 |
 | `typing`、`sys`、`os`、`time`、`io`、`json` | 无 | 无 | 无 |
+
+`builtins` 中的对象还能用不带限定的名称访问。模块级赋值会遮蔽这些名称，`import builtins` 后用属性形式访问仍能取到原对象。`math` 和 `random` 的成员则须通过导入取得。例如 `math.sin` 只有在当前命名空间已有 `math` 的绑定时才能求值。
 
 <a id="section-4"></a>
 
@@ -67,3 +71,5 @@ print(choose(True))
 ```
 
 编译 `choose` 时会记录对全局名 `table` 的引用。第一次调用走不需要该名称的分支，程序输出 `0`。第二次调用之前，赋值语句已绑定 `table`，函数返回 `7`。把赋值移到第二次调用之后会引发 `NameError`。保留赋值位置但把初始值改为 `[]`，则引发 `IndexError`。两种错误分别发生在同一表达式的名称查找和下标访问阶段。
+
+每个被导入的源码模块也是单独的编译单位。入口文件已经开始运行之后，才可能在导入行遇到另一个文件的语法错误。因此一个模块中的 `try` 可以处理编译另一个模块时产生的 `SyntaxError`。从字符串建立的新代码块也遵守这一规则。参见[表达式输入](python-toplevel.zh_CN.md#section-4)。

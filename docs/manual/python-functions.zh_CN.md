@@ -1,22 +1,42 @@
-# 5. 函数和模块
+# 5. 定义函数
+
+我们已经有了一段计算平均值的程序。如果要分别处理上午和下午的读数，大可把那几行抄两遍。不过这样一来，改变平均方法时必须记得改两处。给这段计算起个名字，规定它需要什么、算出什么，就能像使用内置函数一样多次调用它。
 
 <a id="section-1"></a>
 
-## 5.1. 给一段计算命名
+## 5.1. 形参、实参和返回值
 
-把筛选和求平均值写成函数。调用者可以选择区间。没有合格样本时返回 `None`，因而有效的平均值 0 也能与无样本区分。
+```python
+def mean(data):
+    if data:
+        return sum(data) / len(data)
+    return None
+
+morning = [1010, 945, 1020]
+afternoon = [970, 1000]
+print(mean(morning))
+print(mean(afternoon))
+```
+
+`def` 后面是函数名。括号里的 `data` 是形参，代表每次调用时提供的对象。执行定义只是创建函数，执行到 `mean(morning)` 时才把实参 `morning` 所指的列表交给它。函数体中的 `data` 是个局部名称。另一次调用有自己的 `data`，可以指向完全不同的对象。
+
+`return` 结束当前这次调用，它后面的表达式给出调用的值。空列表没有算术平均数，这里约定用 `None` 表示。函数执行到末尾而没有遇到 `return` 时也会返回 `None`。需要区别“没有结果”和“平均值为零”时，用 `if result is not None:`。
+
+<a id="section-2"></a>
+
+## 5.2. 默认值和关键字实参
+
+假如大多数时候只对 950 到 1050 毫秒的读数感兴趣，可以把这个区间写进定义，偶尔再由调用者指定不同的上限或下限。
 
 ```python
 def mean(data, low=950, high=1050):
-    total = 0
-    count = 0
+    total = count = 0
     for x in data:
         if low <= x <= high:
             total += x
             count += 1
     if count:
         return total / count
-    return None
 
 values = [1010, 945, 1020, 970]
 print(mean(values))
@@ -24,66 +44,60 @@ print(mean(values, high=1000))
 print(mean(values, 1, 10))
 ```
 
-三次调用得到 1 000、970 和 `None`。第二次调用只指定上界，保留下界默认值。每次调用重新创建 `total` 与 `count`。
-
-**用边界值检查函数**　调用者需要区分三种结果。没有合格数据时为 `None`，恰好一个值合格时返回这个值，有多项时返回算术平均数。让下面各组数据分别替代 `values`，再执行 `print(mean(values))`。
-
-| `values` | 返回值 | 检查内容 |
-| --- | --- | --- |
-| `[]` | `None` | 空输入 |
-| `[949, 1051]` | `None` | 非空但都被剔除 |
-| `[949, 950]` | `950.0` | 保留下端点 |
-| `[1050, 1051]` | `1050.0` | 保留上端点 |
-| `[970, 970, 1030]` | `990.0` | 相同数值的两次测量都计入 |
-
-最后一组的平均值为 `(970 + 970 + 1030) / 3`。若把数据改存为集合，第一次和第二次读数就会合并，平均值将错误地变成 1000。需要去重的是实验编号时，应按编号检查，保留时长相同的不同实验。
-
-<a id="section-2"></a>
-
-## 5.2. 导入计算模块
-
-只把 `def` 至 `return None` 保存为 `stats1.py`。把后面的测试移到另一个文件，避免导入时运行测试。下列程序从同一目录导入 `stats1`。
-
-```python
-from stats1 import mean
-answer = mean([980, 1000, 1020])
-if answer is not None:
-    print(answer)
-```
-
-从文件列表运行调用方。若报告 `ImportError`，检查文件是否并排存放，导入名是否省去了扩展名。若函数输出旧结果，应先退出 SHELL，保存两个文件后重新运行。
-
-`import stats1` 绑定模块对象，调用写成 `stats1.mean(values)`。这种写法标明函数的来源，也允许两个模块导出同名函数。若使用 `from stats1 import mean`，在调用方给 `mean` 赋一个数值就会覆盖导入的引用。随后执行 `mean(values)` 会引发 `TypeError`。
-
-导入时，解释器会执行模块顶层的语句。若把几条 `print(mean(...))` 也保存在 `stats1.py`，第一次导入时这些测试结果就会和调用者的结果一起出现。若只保存函数定义，导入时创建了函数，尚未读取任何一组数据。
-
-调试多个版本时，用 `import stats1` 和 `stats1.mean(values)` 能保留函数的来源。离开 SHELL，保存修改后的模块，再运行调用者。若计算器和电脑上保存着不同版本，发送前核对[项目预览](python-transfer.zh_CN.md#section-3)中的来源。
+第一次调用沿用两个默认值，平均值是 1000 毫秒。第二次按名称给 `high` 传入 1000，保留 `low` 的默认值，因而只有 970 合适。第三次按位置给出两个界限，没有读数落在区间内，函数就执行到了末尾。位置实参写在关键字实参之前，一个形参只能赋值一次。
 
 <a id="section-3"></a>
 
-## 5.3. 练习
+## 5.3. 修改传入的对象
 
-增加参数 `offset=0`，在检查范围之前给每个读数加上偏移量。保留 `values` 的原始内容。分别用全零读数、没有合格读数和一个合格读数验证。
+给形参重新赋值不会替换调用者的变量。但当调用者和函数使用同一个列表时，双方都能看到对列表本身的修改。下面的函数在已收集的读数末尾追加一项，也允许调用者开始一张新表。
 
 ```python
-def mean(data, low=950, high=1050, offset=0):
-    total = count = 0
-    for raw in data:
-        ms = raw + offset
-        if low <= ms <= high:
-            total += ms
-            count += 1
-    if count == 0:
-        return None
-    return total / count
+def record(value, series=None):
+    if series is None:
+        series = []
+    series.append(value)
+    return series
 
-values = [945, 1048]
-print(mean(values, offset=5))
-print(values)
-print(mean([]) is None)
-print(mean([0], low=0))
+east = record(12)
+record(14, east)
+west = record(9)
+print(east, west)
 ```
 
-加 5 后，945 恰好落到下界，1048 超过上界，因此参与平均的只有 950。若改在最后对均值做校正，选入的就是另一条记录。第二行输出表明原始读数未改动。最后两次调用区分了没有数据和测得零值两种情况。
+结果为 `[12, 14] [9]`。如果把默认值写成 `series=[]`，解释器只在执行定义时建立一次空列表。以后每次省略 `series` 都会沿用那张表，包括已经存在的读数。这里把建立列表的语句写在函数体中，使每次需要新表时都得到一个独立的对象。
 
-如果上下界颠倒代表调用错误，可以在函数开头检查 `low > high` 并引发 `ValueError("limits")`。这样调用者就能区分参数写反和合法区间内没有数据两种情形。
+<a id="section-4"></a>
+
+## 5.4. 函数也可以作实参
+
+排序时会遇到这样的问题。记录中既有地点又有温度，程序怎么知道按哪个字段排序？内置函数 `sorted` 接受一个名为 `key` 的参数。它的值是一个函数，负责从一条记录中取出用于比较的部分。
+
+```python
+def temperature(row):
+    return row[1]
+
+rows = [("Bay", 19), ("Hill", 11), ("Town", 16)]
+print(sorted(rows, key=temperature))
+print(sorted(rows, key=lambda row: row[0]))
+```
+
+`key=temperature` 把函数本身传给 `sorted`。若写成 `temperature(rows[0])`，得到的只是第一项温度。第二次排序用 `lambda` 建立一个只含一个表达式的小函数，按地名排列。这样的函数也服从普通的名称查找规则。计算较复杂或需要在别处使用时，用 `def` 单独写出定义往往更容易阅读。
+
+<a id="section-5"></a>
+
+## 5.5. 传递一组参数
+
+当实参数量随调用而变化时，函数可以用 `*` 收集多出来的位置实参。反过来，调用时写在序列前的 `*` 会将它展开。
+
+```python
+def span(first, *rest):
+    values = (first,) + rest
+    return max(values) - min(values)
+
+print(span(8, 3, 12))
+samples = [12, 14, 10, 11]
+print(span(*samples))
+```
+
+第一次调用时 `rest` 是元组 `(3, 12)`。第二次调用等价于 `span(12, 14, 10, 11)`。把第一个形参单独列出，要求调用者至少提供一个数，这样 `min` 和 `max` 总有可比较的项。更完整的绑定规则见[函数定义与调用](python-08-functions.zh_CN.md)。

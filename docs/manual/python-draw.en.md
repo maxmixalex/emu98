@@ -1,8 +1,28 @@
-# 6. Displaying the results
+# 13. Drawing on the screen
+
+A table tells us the value of each reading. A graph makes it easier to see which readings are close together and where the fastest changes occur. The `casioplot` module on all three models provides only five functions. In combination they let us draw axes, curves and labels.
 
 <a id="section-1"></a>
 
-## 6.1. Choose a scale
+## 13.1. Drawing points and displaying them
+
+```python
+import casioplot as cp
+
+cp.clear_screen()
+for x in range(64):
+    cp.set_pixel(x, x)
+    cp.set_pixel(127 - x, x)
+cp.show_screen()
+```
+
+The result is a V. Each pass places two points in one row, one moving right from the left edge and the other moving left from the right edge. The last two points occupy columns 63 and 64 of row 63. Numbering starts at zero in both directions, so the rightmost column is 127.
+
+Drawing in a buffer and calling `show_screen` once at the end presents the finished picture. Indenting this call inside the loop displays the successive stages instead. The job of `clear_screen` is to empty the buffer and that of `show_screen` is to display it. Press [[key:EXIT]] to return from the drawing screen to the SHELL.
+
+<a id="section-2"></a>
+
+## 13.2. Choosing a scale for measurements
 
 The monochrome display has 128 columns and 64 rows, with the origin at the upper left. Let row 32 stand for 1,000 milliseconds. Move up a row for every two milliseconds above this reference. Subtract the offset `(ms - 1000) // 2` from 32.
 
@@ -34,9 +54,9 @@ The horizontal coordinate depends only on the position in the series. The vertic
 
 For example, offset −28 includes both 944 and 945. They occupy the same row, so the row number alone cannot recover the difference. Keep the original readings to draw them again at a different scale.
 
-<a id="section-2"></a>
+<a id="section-3"></a>
 
-## 6.2. Check the display range
+## 13.3. Edges of the picture
 
 Change 945 to 900. The second mark disappears because its row, 82, is below the screen. `set_pixel` ignores out-of-bounds writes. A scale of four milliseconds per row brings it back at row 57. See [coordinate transformations](python-transform.en.md).
 
@@ -44,11 +64,11 @@ The center of a three-pixel mark must lie in columns 1 through 126. At column 0 
 
 To check marker positions, read the buffer before `cp.show_screen()`. In the first example `cp.get_pixel(16, 27)` returns black `(0, 0, 0)` and `cp.get_pixel(16, 28)` returns white `(255, 255, 255)`. A result of `None` means the position is outside the buffer. See [get_pixel](python-14-plot.en.md#api-casioplot.get_pixel).
 
-<a id="section-3"></a>
+<a id="section-4"></a>
 
-## 6.3. Exercise
+## 13.4. Labels and spacing
 
-Use `draw_string` to label the number of samples. Add a fifth reading and recalculate horizontal spacing to keep every mark on screen.
+The function `draw_string` puts a title or a unit on the graph. This plot reserves a band for the title and distributes the marks evenly across the width. Leaving a column at each end makes room for the full three pixels of each outside mark.
 
 ```python
 import casioplot as cp
@@ -62,13 +82,17 @@ for i in range(n):
         x = 64
     else:
         x = 1 + 125 * i // (n - 1)
-    y = 40 - (values[i] - 1000) // 4
+    y = 40 - (values[i] - 1000) // 5
     if 16 <= y < 64:
         for dx in [-1, 0, 1]:
             cp.set_pixel(x + dx, y)
 cp.show_screen()
 ```
 
-The five centers lie in columns 1, 32, 63, 94 and 126. The reading 900 maps to row 65, so this graph contains four marks and the label `n=5`. The label counts observations, including those outside the plotting window. Set the scale to five milliseconds per row to see all five.
+The five centres lie in columns 1, 32, 63, 94 and 126. The 125 columns between the first and last centres give four ideal intervals of 31.25. Multiplying before integer division distributes the rounding error among these intervals. Computing `125 // 4` first and multiplying by `i` afterwards would put the final centre in column 125. A single reading has no intervals, so we put it in the middle.
 
-The first and last centers span 125 pixels split into `n - 1` gaps. Multiplying before integer division distributes the rounding error across those gaps. One observation has no gaps and goes in the middle. An empty list leaves the label alone.
+<a id="section-5"></a>
+
+## 13.5. Choosing a drawing tool
+
+Use `casioplot` for precise control over individual pixels or for pictures shared between all three calculators. On the Graph 35+E II there are two other approaches. To describe a route by moving ahead and turning left or right, use [turtle](python-15-graph.en.md). To draw a line through two columns of coordinates, use [matplotlib.pyplot](python-15-pyplot.en.md). Each module manages its own state and has its own conventions for coordinates and display.

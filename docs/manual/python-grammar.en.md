@@ -31,7 +31,7 @@ eval_input ::= expressions NEWLINE* ENDMARKER
 small      ::= expressions | assignment | augmented
              | "pass" | "break" | "continue"
              | "del" targets | "return" [expressions]
-                          | "raise" [expr ["from" expr]] | "assert" expr ["," expr]
+             | "raise" [expr ["from" expr]] | "assert" expr ["," expr]
              | "global" names | "nonlocal" names
              | yield_expr | import_stmt
 assignment ::= (targets "=")+ (expressions | yield_expr)
@@ -68,6 +68,8 @@ alias       ::= NAME ["as" NAME]
 ```
 
 The parser recognizes dotted names. The interpreter’s importer determines which of them can be loaded. See the [import system](python-10-modules.en.md) for local module discovery.
+
+In `from sensors import (low, high,)` the enclosing parentheses permit a trailing comma. The form `import sensors as s` comes from `module_as` and binds `s`. Dots belong to `module` in the grammar. Only a single name follows `as`.
 
 <a id="section-4"></a>
 
@@ -149,6 +151,8 @@ comp_iter     ::= comp_for | "if" or_test [comp_iter]
 ```
 
 The delimiters select the kind of display. Empty parentheses produce an empty tuple. Empty braces produce an empty dictionary. A colon separating key and value selects a dictionary display. Parenthesized comprehension syntax yields a generator. A generator expression used as the sole argument of a call may share the call's parentheses, as in `sum(x*x for x in data)`.
+
+Here `expressions` begins with an `expr`, so a comma alone cannot form an expression list. Empty `()` comes from the optional part in `atom`. The grouping `(value)` preserves `value` itself, while `(value,)` takes the optional trailing comma in `expressions` to form a one-item tuple. The form `(x for x in data)` uses the first alternative of `display` and yields a generator expression.
 
 <a id="section-6"></a>
 

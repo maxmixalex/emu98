@@ -57,6 +57,8 @@ Lists and tuples both provide `count` and `index`. A single compared item may it
 
 Return the number of list items equal to `x`. Repeated references count separately. `[[1], [1]].count([1])` is 2.
 
+This counts items that compare equal. The result of `[1, True, 1.0].count(1)` is 3. For a presence test, `1 in values` can finish at the first match.
+
 <a id="api-tuple.count"></a>
 
 `tuple.count(x)`
@@ -137,6 +139,8 @@ while stack:
 
 Remove all items. Other references to the list see the change.
 
+This has the effect of `del a[:]`. After `b = a`, calling `a.clear()` leaves `len(b)` equal to zero. An assignment `a = []` would instead bind just `a` to a new list.
+
 <a id="api-list.copy"></a>
 
 `list.copy()`
@@ -150,6 +154,8 @@ Changing an entry of the copy leaves the original slot alone. Changing an object
 `list.reverse()`
 
 Reverse the items in place and return `None`.
+
+Reversal never compares the items and therefore also works on lists of mixed types. To preserve the list use `a[::-1]` for a reversed shallow copy. To visit the items from the end without a copy, use `range(len(a) - 1, -1, -1)`.
 
 <a id="api-list.sort"></a>
 
@@ -168,6 +174,8 @@ a.sort()
 print(a)        # [1, 2, 3, 4]
 ```
 
+Equal keys can change relative order. To order equal scores by registration time, use `(score, index)` as the comparison key. See [sorted](python-11-builtins.en.md#api-sorted).
+
 <a id="section-4"></a>
 
 ## Mapping types
@@ -181,6 +189,8 @@ Assigning `d[k] = value` creates an entry or replaces the value for an equal key
 `dict.get(key[, default])`
 
 Return the value, or default (initially `None`) without inserting a key.
+
+The expression `d.get(k, 0) + 1` is useful for counting. A present key whose value is `None` still gives `None`. To distinguish a missing key from a key with that value, use `k in d`.
 
 <a id="api-dict.setdefault"></a>
 
@@ -203,6 +213,8 @@ print(groups["r"])  # ['red', 'rose']
 
 Remove and return the value. A missing key with no default raises `KeyError`.
 
+For a missing key with a supplied default the method returns the default without inserting an entry. The call `d.pop(k, None)` is therefore convenient for removing an optional field when the previous state is immaterial.
+
 <a id="api-dict.popitem"></a>
 
 `dict.popitem()`
@@ -217,11 +229,15 @@ Treat the selected pair as arbitrary. To visit keys in a defined order without d
 
 Return a view of the keys. The view retains a reference to the dictionary, so later insertions and deletions affect the next iteration. Iterating over the dictionary itself also yields its keys.
 
+The view follows changes to the dictionary. Use `list(d)` to retain the keys present at that moment. Use `sorted(d)` to list string keys in lexical order.
+
 <a id="api-dict.values"></a>
 
 `dict.values()`
 
 Return a view of the values. Equal values stored under different keys appear separately during iteration. `sum(d.values())` adds the values of all entries.
+
+Distinct keys can map to the same value. Thus `sum({"a": 2, "b": 2}.values())` is 4. Iterate over `items()` to keep each value together with its key.
 
 <a id="api-dict.items"></a>
 
@@ -263,6 +279,8 @@ Keyword arguments also update entries. For example, `d.update(x=1, y=2)` assigns
 
 Return a shallow copy. Each dictionary has its own entries. Keys and values remain shared.
 
+With `old = {"a": [1]}` and `new = old.copy()`, calling `new["a"].append(2)` leaves `old["a"]` equal to `[1, 2]`. Assigning a new list to `new["a"]` separates the two entries.
+
 <a id="api-dict.clear"></a>
 
 `dict.clear()`
@@ -297,6 +315,8 @@ Add `x` to the set. If an equal item is already present, the size stays the same
 
 Remove `x` if present. Discarding the same item twice leaves the set unchanged on the second call.
 
+Use this to withdraw a flag repeatedly. Calling `pending.discard(name)` twice still leaves `name not in pending` true. Use `remove` when the absence of the flag is an error.
+
 <a id="api-set.remove"></a>
 
 `set.remove(x)`
@@ -309,6 +329,8 @@ Remove `x`. Raise `KeyError` if the item is absent. For instance, removing each 
 
 Remove and return an arbitrary element. An empty set raises `KeyError`.
 
+A set has no first or last item. To give priority to the least element, find `x = min(s)` and then perform `s.remove(x)`. This requires ordered elements.
+
 <a id="api-set.isdisjoint"></a>
 
 `set.isdisjoint(other)`
@@ -320,6 +342,8 @@ Return `True` if there are no common items. The empty set is disjoint from every
 `set.issubset(other)`
 
 Return `True` if every member also occurs in `other`. For set operands, use `<=` for inclusion and `<` for proper inclusion.
+
+The expression `{1, 2}.issubset([2, 2, 1])` is true. Multiplicity does not affect membership. The empty set is a subset of every set, including itself.
 
 <a id="api-set.issuperset"></a>
 
@@ -503,6 +527,8 @@ The empty input yields an empty string. A single string element needs no separat
 
 Remove leading and trailing characters belonging to the given set. Omit the argument to remove whitespace. A string containing only such characters gives the empty string, as in `"000".strip("0")`.
 
+The result of `"ab12ba".strip("ab")` is `"12"`. Removal continues as long as an end character is either `a` or `b`. To remove exactly one known prefix, establish its presence with `startswith` and then take `s[len(prefix):]`.
+
 <a id="api-str.lstrip"></a>
 
 `str.lstrip([chars])`
@@ -524,6 +550,8 @@ The argument lists characters that can be removed repeatedly in any order. For e
 Replace non-overlapping occurrences of old with new up to count times.
 
 Replacement proceeds from the left. With `count=1` only the first occurrence changes. Use an empty replacement string to delete matches. The inserted text is not rescanned for another match during the same operation.
+
+An empty search string matches before the first character, between successive characters and after the last character. Thus `"abc".replace("", ".")` gives `".a.b.c."`.
 
 <a id="api-str.lower"></a>
 
@@ -548,6 +576,8 @@ For nonempty ASCII text, return `True` if every character is a letter. An unders
 `str.isdigit()`
 
 For nonempty ASCII text, return `True` if every character is in the range `"0"` through `"9"`. `"003".isdigit()` is true.
+
+The strings `"-3"`, `"1.0"` and `" 7"` all contain nondigit characters. To accept whitespace and a sign, call `int` directly and handle `ValueError` so recognition and conversion use the same rules.
 
 <a id="api-str.isspace"></a>
 
@@ -727,11 +757,15 @@ Return a list of byte strings split from the left or right. An explicit separato
 
 Join binary fields with the receiver between successive fields. The result is a byte string. To construct bytes from integers use `bytes(values)`.
 
+The separator can be empty. The call `b"".join([b"A", b"\x00", b"B"])` produces three bytes with a zero in the middle. To construct the same byte string from integers, use `bytes([65, 0, 66])`.
+
 <a id="api-bytes.strip"></a>
 
 `bytes.strip([chars])`
 
 Remove leading and trailing bytes found in `chars`. Without an argument remove ASCII whitespace, retaining zero bytes.
+
+The result of `b"\x00A\x00".strip(b"\x00")` is `b"A"`. When a fixed-width record is padded with zeroes and leading zeroes matter, use `rstrip` to remove only trailing padding.
 
 <a id="api-bytes.lstrip"></a>
 
@@ -841,6 +875,8 @@ print(list(r[::2]))             # [2, 8]
 
 Use a subscript for direct access to one element. `r.count(x)` raises `AttributeError` on OS 3.50. A nonzero step makes the elements distinct, so `int(x in r)` gives the occurrence count.
 
+Slicing can produce another `range`. For example, `list(range(1, 5, 2)[::-1])` gives `[3, 1]`, with the negative stride reversing the order of access. On fx-9860GIII OS 3.50 two separately constructed `range(4)` objects compare unequal with `==`. For short sequences convert both to lists to compare the represented values.
+
 <a id="section-11"></a>
 
 ## Numeric types int, float and complex
@@ -892,6 +928,25 @@ Supply `value` as the result of the suspended `yield` expression. Run until the 
 `generator.throw(exception)`
 
 Raise the given exception at the suspension point. If the generator handles it and yields again, return the yielded value. Unhandled exceptions propagate to the caller.
+
+A `return` reached after handling the exception gives the caller `StopIteration`. A completion value supplied by `return value` is available in the exception's `args`. A `for` loop treats normal exhaustion as the end of iteration. The completion value does not become a final item.
+
+```python
+def series():
+    try:
+        yield 1
+    except ValueError:
+        yield 2
+    return 7
+
+g = series()
+print(next(g))                  # 1
+print(g.throw(ValueError()))    # 2
+try:
+    next(g)
+except StopIteration as end:
+    print(end.args)             # (7,)
+```
 
 <a id="api-generator.close"></a>
 

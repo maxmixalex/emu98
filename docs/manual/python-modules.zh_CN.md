@@ -26,7 +26,7 @@ print(math.sqrt(9), m.sqrt(9), sqrt(9))
 print("sqrt" in dir(m))
 ```
 
-三次调用都得到 3.0，成员检测得到 `True`。若在某个别名下找不到预期名称，先检查导入语句建立的绑定，再测试实参。单独执行 `from math import sqrt` 不会同时绑定名称 `math`。
+三次调用都得到 3.0，成员检测得到 `True`。别名只影响查找函数所用的名字，函数本身和接受的实参保持不变。单独执行 `from math import sqrt` 不会同时绑定名称 `math`。
 
 <a id="section-2"></a>
 

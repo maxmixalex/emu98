@@ -95,6 +95,14 @@ std::vector<u8> get(std::span<const u8> disk, const std::vector<std::u16string>&
 }
 void reconcile(const std::vector<u8>& original, const std::filesystem::path& vhd) {
     check(merge_msc_mount_image(original, original) == original, "Unchanged mount must be a no-op");
+    std::vector<SdEditRequest> many;
+    for (u8 i = 0; i < 65; ++i) {
+        const auto name = "F" + std::to_string(i) + ".TXT";
+        many.push_back(
+            {SdEdit::import_file, {std::u16string(name.begin(), name.end())}, {}, {i}, {}});
+    }
+    const auto batch = merge_msc_mount_image(original, edit_fat_image(original, many));
+    check(get(batch, {u"F64.TXT"}) == std::vector<u8>{64}, "Mount omitted files after edit 64");
     const std::array<SdEditRequest, 8> host_edits{{
         {SdEdit::remove, {u"Old", u"Child.txt"}, {}, {}, 2},
         {SdEdit::remove, {u"Old"}, {}, {}, {}, true},

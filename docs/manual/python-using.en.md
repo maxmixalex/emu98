@@ -14,14 +14,14 @@ Run a stored program from the calculator file list or send a local source file t
 
 Saving, transferring and importing are separate operations. For example, suppose `main.py` prints `arith.twice(5)`. Editing `arith.py` on the computer changes the next transfer once you save the module. The copy in storage memory still contains the previous calculation. A function already loaded in the shell continues to use its old body even after that file has been replaced.
 
-| Goal | Operation | Result to check |
+| Task | Starting point | Available results |
 | --- | --- | --- |
-| Check a formula | Enter a single expression in SHELL | Value of the expression |
-| Run an existing file | Select RUN in the file list | Output or the last line of the exception report |
-| Test a local project | Save modules and start F5 from the entry file | Selected files and the first stop in the debugger |
-| Keep calculator edits | Open the stored file and use Save As | A separate host file |
+| Evaluate an expression | Press [[key:F4]] (SHELL) in the file list | The value and names in the session |
+| Run a stored file | Select it in the file list and press [[key:F1]] (RUN) | Output and the interactive shell after the script ends |
+| Debug a local project | Save modules on the computer and press F5 in the entry script | Breakpoints in the entry and modules, frames and local variables |
+| Keep calculator edits | Open the stored file in the storage manager and use Save As | An independent source file on the computer |
 
-For a reproducible run, start from an empty shell and let the entry file establish every name it needs. Typing `import math` at an earlier prompt can make an isolated expression work even though the corresponding script lacks an import.
+For example, after `import math` in the shell, evaluating `math.sqrt(9)` gives `3.0`. A file containing just the second line will lack a binding for `math` in a new session. A self-contained script includes the imports and initial values it needs. The same program then supplies the names for a launch from the file list or a debugging session started from the computer.
 
 <a id="section-2"></a>
 

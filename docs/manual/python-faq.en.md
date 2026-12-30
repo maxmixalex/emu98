@@ -2,24 +2,19 @@
 
 <a id="section-1"></a>
 
-## Identify the failing operation
+## What does an error message tell me?
 
-Use a one-line script such as `print(6 * 7)` to check the path from the selected file to visible output. If it prints 42, restore the original entry file and check the next operation in isolation. The point at which behavior first differs from the expected result determines the next test.
+An import can execute quite a bit of code. Suppose `main.py` starts with `import table`, and one of the values in a table in `table.py` comes from `int("1.5")`. The traceback in the shell leads through two files and ends in `ValueError`. The calculator has already found `table.py`. The failure is in reading a string containing a decimal point as an integer. Changing directories or renaming the file will not help.
 
-| Observation | Smallest useful check | Interpretation |
-| --- | --- | --- |
-| The entry runs but a module fails | Run `import arith` in a fresh shell in the same directory | An error inside the module can identify another missing dependency |
-| The first test works but the second differs | Call the function twice with the same input | Check mutated arguments, saved defaults and globals |
-| A curve is missing | Read one known coordinate before display | `None` identifies an invalid point, white identifies an unwritten or erased point |
-| A number looks right but fails a test | Print `type(x)`, `repr(x)` and the difference after conversion | Check text conversion and rounding separately |
+The same `import table` may raise `ImportError`. A last source location on the import in `main.py` suggests a missing `table` module. A location on `import units` in `table.py` points instead to a missing `units`. There is a further step in `from table import rate`. After initialization the interpreter must fetch `rate` from the module. Defining only `RATE` will cause that step to fail.
 
-For a failure that depends on input order, retain the smallest sequence that reproduces it. An empty sequence, a single item and two identical items distinguish many boundary cases. When an exception occurs, use the last file and line in the report to find the operation, then trace its arguments back to the input.
+A `SyntaxError` occurs while the interpreter is still reading the program. The indicated token is often the first one that cannot follow what came before. A closing parenthesis missing from the end of one line may make an assignment on the next look like a function argument. See [syntax errors](python-terrors.en.md#section-1) and [exception propagation](python-09-errors.en.md#section-3).
 
 <a id="section-2"></a>
 
 ## Where to start
 
-If a file is missing or cannot be opened, check its format first. If a script opens but fails when run, note the final exception type and confirm which file ran. For incorrect results without an exception, reduce the input and inspect the operands of the expression.
+File and execution questions cover the file list, editor and shell. Programming questions address data representation, names, return values and iteration. For a program that imports and plots on another calculator or computer but fails on this one, see the group on models and tools.
 
 - [Files and execution FAQ](python-faq-files.en.md)
   - [Why does a stored file not appear in PYTHON?](python-faq-files.en.md#section-1)

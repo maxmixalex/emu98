@@ -65,4 +65,8 @@ If rounding makes the midpoint equal to an endpoint, refinement stalls and this 
 
 After `k` halvings of an original width `w`, the midpoint error is at most `w / 2**(k + 1)` in exact arithmetic. Halving the tolerance therefore costs one extra halving once the width determines termination. The iteration limit also bounds the number of calls to `f`. This routine evaluates both endpoints once and makes at most 60 further calls.
 
-For a boundary test replace `f` by `lambda x: x - 1`. The initial left endpoint is already a root. An interval of `[2, 3]` for the same function raises `ValueError("sign")`, while reversing the endpoints raises `ValueError("interval")` before either evaluation.
+For `lambda x: x - 1` the left endpoint of `[1, 2]` is already a root, so the midpoint is never evaluated. On `[2, 3]` both endpoint values are positive and `bisect` raises `ValueError("sign")`. On `[3, 2]` it raises `ValueError("interval")` before evaluating the function.
+
+The residual can also bound the error. Write `r` for the exact root and `x` for the approximation. The mean value theorem gives a point `c` between them such that `f(x) = f'(c) * (x - r)`. For this cubic the derivative lies between 2 and 11 on `[1, 2]`. A residual of 0.0003 therefore bounds the horizontal error by 0.00015, ignoring rounding in the function evaluation.
+
+This argument needs a positive lower bound for the magnitude of the derivative. With `f(x) = x**3` a residual of just one millionth at 0.01 still leaves a distance of one hundredth from the root. When only continuity and a change of sign are known, retaining the last two endpoints gives an interval enclosing a root.

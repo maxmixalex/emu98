@@ -21,7 +21,7 @@ These built-in shortcuts apply while the source editor has focus.
 | Adjust font size | Ctrl+wheel |
 | Restore default font size | Ctrl+0 |
 
-To check a call from start to finish, save the following script. In the second line, request completion immediately after `cp.` and choose `draw_string`. Inside its parentheses, move across the commas and compare the highlighted parameter with each argument.
+An import establishes the starting point for member completion. Here `cp` is an alias for `casioplot`. After `cp.` on the second line, `draw_string` is among the available members. Inside the call's parentheses, signature help identifies the parameter corresponding to the current argument.
 
 ```python
 import casioplot as cp
@@ -50,7 +50,7 @@ def read_label(code):
 print(read_label(1), read_label(3))
 ```
 
-The dictionary lookup admits a missing value. The early return handles that case before the string method is called. Compare hover information at the assignment and the call. For the two actual values, stop at the conditional and inspect `label` on successive visits. The final output is `a ?`.
+The result of `labels.get(code)` can be a string or `None` for a missing key. Hover over `label` at its assignment to see the alternatives. At `return label.lower()` the earlier branch has excluded `None` and the applicable members are the string methods. The two calls yield `"a"` and `"?"` respectively.
 
 <a id="section-3"></a>
 
@@ -64,6 +64,8 @@ Select a scheme per language on the editor page in settings. The scheme manager 
 
 Enable inlay type hints under **Settings → Editor → Python**. Open the current CASIO Python scheme under **Color schemes** to change hint foreground, background and font style. Hints follow analysis and are excluded from copied text, searches and program transfers.
 
+An inlay displays an inference. For example, `count` in `count = 3` is an integer, while `avg` in `avg = total / count` is normally a float even if the two integers divide evenly. Writing the displayed type into the source as `count: int = 3` changes the grammar of the program. See [runtime limitations](python-16-types.en.md#section-3) for variable annotations on the calculator.
+
 <a id="section-5"></a>
 
 ## Module name completion
@@ -73,6 +75,8 @@ Following `from` and `import` the editor offers [calculator modules](python-01-f
 A module alias changes the spelling at the use site. After `import math as m`, request members on `m.`. After `from math import sqrt`, type `sqrt(` directly. Saving a new local module alongside the entry gives it a directory from which the editor can discover its siblings. For a name that resolves in the editor but fails on the calculator, compare the declaration with the [transfer set](python-10-modules.en.md#section-4).
 
 With a Graph 35+E II ROM selected, typing `forw` can offer `forward` from the turtle module. Accepting the automatic import adds `from turtle import forward` and provides the function name at the insertion point. When no ROM is loaded, the editor also offers these model-specific modules. Loading an fx-9750GIII or fx-9860GIII ROM narrows the choices to the corresponding libraries.
+
+A name can have several origins. The statement `from math import sqrt as root` binds `root` to a directly callable function. The statement `import math as root` binds a module, requiring `root.sqrt(9)`. After changing an import, use F12 for a project definition or F1 for a built-in function's parameters to distinguish the object denoted by the name.
 
 <a id="section-6"></a>
 

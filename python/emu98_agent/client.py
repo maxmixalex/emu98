@@ -298,13 +298,20 @@ class Calculator:
             return b"P4\n128 64\n" + frame
         return png_frame(frame)
 
-    def screenshot(self, path: str | Path) -> None:
+    def screenshot(self, path: str | Path, *, replace: bool = False) -> None:
         data = self.capture()
-        with Path(path_arg(path)).open("xb") as output:
-            output.write(data)
+        target = Path(path_arg(path))
+        if replace:
+            with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+                stage = Path(directory) / "image.png"
+                stage.write_bytes(data)
+                stage.replace(target)
+        else:
+            with target.open("xb") as output:
+                output.write(data)
 
-    def save_state(self, path: str | Path) -> None:
-        self._request("snapshot-save " + path_arg(path))
+    def save_state(self, path: str | Path, *, replace: bool = False) -> None:
+        self.call("snapshot.save", {"path": str(path), "replace": replace})
 
     def load_state(self, path: str | Path) -> None:
         self._request("snapshot-load " + path_arg(path))
@@ -533,8 +540,12 @@ class Calculator:
                 raise AgentError("Expected scalar A..Z")
             return self._request(f"basic-scalar-edit {name} {token(params['value'])}")
         if method in ("snapshot.save", "snapshot.load"):
-            fields({"path"})
-            return self._request(f"snapshot-{method.split('.')[-1]} {path_arg(params['path'])}")
+            fields({"path"}, {"replace"} if method == "snapshot.save" else set())
+            replace_state = params.get("replace", False)
+            if not isinstance(replace_state, bool):
+                raise AgentError("Expected a boolean replace flag")
+            command = "snapshot-replace" if replace_state else f"snapshot-{method.split('.')[-1]}"
+            return self._request(f"{command} {path_arg(params['path'])}")
         if method == "sd.insert":
             fields({"path"}, {"writable"})
             writable = params.get("writable", False)
@@ -578,11 +589,17 @@ class Calculator:
                 guest = token(guest)
             return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
         if method in ("storage.import", "storage.import_main"):
-            fields({"paths"})
+            main = method == "storage.import_main"
+            fields({"paths"}, {"conflict"} if main else set())
             paths = params["paths"]
-            if not isinstance(paths, list) or not 1 <= len(paths) <= 16:
-                raise AgentError("Expected 1..16 paths")
-            command = "main-import" if method == "storage.import_main" else "storage-import"
+            if not isinstance(paths, list) or not paths:
+                raise AgentError("Expected a nonempty list of paths")
+            command = "main-import" if main else "storage-import"
+            conflict = params.get("conflict", "reject")
+            if conflict not in ("reject", "replace", "skip"):
+                raise AgentError("Expected conflict to be reject, replace or skip")
+            if conflict != "reject":
+                command += f" --{conflict}"
             return self._request(command + " " + " ".join(quoted(path_arg(p)) for p in paths))
         raise AgentError(f"Unknown method: {method}")
 

@@ -44,11 +44,33 @@ cp.draw_string(1, 1, "A", (0, 0, 0), "medium")
 cp.show_screen()
 ```
 
+`Literal` 描述的是可接受的具体值。`"large"` 和 `"Large"` 都是 `str`，但只有前者符合这个参数的声明。若字号来自 `input`，读到的值还须在程序中分类。下例把数字键对应到三个已知名称，其他输入沿用中号。
+
+```python
+import casioplot as cp
+choice = input("Size 1-3? ")
+if choice == "1":
+    size = "small"
+elif choice == "3":
+    size = "large"
+else:
+    size = "medium"
+cp.clear_screen()
+cp.draw_string(2, 2, "A", (0, 0, 0), size)
+cp.show_screen()
+```
+
+字号参数在颜色之后。`(0, 0, 0)` 是单个元组实参，`size` 是第五个实参。详见 [draw_string](python-14-plot.zh_CN.md#api-casioplot.draw_string)。
+
 <a id="section-3"></a>
 
 ## 运行时限制
 
 OS 3.50 和 3.71 对变量注解 `count: int = 0` 引发 `SyntaxError`，可使用 `count = 0`。`from __future__ import annotations` 依赖计算器未提供的模块。发送程序时保留源文件中的导入语句。
+
+fx-9860GIII OS 3.50 在读取函数定义时可以接受标注表达式，但不为它们求值，也不在函数对象上建立 `__annotations__`。例如 `def distance(x: float) -> float:` 中的 `float` 供阅读和分析时使用。要把字符串 `"3.5"` 转成数值，仍须在执行路径中调用 `float`。
+
+这也解释了为什么单独声明形参类型通常不妨碍运行，而为声明另加一行 `from typing import Literal` 却会在程序开始时失败。后者是一条会执行的导入语句。要使用额外的类型名称，把声明放入存根即可。
 
 <a id="section-4"></a>
 
@@ -88,3 +110,5 @@ def convert_all(x):
         return [2 * item for item in x]
     return 2 * x
 ```
+
+两个重载分别说明输入和输出的对应关系。把它们合写成“接收整数或列表，返回整数或列表”，就丢失了单个整数一定得到单个整数这一信息。编辑器可根据实参选择重载，运行时则由实现中的 `isinstance` 选择实际分支。

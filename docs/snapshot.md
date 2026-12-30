@@ -21,10 +21,10 @@ calculator backups and do not publish them with ROMs or user files.
   Host-held inputs are released when the desktop pauses or loses focus; the
   snapshot records the resulting guest state, not host keyboard ownership.
 
-You can drag one `.bin` or `.e98state` onto the main window, or up to 16 native
-`.g1a`, `.g1l` and `.g1n` files together. A state or storage import requires an
-open backup. Storage import retains the existing 128 KiB file limit and
-validated OS fingerprint, asks for confirmation, and cold boots on success.
+You can drag one `.bin` or `.e98state` onto the main window, or select
+multiple calculator files for import. A state or storage import requires an
+open backup. The storage importer checks the guest OS and available capacity
+before transferring files on a private copy of the session.
 Mixed file classes, remote URLs and move-only drops are refused.
 
 Saving a state is separate from exporting a flash copy. It does not mark

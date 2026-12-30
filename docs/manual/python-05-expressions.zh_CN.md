@@ -155,6 +155,16 @@ print(seen)    # [2, 3, 1]
 print(answer)  # 8
 ```
 
+**字典中的求值次序**　fx-9860GIII OS 3.50 按书写顺序处理字典显示式的各项，但在每一个 `key: value` 内先计算值表达式，再计算键表达式。若两个表达式依次读取同一个迭代器，这一点会影响实际存入的对应关系。
+
+```python
+items = iter([1, 2, 3, 4])
+d = {next(items): next(items), next(items): next(items)}
+print(d[2], d[4])  # 1 3
+```
+
+需要按键、值的次序读取时，先写 `key = next(items)` 和 `value = next(items)`，再写 `d[key] = value`。这也明确了只有键而缺少最后一个值时，在哪一步会引发 `StopIteration`。
+
 <a id="section-7"></a>
 
 ## 6.7. 推导式和生成器表达式
@@ -169,6 +179,18 @@ print(sum(squares), list(squares))  # 14 []
 ```
 
 `sum` 消耗整个迭代器。需要再遍历时，重新构造生成器表达式，或在结果数量允许时保存列表。
+
+紧接第一个 `for` 的可迭代表达式只求值一次。其后的每个 `for` 则在先前各层选定了变量值之后求一个新的可迭代对象。因此内层区间的边界可以引用外层变量。把筛选条件从内层挪到外层，还可能减少计算内层区间的次数。
+
+```python
+n = 4
+pairs = [(i, j) for i in range(n)
+         if i % 2 == 0
+         for j in range(i)]
+print(pairs)  # [(2, 0), (2, 1)]
+```
+
+当 `i` 为 0 时通过了筛选，但 `range(0)` 为空，没有一项被加入。`i` 为 1 或 3 时连内层的 `range` 也不会求值。若把 `if` 放在最后，结果相同，筛选条件却要对每一对 `(i, j)` 求值。
 
 <a id="section-8"></a>
 
@@ -205,3 +227,5 @@ print(cells.get((1, 0), 0))  # 0
 rows = [[3, 7], [4, 5]]
 print(rows[0][1])           # 7
 ```
+
+只有一个实参的调用和只有一个元素的元组尤其容易混淆。`return value,` 会把 `value` 包成元组。调用者若写 `item, = f()`，就对返回值做一次解包，要求恰有一项。少写等号前的逗号，`item` 所指的就是整个返回值。

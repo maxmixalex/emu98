@@ -35,6 +35,8 @@ There is no subscription on the empty path. Reversing the first two checks would
 
 All semicolon-separated simple statements on the same line belong to the suite. In `if ready: read(); store()` both calls are conditional on `ready`. To call `store()` unconditionally, put it on a separate line aligned with `if`.
 
+On a single logical line all simple statements following the colon belong to the selected suite. For example, `if ready: a = 1; b = 2` performs neither assignment when `ready` is false. To execute `b = 2` unconditionally, start a new line at the indentation of `if`. A nested conditional statement also requires a new line.
+
 <a id="section-2"></a>
 
 ## 8.2. Iteration and early exits
@@ -92,6 +94,24 @@ else:
 ```
 
 This test assumes `n >= 2`. For `n == 2` the iteration range is empty and `else` runs immediately. For `n == 9` the first successful divisor is 3 and the loop exits before reaching `else`. A `continue` alone does not prevent the clause from executing. Returning from the enclosing function or propagating an exception bypasses it.
+
+Each `else` in a nest belongs only to the loop with which it is aligned. On finding a match, the inner `break` skips its own `else` and execution reaches the outer `break`. On exhausting a row, the inner `else` uses `continue` to move to the next row.
+
+```python
+rows = [[3, 5], [], [7, 8]]
+for i in range(len(rows)):
+    for j in range(len(rows[i])):
+        if rows[i][j] % 2 == 0:
+            break
+    else:
+        continue
+    print(i, j)  # 2 1
+    break
+else:
+    print("No even value")
+```
+
+An empty row also counts as normal exhaustion. Only exhausting all rows, or starting with an empty `rows`, reaches the message in the outer `else`. In a search function, `return i, j` on a match can leave both loops directly.
 
 <a id="section-4"></a>
 
@@ -186,3 +206,20 @@ print(Point(3).x)  # 3
 **See also** [Function definitions](python-08-functions.en.md) and [The try statement](python-09-errors.en.md).
 
 A class attribute can supply a default until an instance defines an attribute of the same name. A shared mutable attribute instead exposes the same object to every instance that retrieves it. To give each instance an independent history, create `self.history = []` inside `__init__`. Defining `history = []` in the class body creates just one list when the class is defined.
+
+An inherited method receives the instance through which it was looked up. Even in a method defined in the base class, `self.read()` selects the implementation using the actual type of the instance. A base class can thus prescribe a sequence of calculations while a derived class supplies the individual readings.
+
+```python
+class Gauge:
+    def doubled(self):
+        return 2 * self.read()
+
+class Fixed(Gauge):
+    def read(self):
+        return 7
+
+g = Fixed()
+print(g.doubled())  # 14
+```
+
+There is no definition of `read` in `Gauge`. The class body establishes `doubled`, and attribute lookup happens only when that method is called. A direct call to `Gauge().doubled()` raises `AttributeError` while evaluating `self.read`.

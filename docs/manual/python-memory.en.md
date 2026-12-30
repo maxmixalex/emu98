@@ -70,7 +70,7 @@ The generator yields `max(0, n - width + 1)` results for `n` inputs. Collecting 
 
 ## Locate allocation peaks
 
-Reproduce with a smaller input, then vary the number and size of elements separately. If importing graphics triggers the error, keep temporary lists local to the computation and pass only its result to the drawing routine. Recursive calls retain multiple frames at once. Use a loop for a simple traversal.
+Peak storage depends on which objects are alive at the same time. Consider a function that builds a large table, computes a result and immediately draws a plot. Until it returns, a local name can keep the whole table alive alongside the graphics module. Moving the table and calculation into a function that returns only the result lets the caller import the graphics module after obtaining that result.
 
 An assignment such as `a = [x*x for x in a]` keeps the old list reachable while constructing the replacement. If the original sequence may be overwritten, update each position directly. A caller sharing that list will observe the change. Check the aliasing requirements before applying this transformation.
 
@@ -80,3 +80,22 @@ for i in range(len(a)):
     a[i] *= a[i]
 print(a)  # [4, 9, 16]
 ```
+
+The local variables of a generator also survive a `yield`. Moving a large table into a generator and yielding its first item keeps the table alive for the next call to `next`. If an item can be computed from its index, keeping just the index suffices.
+
+```python
+def changes(values):
+    it = iter(values)
+    try:
+        prev = next(it)
+    except StopIteration:
+        return
+    for current in it:
+        yield current - prev
+        prev = current
+
+for delta in changes(x*x for x in range(6)):
+    print(delta)
+```
+
+The two generators together produce 1, 3, 5, 7 and 9. The inner one keeps the state needed to generate the next square. The outer one retains the iterator and two adjacent values. For an empty input the first `next` ends the operation. With a single item `prev` gets a value but the loop body never runs. Neither case produces a difference.

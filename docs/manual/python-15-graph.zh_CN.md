@@ -31,6 +31,8 @@ print(t.position(), t.heading())
 
 沿当前朝向移动 `d` 个单位。`d` 允许小数，负值表示后退。操作保持朝向，落笔时画出从起点到终点的直线段。
 
+朝向为 `a` 度时，令 `r = a * math.pi / 180`。行进 `d` 后，横纵坐标分别增加 `d * math.cos(r)` 和 `d * math.sin(r)`。连续两次向前走同样的距离，中间向左转 180 度，位置回到起点，朝向却仍与原来相反。
+
 <a id="api-turtle.fd"></a>
 
 `turtle.fd(d)`
@@ -78,6 +80,8 @@ print(t.position(), t.heading())
 `turtle.setx(x)`
 
 将横坐标设为 `x`，纵坐标和朝向不变。落笔时画水平线。
+
+从 `(3, 4)` 执行 `setx(-2)` 后，位置为 `(-2, 4)`。横向位移是 −5，落笔时留下长度为 5 的水平线段，即使此时海龟朝向正上方也是如此。
 
 <a id="api-turtle.sety"></a>
 
@@ -178,6 +182,8 @@ print(t.heading())   # 90
 `turtle.distance(x, y)`
 
 返回当前位置到指定点的直线距离。在原点调用 `distance(3, 4)` 得到 5。查询不会移动海龟。
+
+已知两端点的坐标时，可以先抬笔并用 `goto` 移到第一点，再以第二点的坐标调用 `distance`。若要沿这条线段继续前进，先用 `towards` 求出目标方向，再用 `setheading` 改变朝向。
 
 <a id="api-turtle.towards"></a>
 
@@ -324,6 +330,8 @@ print(t.position(), t.heading())  # (3, 9) 90
 `turtle.clear()`
 
 擦除图形，保留当前位置和朝向。新图可以从前一幅图的终点开始。
+
+`clear`、`home` 和 `reset` 适用于不同操作。`clear` 保留绘图者的位置，`home` 保留已绘制的图案，`reset` 擦除图案并恢复初始位置与朝向。若只想从原点再画一遍已有路径，可抬笔、回到原点、落笔，最后执行原来的移动命令。
 
 <a id="api-turtle.reset"></a>
 

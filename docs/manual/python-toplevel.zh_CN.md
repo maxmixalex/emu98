@@ -25,7 +25,9 @@ print(__name__)
 print(round(area(2), 3))
 ```
 
-保存为 `area.py` 并运行。第一行输出 `area`，第二行输出 `12.566`。改名后，第一次输出随之改变。`if __name__ == "__main__":` 下的语句组在这种启动方式下不会执行。需要在多份程序间共用 `area` 时，将定义移到单独的模块中，避免导入时打印测试结果。参见[模块的初始化](python-10-modules.zh_CN.md#section-2)。
+保存为 `area.py` 并运行。第一行输出 `area`，第二行输出 `12.566`。改名后，第一次输出随之改变。`if __name__ == "__main__":` 下的语句组在这种启动方式下不会执行。需要在多份程序间共用 `area` 时，将定义移到单独的模块中，导入时就不会同时输出这个圆的面积。参见[模块的初始化](python-10-modules.zh_CN.md#section-2)。
+
+`__file__` 记录源码文件的名称。举例来说，在存储闪存根目录运行 `A.py` 时，fx-9860GIII OS 3.50 中的 `__file__` 为 `"A.py"`，`__name__` 为 `"A"`。把同一段定义移入 `areas.py` 后，通过导入取得的函数仍使用定义它的模块的全局命名空间。
 
 <a id="section-2"></a>
 
@@ -76,3 +78,17 @@ print(result, scope["d"])
 ```
 
 第一行显示 `(3, 9)`，第二行显示 `None 6`。这两个调用共用同一字典。要把键盘输入的十进制数字转换为整数，可直接使用 [int](python-11-builtins.zh_CN.md#api-int)。
+
+`eval` 的外层调用与字符串里的表达式是两个不同的编译单位。可以在调用者中捕获内部表达式的语法错误。相反，若连外层调用的引号都没有配对，解释器就不会执行到 `try`。
+
+```python
+for source in ["3 + 4", "3 +", "5 // 0"]:
+    try:
+        print(eval(source))
+    except SyntaxError:
+        print("expression incomplete")
+    except ZeroDivisionError:
+        print("zero divisor")
+```
+
+第一项返回 7，第二项缺少右操作数，在读入表达式时失败。第三项可以完整读入，执行整除时才失败。两个处理器所在的代码块早已编译完成，下一轮迭代仍从读取新的 `source` 开始。

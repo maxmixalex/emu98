@@ -30,3 +30,5 @@ A result names its enclosing section. Multiple occurrences in one section produc
 ## Browse by subject
 
 Select a chapter in the [complete table of contents](python-contents.en.md) to open its page. Back and Forward on the toolbar follow the order of visits. To compare two functions, open their index entries in turn and use Back and Forward to switch between them.
+
+Different sections answer different aspects of a question. For example, the [programming FAQ](python-faq-code.en.md#section-3) explains why a list seems to vanish after `a = a.sort()`. The [list.sort](python-12-methods.en.md#api-list.sort) entry specifies optional arguments and the result. To understand how other names can still refer to the old list after the assignment, see [containers and references](python-03-collections.en.md#section-3).

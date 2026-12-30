@@ -44,11 +44,33 @@ cp.draw_string(1, 1, "A", (0, 0, 0), "medium")
 cp.show_screen()
 ```
 
+A `Literal` describes particular acceptable values. Both `"large"` and `"Large"` are strings, but only the former matches this parameter. When the size comes from `input`, the program must classify the value it reads. This example maps digit keys to known names and retains the medium size for any other input.
+
+```python
+import casioplot as cp
+choice = input("Size 1-3? ")
+if choice == "1":
+    size = "small"
+elif choice == "3":
+    size = "large"
+else:
+    size = "medium"
+cp.clear_screen()
+cp.draw_string(2, 2, "A", (0, 0, 0), size)
+cp.show_screen()
+```
+
+The size argument follows the color. The tuple `(0, 0, 0)` is one argument and `size` is the fifth. See [draw_string](python-14-plot.en.md#api-casioplot.draw_string).
+
 <a id="section-3"></a>
 
 ## Runtime boundaries
 
 The variable annotation `count: int = 0` raises `SyntaxError` on OS 3.50 and 3.71. Use `count = 0`. The directive `from __future__ import annotations` requires a module the calculator lacks. Sending a script preserves its source, including import statements.
+
+On fx-9860GIII OS 3.50 a function definition admits annotation expressions without evaluating them or creating `__annotations__` on the function. In `def distance(x: float) -> float:` the occurrences of `float` serve readers and analysis tools. Converting the string `"3.5"` to a number still takes a call to `float` on the execution path.
+
+This explains why annotating a parameter can work while adding `from typing import Literal` for its declaration causes a failure at startup. The latter is an executable import statement. Put declarations requiring additional typing names in a stub.
 
 <a id="section-4"></a>
 
@@ -88,3 +110,5 @@ def convert_all(x):
         return [2 * item for item in x]
     return 2 * x
 ```
+
+The overloads describe a correspondence between input and output. Combining them into “takes an integer or a list and returns an integer or a list” loses the fact that one integer yields one integer. The editor can select an overload using the argument, while the implementation chooses the actual path with `isinstance` at runtime.

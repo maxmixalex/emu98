@@ -552,107 +552,6 @@ std::vector<u8> detail::msc_flash_volume(std::span<const u8> flash, std::size_t 
     return disk;
 }
 
-// Only the native editor may write @MainMem. Writing to the root
-// instead of a category also makes the OS create SAVE-F copies.
-void detail::write_msc_programs(const Machine& source, Machine& guest,
-                                std::span<const StorageFile> removals,
-                                std::span<const StorageFile> writes,
-                                const std::function<bool()>& cancelled) {
-    check_msc_source(source);
-    auto host = open_msc(guest);
-    const auto media = msc_reader(host, cancelled);
-    const auto catalog = inspect_fat_media(media);
-    const auto root = std::ranges::find(catalog.entries, u"@MainMem", &SdDirectoryEntry::name);
-    if (root == catalog.entries.end() || !root->directory)
-        throw Fault("Main memory program readback mismatch");
-    std::vector<SdEditRequest> edits;
-    for (const auto type : {1, 5, 6, 7}) {
-        const auto matches = [type](const StorageFile& file) {
-            return file.data.size() >= 76 && file.data[68] == type;
-        };
-        if (std::ranges::none_of(removals, matches) && std::ranges::none_of(writes, matches))
-            continue;
-        const auto directory = type == 1   ? u"PROGRAM"
-                               : type == 5 ? u"LISTFILE"
-                               : type == 7 ? u"PICTURE"
-                                           : u"MAT_VCT";
-        const auto group = std::ranges::find(root->children, directory, &SdDirectoryEntry::name);
-        const std::vector<std::u16string> folder{u"@MainMem", directory};
-        if (group == root->children.end()) {
-            if (std::ranges::any_of(removals, matches))
-                throw Fault("Storage copy source changed; refresh storage");
-            edits.push_back({SdEdit::create_directory, folder, {}, {}, {}});
-        } else if (!group->directory)
-            throw Fault("Main memory program readback mismatch");
-        std::map<std::string, std::u16string> prior;
-        for (const auto& old : removals) {
-            if (!matches(old))
-                continue;
-            // The OS may choose a different FAT spelling for native symbols.
-            // Only delete an exact single-program archive including its payload.
-            bool matched = false;
-            for (const auto& entry : group->children) {
-                if (entry.directory || (type != 5 && old.data.size() != entry.size))
-                    continue;
-                auto path = folder;
-                path.push_back(entry.name);
-                const auto data = read_fat_media_file(media, path);
-                if (type == 5 && data.size() >= 76 && data[68] == 5 && data[60] == old.data[60]) {
-                    // LISTFILE exposes a FILEn aggregate and may also expose
-                    // single LISTn aliases for the active file. The OS reads
-                    // both after eject, so retaining either can undo an edit.
-                    const auto records = inspect_g1m_records(data);
-                    if (!std::ranges::all_of(records, [&](const auto& record) {
-                            return record.type == 5 && record.name.front() == char(old.data[60]);
-                        }))
-                        throw Fault("Storage copy source changed; refresh storage");
-                    if (entry.name == std::u16string(old.name.begin(), old.name.end()))
-                        matched = true;
-                    edits.push_back({SdEdit::remove, std::move(path), {}, {}, entry.size, false});
-                    continue;
-                }
-                if (type == 5 || data.size() < 76 ||
-                    !std::ranges::equal(std::span(data).subspan(32),
-                                        std::span(old.data).subspan(32)))
-                    continue;
-                if (matched)
-                    throw Fault("Duplicate main memory program");
-                matched = true;
-                prior.emplace(old.name, entry.name);
-                edits.push_back({SdEdit::remove, std::move(path), {}, {}, entry.size, false});
-            }
-            if (!matched)
-                throw Fault("Storage copy source changed; refresh storage");
-        }
-        for (const auto& file : writes) {
-            if (!matches(file))
-                continue;
-            auto path = folder;
-            const auto existing = prior.find(file.name);
-            if (existing != prior.end())
-                path.push_back(existing->second);
-            else if (type != 1) {
-                auto alias = type == 6 ? "MAT" + file.name.substr(4) : file.name;
-                if (type == 7 && alias.size() == 9)
-                    alias.insert(4, 1, '0');
-                path.emplace_back(alias.begin(), alias.end());
-            } else {
-                // Keep the original eight-byte token field inside the G1M.
-                // Only the external USB filename uses the OS's ASCII spelling.
-                const auto programs = inspect_g1m_programs(file.data);
-                if (programs.size() != 1)
-                    throw Fault("Invalid G1M program count");
-                const auto alias = projected_program_filename(programs.front().name);
-                path.emplace_back(alias.begin(), alias.end());
-            }
-            edits.push_back({SdEdit::import_file, std::move(path), {}, file.data, {}});
-        }
-    }
-    const auto changes = stage_fat_media(media, edits, cancelled);
-    commit_changes(host, media, changes, cancelled);
-    host.eject();
-    verify_guest(guest, source.flash_image().first(giii_firmware_bytes), source.cpu.exceptions);
-}
 // The two fixed objects live at the root of the OS projection. Removing
 // their FAT entries alone never deletes them. Restore only matching native
 // records and verify a fresh projection from the guest after ejection.
@@ -737,8 +636,6 @@ std::vector<u8> merge_msc_mount_image(std::span<const u8> original, std::span<co
     std::vector<SdEditRequest> requests;
     const auto add = [&](SdEditRequest request) {
         check_cancelled();
-        if (requests.size() >= 64)
-            throw Fault("MSC mount exceeds 64 file edits; split the changes");
         requests.push_back(std::move(request));
     };
     // Reverse path order removes children before their directory. A changed
@@ -816,6 +713,20 @@ const FatReader& Session::projected_storage() const {
         projection_ = std::make_shared<MscProjection>(std::move(state), std::move(copy));
     }
     return projection_->reader;
+}
+// Consume an isolated OS projection. Never edit a reader shared by another session.
+std::unique_ptr<Machine> Session::apply_msc_archives(std::span<const SdEditRequest> edits,
+                                                     const std::function<bool()>& cancelled) {
+    if (projection_.use_count() > 1)
+        projection_.reset();
+    (void)projected_storage();
+    auto staged = std::move(projection_);
+    const auto changes = stage_fat_media(staged->reader, edits, cancelled);
+    commit_changes(staged->host, staged->reader, changes, cancelled);
+    staged->host.eject();
+    verify_guest(*staged->guest, machine().flash_image().first(giii_firmware_bytes),
+                 machine().cpu.exceptions);
+    return std::move(staged->guest);
 }
 std::vector<u8>
 Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress) const
@@ -983,9 +894,9 @@ StorageCatalog Session::transact_giii_usb_storage(
     std::span<const SdEditRequest> requests, std::span<const GiiiCopySource> sources,
     const std::function<bool()>& cancelled, const std::function<void(StorageEditStage)>& observe,
     const std::function<std::vector<u8>(std::span<const u8>)>& editor) {
-    if ((requests.empty() && !editor) || requests.size() > 64 || (editor && !requests.empty()) ||
+    if ((requests.empty() && !editor) || (editor && !requests.empty()) ||
         (!sources.empty() && sources.size() != requests.size()))
-        throw Fault("Storage transaction requires 1..64 edits");
+        throw Fault("Invalid storage edit count");
     check_msc_source(machine());
     for (const auto& request : requests)
         if (request.path.empty() || mainmem_name(request.path.front()) ||

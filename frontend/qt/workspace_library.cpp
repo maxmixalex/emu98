@@ -144,7 +144,6 @@ class DockLayoutTransaction {
     bool finished_ = false;
 };
 
-constexpr int library_limit = 64;
 constexpr qint64 skin_limit = 8 * 1024 * 1024;
 void heading(QListWidget& list, const QString& text) {
     auto* item = new QListWidgetItem(text, &list);
@@ -261,13 +260,10 @@ QStringList skin_library() {
     // Keep unreadable legacy entries visible so their owners can recover them.
     result.append(failed);
     result.removeDuplicates();
-    while (result.size() > library_limit)
-        result.removeLast();
+
     return result;
 }
-QString import_skin_resource(const QString& path, const QStringList& library) {
-    if (library.size() >= library_limit)
-        throw Fault("Skin library is full");
+QString import_skin_resource(const QString& path) {
     (void)parse_skin(read_resource(path, skin_limit));
     return import_resource_file(path, QStringLiteral("skins"));
 }
@@ -366,7 +362,7 @@ LayoutEntry read_layout(const QString& path) {
 }
 LayoutEntry import_layout_resource(const QString& path, const std::vector<LayoutEntry>& library) {
     auto item = read_layout(path);
-    if (library.size() >= 32 || std::any_of(library.begin(), library.end(), [&](const auto& other) {
+    if (std::any_of(library.begin(), library.end(), [&](const auto& other) {
             return other.name.compare(item.name, Qt::CaseInsensitive) == 0;
         }))
         throw Fault("Layout library is full or a layout with this name already exists");
@@ -381,7 +377,7 @@ std::vector<LayoutEntry> layouts() {
     QSettings settings;
     std::vector<LayoutEntry> result;
     const auto append = [&](LayoutEntry item) {
-        if (!valid_layout(item) || result.size() >= 32 ||
+        if (!valid_layout(item) ||
             std::any_of(result.begin(), result.end(), [&](const auto& existing) {
                 return existing.name.compare(item.name, Qt::CaseInsensitive) == 0;
             }))
@@ -802,7 +798,7 @@ void CalculatorWindow::import_dropped_resources(const QStringList& paths) {
             };
             const auto extension = QFileInfo(path).suffix().toLower();
             if (extension == QStringLiteral("e98skin")) {
-                const auto stored = import_skin_resource(path, skin_library());
+                const auto stored = import_skin_resource(path);
                 if (apply_now(QFileInfo(path).fileName()))
                     select_manual_skin(stored);
             } else if (extension == QStringLiteral("e98layout")) {
@@ -843,6 +839,21 @@ void CalculatorWindow::import_dropped_resources(const QStringList& paths) {
     }
 }
 
+void CalculatorWindow::populate_skin_choices(QComboBox* choices) {
+    for (const auto& skin : builtin_skins())
+        choices->addItem(skin_title(QString::fromUtf8(skin.name)), QString::fromLatin1(skin.path));
+    auto paths = skin_library();
+    if (choices->findData(skin_path_) < 0 && !paths.contains(skin_path_))
+        paths << skin_path_;
+    for (const auto& path : std::as_const(paths)) {
+        try {
+            choices->addItem(user_skin_name(path), path);
+        } catch (const std::exception&) {
+            // The manager retains broken resources for repair.
+        }
+    }
+    choices->setCurrentIndex(choices->findData(skin_path_));
+}
 void CalculatorWindow::manage_skins() {
     if (storage_dialog_active_ || import_future_)
         return;
@@ -851,8 +862,7 @@ void CalculatorWindow::manage_skins() {
     // Include the legacy externally selected skin without silently moving it.
     if (!skin_path_.startsWith(QStringLiteral(":")) &&
         !skin_path_.startsWith(QStringLiteral("builtin:")) &&
-        !skin_path_.startsWith(QStringLiteral("data:built-in/")) && !library.contains(skin_path_) &&
-        library.size() < library_limit)
+        !skin_path_.startsWith(QStringLiteral("data:built-in/")) && !library.contains(skin_path_))
         library.push_back(skin_path_);
     QDialog dialog(this);
     dialog.setWindowTitle(ui("Skin") + QStringLiteral(" - Emu98"));
@@ -925,7 +935,6 @@ void CalculatorWindow::manage_skins() {
             library.contains(path) && path.startsWith(QStringLiteral("data:user/skins/"));
         remove_button->setEnabled(managed);
         rename_button->setEnabled(managed);
-        import_button->setEnabled(library.size() < library_limit);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
         if (auto* old = preview_layout->takeAt(0)) {
             delete old->widget();
@@ -1056,10 +1065,8 @@ void CalculatorWindow::manage_skins() {
             &dialog, ui("Import…"), file_dialog_directory(), ui("Emu98 skin (*.e98skin)"));
         QString selected = selected_id(*choices);
         for (const auto& path : paths) {
-            if (library.size() >= library_limit)
-                break;
             try {
-                const auto stored = import_skin_resource(path, library);
+                const auto stored = import_skin_resource(path);
                 if (!library.contains(stored))
                     library.push_back(stored);
                 selected = stored;
@@ -1424,8 +1431,6 @@ void CalculatorWindow::manage_layouts() {
         const bool builtin = selected >= 0 && selected < preset_count;
         rename->setEnabled(user);
         remove->setEnabled(user);
-        save->setEnabled(library.size() < 32);
-        import_button->setEnabled(library.size() < 32);
         buttons->button(QDialogButtonBox::Ok)
             ->setEnabled(!selected_id(*choices).isEmpty() && (user || builtin));
         components->clear();
@@ -1500,7 +1505,7 @@ void CalculatorWindow::manage_layouts() {
     connect(choices, &QListWidget::currentItemChanged, &dialog, update_preview);
     connect(save, &QPushButton::clicked, &dialog, [&] {
         const auto name = ask_name({}, -1);
-        if (name.isEmpty() || library.size() >= 32)
+        if (name.isEmpty())
             return;
         try {
             const auto reference = new_resource_path(QStringLiteral("layouts"), name);
@@ -1558,8 +1563,6 @@ void CalculatorWindow::manage_layouts() {
             &dialog, ui("Import…"), file_dialog_directory(), ui("Emu98 layouts (*.e98layout)"));
         int selected = index();
         for (const auto& path : paths) {
-            if (library.size() >= 32)
-                break;
             try {
                 auto item = import_layout_resource(path, library);
                 library.push_back(std::move(item));

@@ -1119,6 +1119,14 @@ void edit_colors(QFormLayout* form, EditorSelections& draft, const QString& lang
     });
 }
 
+void populate_hotkeys(QComboBox* choices, const QString& layout, const QString& reference) {
+    choices->clear();
+    for (const auto& profile : library(layout))
+        choices->addItem(profile.title(), profile.ref);
+    const auto index = choices->findData(reference);
+    if (index >= 0)
+        choices->setCurrentIndex(index);
+}
 void CalculatorWindow::select_hotkeys(const QString& reference, bool remember) {
     const auto key = QStringLiteral("input/layout/") + keyboard_layout_;
     const auto ref = reference.isEmpty() ? QSettings().value(key).toString() : reference;

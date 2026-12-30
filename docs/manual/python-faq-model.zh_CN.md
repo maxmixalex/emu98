@@ -25,7 +25,7 @@ print(cp.get_pixel(64, 64))
 cp.show_screen()
 ```
 
-第一次读回黑色 `(0, 0, 0)`。第二次得到 `None`，因为第 64 行刚好在缓冲区之外。显示成功时，中央附近应有一条宽九个像素的水平标记。先检查这幅小图，再为完整的数据系列加入坐标变换。
+前一次读取的是正中那条九像素横线上的一点，得到黑色 `(0, 0, 0)`。后一次读取返回 `None`，因为最下面一行的坐标是 63。`get_pixel` 读的是绘图缓冲区，所以即使两条 `print` 都在 `show_screen` 之前，读到的也是刚画好的图。
 
 <a id="section-3"></a>
 
@@ -42,13 +42,25 @@ print()
 
 输出为 `OISAC`。终点 −1 本身不参与遍历，恰好使循环经过下标 0。空字符串的起始下标已经是 −1，因此循环不做下标访问，末次调用只输出换行。
 
+若要比较文本与它的倒序是否相同，可以从两端往中间比较。长度为奇数时中间的字符总与自身相同，无须比较。即使文本很长，循环也只需要一个下标。
+
+```python
+def palindrome(s):
+    for i in range(len(s) // 2):
+        if s[i] != s[-1-i]:
+            return False
+    return True
+
+print(palindrome("LEVEL"), palindrome("LEVER"))
+```
+
 <a id="section-4"></a>
 
 ## 为什么类型检查通过，运行时却出现 ImportError？
 
 存根 `.pyi` 只描述接口。确认相应模块由 ROM 提供，或存在可发送的同名 `.py` 文件。`typing` 的声明只供编辑器分析，固件没有这个模块。见[静态类型与标注](python-16-types.zh_CN.md)。
 
-若 `scale.pyi` 声明了 `convert`，即使缺少 `scale.py`，编辑器也能显示该声明。在计算器上先执行 `import scale`，再测试 `scale.convert(3, 2)`。若导入成功，随后却引发 `AttributeError`，说明加载的模块缺少对应成员。对照传入机内的实现和声明即可检查版本是否一致。
+若 `scale.pyi` 声明了 `convert`，即使缺少 `scale.py`，编辑器也能显示这个名字。`import scale` 成功，随后求值 `scale.convert` 却引发 `AttributeError` 时，则已有一份可执行的模块，它没有提供这个属性。常见原因是电脑上的存根与存储闪存中的程序来自不同版本。
 
 <a id="section-5"></a>
 

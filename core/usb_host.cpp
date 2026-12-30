@@ -8,7 +8,7 @@
 #include <sstream>
 namespace emu98 {
 namespace {
-constexpr std::size_t file_limit = 768 * 1024;
+constexpr std::size_t file_limit = native_storage_capacity;
 using Bytes = std::vector<u8>;
 std::string hexnum(u32 v, unsigned n) {
     constexpr char digits[] = "0123456789ABCDEF";
@@ -428,22 +428,18 @@ std::vector<u8> Protocol7Host::receive_payload(u8 command, std::size_t size,
     return out;
 }
 namespace {
-std::string main_header(std::string_view folder, std::string_view name, u32 size = 0) {
+std::string main_header(std::string_view folder, std::string_view name, u8 kind, u32 size = 0) {
     if (name.empty() || name.size() > 8 || folder.size() > 8 ||
         (folder != "system" && folder != "main" && !folder.starts_with('@')))
         throw Fault("Invalid main memory program");
-    const auto type = folder == "system" ? "0001"
-                      : folder == "main" ? (name.starts_with("MAT_")   ? "0006"
-                                            : name.starts_with("PICT") ? "0007"
-                                                                       : "0005")
-                                         : "00FE";
+    const auto type = "00" + hexnum(kind, 2);
     return type + hexnum(size, 8) + hexnum(u32(folder.size()), 2) + hexnum(u32(name.size()), 2) +
            "00000000" + std::string(folder) + std::string(name);
 }
 } // namespace
-void UsbHost::delete_main_record(std::string_view folder, std::string_view name) {
+void UsbHost::delete_main_record(std::string_view folder, std::string_view name, u8 kind) {
     require_active();
-    const auto header = main_header(folder, name);
+    const auto header = main_header(folder, name, kind);
     try {
         send(p7(1, 0x26, view(header)));
         expect(6);
@@ -452,12 +448,12 @@ void UsbHost::delete_main_record(std::string_view folder, std::string_view name)
         throw;
     }
 }
-void UsbHost::put_main_record(std::string_view folder, std::string_view name,
+void UsbHost::put_main_record(std::string_view folder, std::string_view name, u8 kind,
                               std::span<const u8> data) {
     require_active();
     if (data.empty() || data.size() > 65535)
         throw Fault("Invalid main memory program");
-    const auto header = main_header(folder, name, u32(data.size()));
+    const auto header = main_header(folder, name, kind, u32(data.size()));
     try {
         // OW=00 requests confirmation for duplicates. Never ACK an overwrite request.
         send(p7(1, 0x25, view(header)));
@@ -467,7 +463,7 @@ void UsbHost::put_main_record(std::string_view folder, std::string_view name,
         // Session checks their exact bytes in live RAM after native EXIT.
         if (folder != "system")
             return;
-        send(p7(1, 0x24, view(main_header(folder, name))));
+        send(p7(1, 0x24, view(main_header(folder, name, kind))));
         expect(6);
         send(p7(3, 0));
         const auto response = frame();

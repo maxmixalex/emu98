@@ -29,6 +29,10 @@ r = a.pop()
 print(r, a)       # 3 [1]
 ```
 
+Square brackets in a signature enclose an optional part. For example, the signature `s.index(x[, start[, end]])` admits calls of the forms `s.index(3)`, `s.index(3, 2)` and `s.index(3, 2, 5)`. To specify the end of the search while retaining the default start, supply `0` in the middle position. The object `s` receives the method call and need not be passed again.
+
+The word `iterable` denotes an object that can supply an iterator, whereas `iterator` denotes an object ready for `next`. For example, a list is accepted by `sum` but cannot be passed directly to `next`. If the very same generator is passed to `sum` twice, there are no items left on the second call. See the [iteration protocol](python-03-collections.en.md#section-6).
+
 <a id="section-2"></a>
 
 ## Built-in objects

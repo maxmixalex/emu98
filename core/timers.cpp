@@ -392,9 +392,14 @@ void Machine::timer_write(u32 a, u32 v) {
         t->rebase(v, cpu.cycles, div);
         break;
     case 12: {
-        const auto flag = ext ? 2u : 0x100u;
         const auto count = t->value(cpu.cycles, div);
-        t->control = ((v & ~flag) | (t->control & v & flag)) & (ext ? 0xffu : 0xffffu);
+        // Only SH3 has external clock edge selection and channel 2 input
+        // capture. UNF and ICPF can be cleared but never set by a write.
+        const bool sh3 = profile.architecture == CpuArchitecture::sh3;
+        const bool capture = !ext && sh3 && off == 0x28;
+        const auto flags = ext ? 2u : capture ? 0x300u : 0x100u;
+        const auto writable = ext ? 1u : capture ? 0xffu : sh3 ? 0x3fu : 0x27u;
+        t->control = (v & writable) | (t->control & v & flags);
         const auto next = timer_clock(*t, ext);
         if (t->active && div != next)
             t->rebase(count, cpu.cycles, next);

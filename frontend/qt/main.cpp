@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "background_task.hpp"
 #include "desktop_shell.hpp"
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
@@ -138,9 +139,9 @@ void skin_test(CalculatorWindow& window) {
                 "Fractional LCD coverage");
         const auto previous = pixels::filter();
         pixels::Cache cache;
-        for (const auto mode : {pixels::Filter::area, pixels::Filter::sharp, pixels::Filter::linear,
-                                pixels::Filter::nearest, pixels::Filter::smooth,
-                                pixels::Filter::scale2x, pixels::Filter::scale3x}) {
+        for (const auto mode :
+             {pixels::Filter::area, pixels::Filter::sharp, pixels::Filter::nearest,
+              pixels::Filter::smooth, pixels::Filter::scale2x, pixels::Filter::scale3x}) {
             pixels::filter() = mode;
             QImage result(8, 6, QImage::Format_ARGB32_Premultiplied);
             result.fill(Qt::transparent);
@@ -1306,6 +1307,11 @@ void auto_skin_test() {
                                     return false;
                                 const auto caption =
                                     frame.pixel(qRound((macro_viewport->width() - 16) * ratio), y);
+                                for (int x = preview->columnViewportPosition(2) - 2; x < spot.x();
+                                     ++x)
+                                    if (std::abs(qGray(frame.pixel(qRound(x * ratio), y)) -
+                                                 qGray(caption)) > 28)
+                                        return false;
                                 const auto indent = frame.pixel(qRound(spot.x() * ratio), y);
                                 // Allow small gradients in the system's full-row highlight.
                                 return std::abs(qGray(caption) - qGray(indent)) < 28;
@@ -1342,7 +1348,9 @@ void auto_skin_test() {
         require(manage && manage->icon().isNull(), "No icon on macro manager action");
         const auto language_before = active_language();
         require(set_ui_language("zh_CN", false), "Localize macro action descriptions");
+        settings.setValue("macro/skin-keys", true);
         manage->trigger();
+        settings.remove("macro/skin-keys");
         require(set_ui_language(language_before, false), "Restore macro display language");
         require(inspected, "Macro preview and read-only built-in library");
         auto* gif = keys.findChild<QAction*>(QStringLiteral("record-gif"));
@@ -1787,6 +1795,36 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     require(saved_py.open(QIODevice::ReadOnly) &&
                 saved_py.readAll() == source + "print(area(10))\r\n",
             "Preserve CRLF");
+    const auto mixed = folder.filePath("mixed.py");
+    const QByteArray original_mixed("a=1\nb=2\r\nc=3\r\n");
+    write_resource(mixed, original_mixed);
+    offline.open_program_editor(mixed);
+    auto* new_name = form->findChild<QLineEdit*>("program-name");
+    require(new_name, "Local script name");
+    new_name->setText("newfile.py");
+    code->moveCursor(QTextCursor::End);
+    code->insertPlainText("d=4\n");
+    const auto native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QTimer::singleShot(0, form, [] {
+        if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget()))
+            static_cast<QDialog*>(picker)->accept();
+    });
+    save->trigger();
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native_dialogs);
+    require(read_resource(mixed, 1024) == original_mixed &&
+                read_resource(folder.filePath("newfile.py"), 1024) ==
+                    "a=1\r\nb=2\r\nc=3\r\nd=4\r\n",
+            "Save under a new name with the majority EOL");
+    const auto tie = folder.filePath("tie.py");
+    write_resource(tie, QByteArray("a=1\r\nb=2\n"));
+    offline.open_program_editor(tie);
+    code->moveCursor(QTextCursor::End);
+    code->insertPlainText("d=4\n");
+    save->trigger();
+    require(read_resource(tie, 1024) == "a=1\nb=2\nd=4\n", "Equal CRLF and LF counts select LF");
+    offline.open_program_editor(py, {}, 4);
+    code->moveCursor(QTextCursor::End);
     capture("python.png");
     auto at = code->document()->find(QStringLiteral("area(r)"));
     require(!at.isNull(), "Find Python call");
@@ -2070,9 +2108,9 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
 void sd_image_drop_test(CalculatorWindow& window, const QTemporaryDir& folder) {
     const auto limit = Session::export_byte_limit;
     require(storage_export_limit_message(64, limit).isEmpty() &&
-                storage_export_limit_message(65, 65).contains(QStringLiteral("65")) &&
+                storage_export_limit_message(65, 65).isEmpty() &&
                 storage_export_limit_message(1, limit + 1).contains(display_size(limit + 1, 2)),
-            "Export hints identify both excess files and a one-byte overrun");
+            "Export limits depend on byte count, not the number of files");
     auto* menu = window.findChild<QMenu*>(QStringLiteral("storage-menu"));
     auto* card = window.findChild<QMenu*>(QStringLiteral("sd-menu"));
     auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
@@ -3512,10 +3550,34 @@ void rom_wizard_test() {
     token.setPosition(sample.selectionStart() + 1);
     require(token.charFormat().foreground().color() == ink(Ink::keyword, "casio-python"),
             "Python manual uses selected syntax colors");
-    reader->anchorClicked(QUrl(QStringLiteral("copy-code:0")));
+    auto* copy_example = reader->findChild<QToolButton*>("manual-copy-code");
+    auto* open_example = reader->findChild<QToolButton*>("manual-open-code");
+    require(copy_example && open_example && !copy_example->isVisible(),
+            "Code actions hidden before hover");
+    reader->setTextCursor(sample);
+    reader->ensureCursorVisible();
+    const QPointF code_point = reader->cursorRect(sample).center();
+    QMouseEvent over_code(QEvent::MouseMove, code_point,
+                          reader->viewport()->mapToGlobal(code_point.toPoint()), Qt::NoButton,
+                          Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &over_code);
+    require(copy_example->isVisible() && open_example->isVisible(), "Hover Python example");
+    self_test_report("Code example clipboard and editor");
+    copy_example->click();
     require(QApplication::clipboard()->text().contains("import casioplot as cp\n") &&
                 QApplication::clipboard()->text().contains("cp.get_pixel("),
             "Copy unformatted Python example");
+    open_example->click();
+    auto* example_editor = window.findChild<QMainWindow*>("program-editor-window");
+    auto* example_source =
+        example_editor ? example_editor->findChild<QPlainTextEdit*>("program-source") : nullptr;
+    require(example_source && example_editor->isVisible() && example_editor->isWindowModified() &&
+                example_source->toPlainText() == QApplication::clipboard()->text(),
+            "Open example as unsaved Python source");
+    example_source->clear();
+    require(!example_editor->isWindowModified(), "Cleared example");
+    example_editor->close();
+    book->raise();
     reader->anchorClicked(QUrl(QStringLiteral("python-index.zh_CN.html")));
     require(reader->toPlainText().contains("math.sqrt"), "Alphabetical Python API index");
     reader->anchorClicked(QUrl(QStringLiteral("python-13-math.zh_CN.html#api-math.sqrt")));
@@ -4402,7 +4464,7 @@ void giii_desktop_test(QApplication& app) {
     store(0xfffc, sum(0, 0x300) + sum(0x340, 0xffc0));
     store(0x3afff8, sum(0x10000, 0x3afff8));
     const auto path = directory.filePath(QStringLiteral("unknown.bin"));
-    write_new(path, image);
+    write_export(path, image);
     auto selected = open_rom_path(nullptr, path);
     require(selected.has_value(), "GIII ROM chooser accepts structured firmware prefix");
     CalculatorWindow window(std::move(selected->machine), selected->path, true);
@@ -4516,7 +4578,7 @@ void giii_desktop_test(QApplication& app) {
     std::copy_n("CASIOWIN", 8, legacy.begin() + 0x10000);
     std::copy_n("Gy363007\0\0\0\0RENESAS SH735501", 28, legacy.begin() + 0x18000);
     const auto other = directory.filePath(QStringLiteral("GII.bin"));
-    write_new(other, legacy);
+    write_export(other, legacy);
     QMimeData mime;
     mime.setUrls({QUrl::fromLocalFile(other)});
     QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
@@ -4730,7 +4792,7 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     require(validated, "Invalid FAT names remain editable in the open dialog");
     const auto source = QDir(output).filePath(QStringLiteral("Hello world.py"));
     const std::string script = "print(6*7)\r\n";
-    write_new(source, std::vector<u8>(script.begin(), script.end()));
+    write_export(source, std::vector<u8>(script.begin(), script.end()));
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
     const auto choose_target = [](QFileDialog* dialog, const QString& target) {
         dialog->setDirectory(QFileInfo(target).absolutePath());
@@ -5010,6 +5072,35 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 "Native application icon resolution missing");
     std::unique_ptr<Machine> machine;
     if (private_rom.isEmpty()) {
+        for (bool cancel : {false, true}) {
+            QStatusBar progress;
+            bool completed = false;
+            bool succeeded = false;
+            QEventLoop loop;
+            auto* task = new BackgroundTask(
+                &progress, "Test", {},
+                [](const auto& report) {
+                    report(1, 2);
+                    report(2, 2);
+                },
+                [&](bool cancelled, const QString& error) {
+                    completed = true;
+                    succeeded = error.isEmpty() && cancelled == cancel;
+                    loop.quit();
+                });
+            if (cancel)
+                task->findChild<QToolButton*>("background-cancel")->click();
+            QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+            loop.exec();
+            require(completed && succeeded,
+                    "Background task completion and last-minute cancellation");
+        }
+        require(sd_image_name("test.img", true) == "test.vhd" &&
+                    sd_image_name("demo.IMG", true) == "demo.vhd" &&
+                    sd_image_name("name.VHD", false) == "name.img" &&
+                    sd_image_name("raw", false) == "raw.img" &&
+                    sd_image_name("data.bin", false) == "data.img",
+                "SD format determines final suffix");
         self_test_report("Preference and layout migration tests");
         preference_test();
         self_test_report("Debugger tests");
@@ -5209,12 +5300,28 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         auto* export_button = dock->findChild<QPushButton*>(QStringLiteral("storage-export"));
         const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+        self_test_report("SD export and replacement");
         const auto export_to_path = [&] {
             QTimer picker_timer;
             QObject::connect(&picker_timer, &QTimer::timeout, &events, [&] {
                 if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
                     picker->selectFile(output);
+                    // QFileDialog::accept may synchronously enter a nested overwrite
+                    // prompt. The running picker timer cannot reenter itself.
+                    if (QFileInfo::exists(output))
+                        QTimer::singleShot(0, picker, [] {
+                            if (auto* prompt =
+                                    qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                                if (auto* confirm = prompt->button(QMessageBox::Yes))
+                                    confirm->click();
+                        });
                     static_cast<QDialog*>(picker)->accept();
+                } else if (auto* prompt =
+                               qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    if (auto* confirm = prompt->button(QMessageBox::Yes))
+                        confirm->click();
+                    else
+                        prompt->reject();
                 } else if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
                     dialog->reject();
             });
@@ -5238,8 +5345,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 "Prepare distinct existing export destination");
         exported.close();
         export_to_path();
-        require(exported.open(QIODevice::ReadOnly) && exported.readAll() == "KEEP",
-                "SD export never overwrites existing destination");
+        require(exported.open(QIODevice::ReadOnly) && exported.readAll() == "HELLO",
+                "SD export replaces the file after confirmation");
         exported.close();
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native_dialogs);
         // A second, writable card tests the real SD edit actions independently
@@ -5935,9 +6042,18 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 auto* nav =
                     dialog->findChild<QListWidget*>(QStringLiteral("preferences-navigation"));
                 auto* pages = dialog->findChild<QStackedWidget*>();
-                require(nav && pages && nav->count() == 10 && pages->count() == 10 &&
+                require(nav && pages && nav->count() == 9 && pages->count() == 9 &&
                             !dialog->findChild<QTableWidget*>("bindings-table"),
                         "All preferences pages");
+                require(nav->item(1)->text() == ui("Appearance") &&
+                            dialog->findChild<QWidget*>("scaling-section") &&
+                            dialog->findChild<QComboBox*>("preferences-layout") &&
+                            dialog->findChild<QComboBox*>("preferences-speed") &&
+                            dialog->findChild<QCheckBox*>("preferences-auto-refresh") &&
+                            dialog->findChild<QCheckBox*>("macro-skin-keys") &&
+                            dialog->findChild<QComboBox*>("preferences-lcd-colors") &&
+                            dialog->findChild<QComboBox*>("preferences-skin"),
+                        "Menu and toolbar choices in preferences");
                 const auto capture_directory =
                     qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
                 for (int i = 0; i < nav->count(); ++i) {
@@ -5950,7 +6066,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     auto* filter_picker = dialog->findChild<QComboBox*>("pixel-scaling");
                     auto* preview_lcd_view = dialog->findChild<QWidget*>("scaling-lcd");
                     auto* glyphs = dialog->findChild<QWidget*>("scaling-glyphs");
-                    require(filter_picker && filter_picker->count() == 7 && preview_lcd_view &&
+                    require(filter_picker && filter_picker->count() == 6 && preview_lcd_view &&
                                 glyphs && preview_lcd_view->isVisible() == (i == 1) &&
                                 glyphs->isVisible() == (i == 1),
                             "Dedicated scaling previews");
@@ -5958,7 +6074,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         const auto saved = pixels::filter();
                         filter_picker->setCurrentIndex(int(pixels::Filter::nearest));
                         const auto raw = glyphs->grab().toImage();
-                        filter_picker->setCurrentIndex(int(pixels::Filter::linear));
+                        filter_picker->setCurrentIndex(int(pixels::Filter::scale2x));
                         require(raw != glyphs->grab().toImage() && pixels::filter() == saved,
                                 "Staged glyph filter preview");
                         filter_picker->setCurrentIndex(int(saved));
@@ -6054,13 +6170,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     const auto before = window.test_machine(snapshot_status);
     const auto frame = window.observation().lcd;
     window.save_state_file(path);
-    bool refused = false;
-    try {
-        window.save_state_file(path);
-    } catch (const Fault&) {
-        refused = true;
-    }
-    require(refused, "GUI snapshot no-overwrite boundary");
+    window.save_state_file(path);
+    require(QFileInfo(path).size() > 0, "Replace an existing snapshot");
     window.advance(100);
     window.load_state_file(path);
     require(window.test_machine(snapshot_status) == before && window.test_machine([](Machine& m) {

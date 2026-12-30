@@ -10,6 +10,10 @@ Choose PYTHON from the main menu. Press [[key:F3]] (NEW) in the file list, type 
 
 Use one to eight ASCII letters and digits, beginning with a letter. Avoid Python keywords and built-in module names. File names are case insensitive. Identifiers inside a script are case sensitive, so `Length` and `length` can designate different objects.
 
+While entering a name, [[key:F5]] (A↔a) switches letter case. The storage manager handles names on disk, and imports also follow Python naming rules. A name beginning with a digit or a reserved word prevents the script from running correctly. To avoid a name shared with a built-in module, choose a descriptive name such as `angles.py`.
+
+In the file list, press [[key:F6]] (SRC), enter part of a file name and press [[key:EXE]]. File search ignores case. To find a statement, open the file first and use the script editor's text search.
+
 <a id="section-2"></a>
 
 ## Edit and save
@@ -24,19 +28,21 @@ else:
     print(pi * r * r)
 ```
 
-Use CHAR to select characters and CATALOG for functions and imports. COM can insert a conditional or loop skeleton. Move to its placeholders and fill in the condition and body. Check for automatic indentation after a colon.
+In the script editor [[key:F4]] (CHAR) opens the letter, symbol and operator menu. The catalog also supplies functions and imports. For the conditional here, press [[key:F6]], [[key:F1]] (COM), then [[key:F2]] (ifelse). The cursor is placed at the condition of `if`. The two branch bodies are each indented automatically by two spaces.
 
-SAVE in the FILE menu overwrites the current file. Save As creates a file under a new name. Make a copy before making changes if you need the original.
+SAVE in the FILE menu overwrites the current file. SV·AS saves under a different name. To keep the original area formula, save a separate file with SV·AS before editing the conversion.
 
-The body of each branch begins one level to the right of `if`. The keyword `else` starts in the same column as `if`. Move the cursor back to the first column to append a statement that should run after either branch. For example, add `print("Done")` at the end and run with both a positive and a negative radius. If the message appears only for positive radii and zero, that line still belongs to `else`.
+Both branch bodies begin one level to the right of `if` and `else` lines up with `if`. To execute `print("Done")` after either branch, start it in the first column. Aligning it with `print(pi * r * r)` puts it in the `else` suite and displays the message only for a nonnegative radius.
 
 <a id="section-3"></a>
 
 ## Run and locate errors
 
-Press [[key:F2]] (RUN) in the script editor and enter `2`. Expect a value near 12.566. [[key:EXIT]] returns to the editor. Alternatively, highlight the file in the list and press [[key:F1]] (RUN). In that case, leaving the shell returns to the file list.
+Press [[key:F2]] (RUN) in the script editor. If prompted to save, press [[key:F1]] (Yes) to save and run. Enter `2` at `Radius?` and press [[key:EXE]]. The area of a circle of radius 2 appears as approximately 12.566. Press [[key:EXIT]] to return to the editor. You can also select the file in the list and press [[key:F1]] (RUN) or [[key:EXE]]. In that case leaving the shell returns to the file list.
 
-If an error occurs, note the file, line number and final exception type. Use OPEN on that file, select LINE under JUMP and enter the number. For a syntax error, check the preceding line for an unclosed bracket or string.
+An exception report gives a file name and line number. In the file list select the named file and press [[key:F2]] (OPEN). In the editor press [[key:F6]], [[key:F3]] (JUMP), then [[key:F3]] (LINE). Enter the line number and press [[key:EXE]]. For syntax errors an unclosed bracket or quote can precede the indicated position.
+
+To find a known name, press [[key:F6]], [[key:F4]] (SRC), enter the text and press [[key:EXE]]. The editor searches from the start of the file and moves to the first match. While SRC remains visible at the bottom, press [[key:F1]] (SRC) to continue the search.
 
 | Input | Last successful step | Result |
 | --- | --- | --- |
@@ -65,4 +71,4 @@ while True:
     print(pi * r * r, "cm^2")
 ```
 
-Save this version as `AREA2.py`. Run it from the list, enter each of the four test cases and submit an empty line. The empty line leaves the loop before conversion. [[key:EXIT]] then takes you back to the list, where the original `AREA.py` is still available.
+Save this version as `AREA2.py`. Entering `2 cm` fails conversion, prints `Number?` and prompts for another radius. Entering `0` produces a zero area. Pressing [[key:EXE]] alone supplies an empty line and `break` ends the loop before conversion. Press [[key:EXIT]] to return to the screen from which the script was started.

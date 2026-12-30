@@ -155,6 +155,16 @@ print(seen)    # [2, 3, 1]
 print(answer)  # 8
 ```
 
+**Evaluation in dictionaries**　On fx-9860GIII OS 3.50, entries in a dictionary display are processed in source order, but within each `key: value` the value is evaluated before the key. This affects the resulting associations if the two expressions draw from the same iterator.
+
+```python
+items = iter([1, 2, 3, 4])
+d = {next(items): next(items), next(items): next(items)}
+print(d[2], d[4])  # 1 3
+```
+
+To read in key, value order, perform `key = next(items)` and `value = next(items)` first, followed by `d[key] = value`. This also identifies the step that raises `StopIteration` if there is a final key without a value.
+
 <a id="section-7"></a>
 
 ## 6.7. Comprehensions and generator expressions
@@ -169,6 +179,18 @@ print(sum(squares), list(squares))  # 14 []
 ```
 
 The call to `sum` exhausts the iterator. Recreate the generator or retain a list if a second pass is necessary and the data fits in memory.
+
+The iterable expression in the first `for` is evaluated once. Each following `for` evaluates its iterable for a particular choice of the variables in the preceding clauses. The inner bounds can therefore refer to an outer variable. Moving a filter outward can also reduce the number of evaluations of the inner iterable.
+
+```python
+n = 4
+pairs = [(i, j) for i in range(n)
+         if i % 2 == 0
+         for j in range(i)]
+print(pairs)  # [(2, 0), (2, 1)]
+```
+
+For `i` equal to 0 the filter passes, but `range(0)` is empty and contributes no items. With 1 or 3 the inner `range` is never evaluated. Putting the `if` last gives the same result but evaluates the condition once per pair `(i, j)`.
 
 <a id="section-8"></a>
 
@@ -205,3 +227,5 @@ print(cells.get((1, 0), 0))  # 0
 rows = [[3, 7], [4, 5]]
 print(rows[0][1])           # 7
 ```
+
+A single-argument call and a single-item tuple are particularly easy to confuse. The statement `return value,` wraps `value` in a tuple. A caller writing `item, = f()` unpacks the return value, requiring exactly one item. Omitting the comma before the equals sign binds `item` to the entire return value.

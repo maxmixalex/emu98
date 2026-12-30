@@ -583,7 +583,8 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
     const bool hardware = m.erase_end_ || !m.bus_.coherent_p1_ram || gl_hz != 0 || m.custom_adc_ ||
                           m.adc_sw_ || m.adc_armed_ || m.icache_.sets || m.dcache_.sets ||
                           m.bus_.bus_hz || m.wait_cycles_ || m.alarm_next_ ||
-                          m.cpu.dsp != DspState{};
+                          m.cpu.dsp != DspState{} ||
+                          std::ranges::any_of(m.mmu_.instruction_, [](auto i) { return i != 64; });
     if (hardware)
         payload(gl_hz);
     if (m.timed_nor_)

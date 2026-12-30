@@ -50,7 +50,8 @@ class SdController {
         return file_ ? file_->size() : sparse_ ? sparse_->size() : image_.size();
     }
     void flush_media() const;
-    void export_file_image(const std::filesystem::path& path) const;
+    void export_file_image(const std::filesystem::path& path,
+                           const FileSdImage::Progress& progress = {}) const;
     bool present() const noexcept {
         return inserted_ && capacity() != 0;
     }

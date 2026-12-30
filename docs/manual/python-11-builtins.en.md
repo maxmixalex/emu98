@@ -207,6 +207,8 @@ Convert a number or decimal string to floating point. `float("1e-3")` approximat
 
 The empty call gives `0.0`. An invalid numeric string such as `"12 cm"` raises `ValueError`. A floating-point representation has finite precision. Converting an integer to a float and back can lose low digits for large values. Keep counts as integers until a calculation requires division.
 
+On fx-9860GIII OS 3.50 the strings `"inf"`, `"-inf"` and `"nan"` are also accepted. A decimal input outside the floating-point range, such as `"1e400"`, can produce positive infinity. For a real number in a prescribed range, use `lo <= x <= hi` after conversion. With finite bounds this condition also excludes infinities and NaN.
+
 <a id="section-2"></a>
 
 ## G to M
@@ -226,6 +228,8 @@ A default applies only to the lookup. For example, `f = getattr(math, "sqrt", No
 Return the dictionary of the current module's global namespace.
 
 The mapping belongs to the module in which the running function was defined. A module imported under an alias keeps its own global dictionary. Inside a function, local parameters are separate from entries with the same names in this mapping.
+
+Inside a function, `globals()["rate"]` retrieves the module's `rate` even if the function has a parameter of the same name. When binding a new name in the module, an explicit [global](python-04-scope.en.md#section-3) declaration makes the target of the assignment apparent in the source.
 
 <a id="api-hasattr"></a>
 
@@ -287,6 +291,8 @@ print(int("ff", 16))      # 255
 print(int(-2.9))          # -2
 ```
 
+Leading and trailing whitespace and a single sign before the digits are permitted. The call `int("  +7  ")` returns 7. A decimal point in `"7.0"` or a digit separator in `"1_000"` raises `ValueError`. With base zero, `int("0x10", 0)` gives 16. Supplying a base for an argument that is already numeric, as in `int(9, 2)`, raises `TypeError`.
+
 <a id="api-isinstance"></a>
 
 `isinstance(obj, classinfo)`
@@ -333,7 +339,21 @@ Without arguments the result is empty. `list("AB")` yields `["A", "B"]` and `lis
 
 `locals()`
 
-Return the local namespace. Mutating the result is not a portable way to rebind function locals.
+Return the interpreter's current dictionary for local name lookup. Mutating the dictionary does not rebind an ordinary function's local variables.
+
+At module level `locals() is globals()` is true. In a class body the dictionary includes class attributes defined so far. In an ordinary module-level function on fx-9860GIII OS 3.50, `locals()` returns the module dictionary. The function's parameters and local variables do not appear as entries.
+
+```python
+level = 3
+def report(level):
+    twice = 2 * level
+    print(level, twice)
+    print(locals()["level"])
+
+report(8)
+```
+
+The direct references to local names print `8 16`. The dictionary lookup retrieves the module value `3`. To examine this invocation by name, build `{"level": level, "twice": twice}` explicitly or inspect its frame in the [Emu98 debugger](python-18-debug.en.md#section-2).
 
 <a id="api-map"></a>
 
@@ -407,6 +427,21 @@ Return the next item. Exhaustion raises `StopIteration`. This implementation rej
 
 A list is iterable but is not itself an iterator. Pass `iter(values)` once and keep that result for successive calls. Repeating `next(iter(values))` on a nonempty list retrieves the first item each time.
 
+To supply a fallback for empty input, place just the call to `next` in a protected suite. A first item of zero or `None` is then preserved.
+
+```python
+def first(values, otherwise):
+    it = iter(values)
+    try:
+        return next(it)
+    except StopIteration:
+        return otherwise
+
+print(first([], 7), first([0], 7))  # 7 0
+```
+
+If the argument is already an iterator, `iter` returns that same iterator and this function consumes its first item. A list supplies a new iterator on each call.
+
 <a id="api-object"></a>
 
 `object()`
@@ -435,6 +470,8 @@ For example, `oct(64)` gives `"0o100"`. The prefix contains a zero followed by t
 `open(name[, mode])`
 
 On these calculators, `open("missing.txt")` returns `None`. The call supplies no stream on which to invoke `read` or `write`. Calling such a method on the result raises `AttributeError`. Load a sibling source module with [import](python-10-modules.en.md). For a fixed data set, put a list or tuple assignment in that module and access the exported value by name.
+
+On fx-9860GIII OS 3.50 both `open("A.py")` and `open("A.py", "r")` return `None` even while `A.py` itself is running. The function therefore cannot determine file existence, and `with open(...) as f:` has no context manager to enter. For keyboard input see [input](python-11-builtins.en.md#api-input). For fixed data see [obtaining a data set from a file](python-tio.en.md#section-4).
 
 <a id="api-ord"></a>
 
@@ -504,6 +541,8 @@ On OS 3.50 an integer input retains its value even with negative `ndigits`. For 
 
 Exactly halfway between integers, the even integer is selected. Thus `round(2.5)` is 2 and `round(3.5)` is 4. Use `"{:.2f}".format(x)` for a label with two decimal places. The number of digits requested for rounding does not fix the number of zeros printed.
 
+Numeric rounding and text formatting can give different results at a midpoint. On fx-9860GIII OS 3.50, `round(1.25, 1)` gives the float `1.2` and `"{:.1f}".format(1.25)` gives the text `"1.3"`. Likewise `round(-2.5)` gives −2 while `"{:.0f}".format(-2.5)` gives `"-3"`. When the display and later calculations must agree, first compute the required numeric value, then format that result.
+
 <a id="section-4"></a>
 
 ## S to Z
@@ -539,6 +578,17 @@ Return a new sorted list. A key function supplies comparison values. A true reve
 Supply `key` and `reverse` by keyword. Passing a second positional argument, as in `sorted([2, 1], None)`, raises `TypeError`. A descending sort of two integers can be written `sorted([1, 2], reverse=True)`.
 
 The source can be any iterable. A list argument retains its order. An iterator is consumed. To order two-field records by the second field and resolve ties by the first, supply `key=lambda row: (row[1], row[0])`. The original records appear in the output.
+
+Sorting on fx-9860GIII OS 3.50 is unstable. Items with equal keys can exchange positions. For instance, `sorted([2, -2], key=abs)` gives `[-2, 2]`. To keep records with the same key in their original order, append an increasing index to each comparison key.
+
+```python
+values = [2, -1, -2, 1]
+order = sorted(range(len(values)),
+               key=lambda i: (abs(values[i]), i))
+print([values[i] for i in order])  # [-1, 1, 2, -2]
+```
+
+For a descending numeric key with ties in input order, negate only the first component, as in `(-abs(values[i]), i)`. Applying `reverse=True` to the pair would reverse the indices as well.
 
 <a id="api-staticmethod"></a>
 
@@ -578,6 +628,8 @@ Interpret bytes as text using the specified encoding. The result of `str(b"AB", 
 Accumulate items by addition starting at start, which defaults to 0. Empty input returns the initial value.
 
 For a running balance use `sum([3, -2, 4], 10)`, which gives 15. For large generated inputs, `sum(x*x for x in values)` accumulates terms as they are generated. Joining a sequence of strings uses `str.join`.
+
+Supply `start` as the second positional argument. On fx-9860GIII OS 3.50, `sum([], 5)` returns 5 directly and `sum([], start=5)` raises `TypeError`. An initial value of `0.0` selects floating-point addition from the first term of an integer sequence.
 
 <a id="api-super"></a>
 
@@ -643,6 +695,8 @@ print(list(zip([1, 2])))
 ```
 
 The results are `[(1, 'a'), (2, 'b')]` and `[(1,), (2,)]`.
+
+Unpack rows of equal length as arguments with a star to read by column. With `rows = [(1, 2), (3, 4)]`, the expression `list(zip(*rows))` gives `[(1, 3), (2, 4)]`. An empty row leaves no complete columns and the result is empty. Calling `zip()` with no arguments gives an empty iterator.
 
 <a id="api-__import__"></a>
 

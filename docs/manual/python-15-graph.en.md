@@ -31,6 +31,8 @@ A square has four equal sides and four exterior angles of 90 degrees. After the 
 
 Move `d` units in the current direction. The distance may be fractional or negative. A negative value moves backwards. The heading is unchanged. With the pen down, draw the segment between the old and new positions.
 
+For heading `a` in degrees, put `r = a * math.pi / 180`. Moving `d` adds `d * math.cos(r)` and `d * math.sin(r)` to the two coordinates. Two equal forward moves separated by a left turn of 180 degrees return to the starting position but leave the heading reversed.
+
 <a id="api-turtle.fd"></a>
 
 `turtle.fd(d)`
@@ -78,6 +80,8 @@ Alias for [turtle.goto](python-15-graph.en.md#api-turtle.goto).
 `turtle.setx(x)`
 
 Set the horizontal coordinate to `x`. Retain the vertical coordinate and heading. Draw a horizontal line if the pen is down.
+
+Starting at `(3, 4)`, a call to `setx(-2)` leaves the turtle at `(-2, 4)`. The horizontal displacement is −5. With the pen down this draws a horizontal segment of length 5 even when the turtle is facing straight up.
 
 <a id="api-turtle.sety"></a>
 
@@ -178,6 +182,8 @@ Return the direction in degrees. At the initial heading, `left(90)` followed by 
 `turtle.distance(x, y)`
 
 Return the straight-line distance from the current position to a point. From the origin, `distance(3, 4)` returns 5. The method performs no motion.
+
+For two known endpoints, lift the pen, use `goto` to reach the first point and call `distance` with the second point's coordinates. To continue along the segment, obtain the direction with `towards` and turn to it with `setheading`.
 
 <a id="api-turtle.towards"></a>
 
@@ -324,6 +330,8 @@ Write a label at the current position. The argument may be text or a number. To 
 `turtle.clear()`
 
 Erase the drawing and retain the current position and heading. This permits starting a new drawing from the previous endpoint.
+
+The operations `clear`, `home` and `reset` serve different purposes. The first preserves the turtle's position, the second preserves existing marks and the third starts both position and drawing afresh. To trace a path again from the origin, lift the pen, go home, lower the pen and repeat the movement commands.
 
 <a id="api-turtle.reset"></a>
 

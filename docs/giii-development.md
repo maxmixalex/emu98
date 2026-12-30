@@ -681,8 +681,8 @@ file with the staged tree, decoding NOR pages independently. Unknown page
 layouts fall back to a full read on a fresh guest connection. A failed check
 discards the private machine. No live guest flash is shared with the host.
 Existing files may be replaced if explicitly modified during the mount.
-Partition/geometry changes, protected @MainMem content changes, malformed
-FAT allocation, and more than 64 file edits are refused. Newly generated
+Emu98 refuses changes to the partition, disk geometry or protected
+@MainMem contents. Invalid FAT allocation also cancels the transaction. Newly generated
 host-only System Volume Information and $RECYCLE.BIN directories are ignored;
 host timestamps, attributes and disk identifiers are not synchronized.
 The staging VHD is deleted after readback or discard, including on error.

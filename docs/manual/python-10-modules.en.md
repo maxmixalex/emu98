@@ -36,6 +36,8 @@ print(root, int(m.sqrt(9)))  # 12 3
 
 **Dotted module names**　On the Graph 35+E II, `from matplotlib import pyplot as plt` binds the plotting module to `plt`. Call `plt.plot(...)` in the importing module. This statement does not bind `plot` as a global name there.
 
+An import may occur inside a function. Module lookup and name binding then take place when the call reaches that statement. With `import math as m`, the name `m` is normally local to the function. A second function cannot use `m` in its own scope merely because the first function has executed the import. Imports can share a module object while their bindings follow the scope rules of their respective blocks.
+
 <a id="section-2"></a>
 
 ## 5.2. Module initialization
@@ -162,3 +164,5 @@ In a fresh SHELL session, run `import arith` by itself. If that succeeds, inspec
 | `arith.twice` raises `AttributeError` | Check the spelling and case of the name and that the transferred version defines `twice`. |
 | `twice(3)` raises `NameError` | Check whether the current block bound `arith`, `twice` or an alias. |
 | The result has not changed after editing | Save the dependency, leave the old SHELL, check the destination and run the entry script again. |
+
+An `ImportError` may also arise in a deeper import from a module body. Suppose `main` imports `curve` and `curve` imports `units`. A missing `units.py` prevents the entry file's import from completing even when `curve.py` is in storage memory. The line in `curve.py` named by the traceback identifies the missing dependency. See [reading an error message](python-faq.en.md#section-1).

@@ -103,13 +103,21 @@ not a claim that the native mount tools have been tested on all three systems.
 
 ### Lossless conversion (no ROM required)
 
-Use Tools > SD card > Convert SD image, or the standalone CLI:
+Choose **Storage and connectivity → SD card → Convert SD image**. The format
+selector determines the output extension, even if a different suffix was
+typed. Select an existing destination to confirm replacement. The desktop
+writes a temporary image in the destination directory. Use the progress
+indicator in the status bar to cancel. Only a verified image replaces the
+destination. Creating a formatted card uses the same progress and cancellation
+controls. During creation the calculator pauses until the card can be inserted.
+
+The standalone CLI takes the format from the destination path.
 
     emu98-cli --convert-sd-image calculator-sd.img windows-card.vhd
     emu98-cli --sd-image-info windows-card.vhd
     emu98-cli --convert-sd-image windows-card.vhd updated-card.img
 
-Conversion opens the source read-only and exclusively, creates a new output
+CLI conversion opens the source read-only and exclusively, creates a new output
 (no overwrite), then reopens and verifies the logical capacity and complete
 content identity. In a Windows exchange workflow, convert *after* detaching
 VHD so that PC changes are included, and mount `updated-card.img` in Emu98.
@@ -158,7 +166,8 @@ cluster-sized chunks with byte progress and cancellation. Empty files, long
 filenames, nested directories and fragmented chains are supported. Export is
 read-only regardless of the attachment mode; the destination is staged beside
 the requested path and is not published on cancellation or a malformed chain.
-Existing host files are not replaced. SD export does not depend on successful
+Confirm replacement in the file picker for a single file. Directory and
+multi-file exports use a new directory. SD export does not depend on successful
 internal Flash enumeration or guest filesystem syscalls.
 
 ## Edit files on writable SD cards

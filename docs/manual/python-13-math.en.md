@@ -122,6 +122,8 @@ Angular arguments and results use radians, independently of angle settings in ot
 
 Return the sine of x. `math.sin(0)` is `0.0`. Convert an angle d in degrees to radians with `d * math.pi / 180` before calling the function.
 
+The value `math.pi` is a finite approximation to π. Thus `math.sin(math.pi)` is about `1.23e-16` on fx-9860GIII OS 3.50. When the phase is counted in whole cycles, use that count to identify zero crossings instead of testing the sine for exact equality to zero.
+
 <a id="api-math.cos"></a>
 
 `math.cos(x)`
@@ -134,11 +136,15 @@ Return the cosine of x. `math.cos(0)` is `1.0`. Since `math.pi` is an approximat
 
 Return the tangent of x. `math.tan(math.pi / 4)` is approximately 1. The tangent is undefined at odd multiples of π/2. The magnitude of a floating-point result cannot reliably identify these angles.
 
+For example, `math.tan(math.pi / 2)` returns approximately `1.63e16` on fx-9860GIII OS 3.50. For angles originally given in whole degrees, `d % 180 == 90` identifies a pole before conversion.
+
 <a id="api-math.asin"></a>
 
 `math.asin(x)`
 
 Return the inverse sine in [−π/2, π/2] for x in [−1, 1].
+
+The two endpoints give approximations to −π/2 and π/2. The value of `math.asin(0.5)` is about π/6. For an angle in `[0, π]` the same sine generally has a second solution `math.pi - math.asin(x)`.
 
 <a id="api-math.acos"></a>
 
@@ -146,11 +152,15 @@ Return the inverse sine in [−π/2, π/2] for x in [−1, 1].
 
 Return the inverse cosine in [0, π] for x in [−1, 1].
 
+For two nonzero vectors with a common origin, divide the dot product by the product of their lengths and take the inverse cosine to obtain their separation. The result discards the sense of rotation. For an oriented angle in the plane, use the signed cross-product component and dot product as the two arguments to `atan2`.
+
 <a id="api-math.atan"></a>
 
 `math.atan(x)`
 
 Return the inverse tangent in [−π/2, π/2].
+
+For a finite real argument the mathematical inverse tangent lies strictly between the endpoints. The result of `math.atan(1)` approximates π/4 and `math.atan(-1)` has the opposite sign. A slope alone gives the same value for opposite directions. Use `atan2` to distinguish them when both components are available.
 
 <a id="api-math.atan2"></a>
 
@@ -176,6 +186,20 @@ For a compass-like display whose values must be nonnegative, convert to degrees 
 
 The direction is undefined when both arguments vanish. On the Graph 35+E II with OS 3.50, `math.atan2(0, 0)` raises `ValueError`. Before computing a direction, `if x or y:` excludes the zero vector.
 
+This function calculates the oriented angle from a plane vector `(a, b)` to `(c, d)`. The determinant `a*d - b*c` gives the sense of rotation and the dot product `a*c + b*d` distinguishes acute from obtuse angles. Both contain the same length factor, so the vectors need no separate normalization.
+
+```python
+import math
+
+def turn(a, b, c, d):
+    if (a == b == 0) or (c == d == 0):
+        raise ValueError("zero vector")
+    return math.atan2(a*d - b*c, a*c + b*d)
+
+print(round(180 * turn(1, 0, -1, 1) / math.pi))  # 135
+print(round(180 * turn(0, 1, 1, 0) / math.pi))   # -90
+```
+
 <a id="section-4"></a>
 
 ## Hyperbolic functions
@@ -186,11 +210,15 @@ The direction is undefined when both arguments vanish. On the Graph 35+E II with
 
 Return the hyperbolic sine, defined as `(exp(x) - exp(-x)) / 2`. This odd function is zero at the origin.
 
+Near zero, `sinh(x)` is close to `x`. Subtracting two independently evaluated exponentials magnifies the relative effect of rounding on their difference. Use the function directly to compute the hyperbolic sine.
+
 <a id="api-math.cosh"></a>
 
 `math.cosh(x)`
 
 Return the hyperbolic cosine, defined as `(exp(x) + exp(-x)) / 2`. This even function attains its minimum value of 1 at the origin.
+
+One expression for a uniform hanging chain is `y = a * math.cosh(x / a)` with `a > 0`. Its lowest point is `(0, a)`. For height above that point use `a * (math.cosh(x / a) - 1)`.
 
 <a id="api-math.tanh"></a>
 
@@ -218,6 +246,8 @@ print(abs(math.tanh(x) - s/c) < 0.0001)
 `math.pi`
 
 Floating-point approximation of π.
+
+A full turn is `2 * math.pi` radians. Use `r * 180 / math.pi` for radians to degrees and `d * math.pi / 180` for the reverse conversion. The trigonometric functions in `math` use radians. The turning functions of `turtle` on Graph 35+E II use degrees.
 
 <a id="api-math.e"></a>
 

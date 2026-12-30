@@ -1,99 +1,94 @@
-# 3. 条件、循环和输入检查
+# 4. 控制流程
+
+程序通常从上至下执行。`if` 让程序从几条路中选一条，`for` 和 `while` 则决定哪些语句要反复执行。三者的第一行都以冒号结尾，下一行开始向右缩进。处在同一层次的语句左边对齐。
 
 <a id="section-1"></a>
 
-## 3.1. 筛选数据
+## 4.1. if 语句
 
-只接受 950 至 1 050 毫秒的测量值。两个端点都有效。`for` 按输入顺序取值，`if` 决定是否更新累加器。
+某个站台每隔 12 分钟发一班车。假定正点发车，从首班车发出起过了 29 分钟，到下一班还要等多久？余数 `29 % 12` 告诉我们上一班车已经开走 5 分钟。用间隔减去它就得到 7。余数为 0 时车恰好要开，此时我们把等待时间算作 0。
 
 ```python
-total = 0
-count = 0
-for value in [1010, 945, 1020, 970]:
-    if 950 <= value <= 1050:
-        total += value
-        count += 1
-if count:
-    print(total / count)
+elapsed = 29
+if elapsed < 0:
+    wait = -elapsed
+elif elapsed % 12 == 0:
+    wait = 0
 else:
-    print("No readings")
+    wait = 12 - elapsed % 12
+print(wait)
 ```
 
-只有 945 不合格，结果为 1 000。末尾的 `if` 与 `for` 对齐，循环结束后才执行。若所有值均不合格，`count` 为零，程序走 `else` 分支，避免除以零。
-
-每次循环开始时，`count` 和 `total` 分别记录已经检查过的读数中合格项的个数与总和。读数不合格时，两者都不变。如果只把更新计数的语句移出内层代码块，最后就会错误地把合格读数之和除以 4。
-
-| 本次读数 | 比较结果 | 累计个数 | 累计时间（毫秒） |
-| --- | --- | --- | --- |
-| 1010 | `True` | 1 | 1010 |
-| 945 | `False` | 1 | 1010 |
-| 1020 | `True` | 2 | 2030 |
-| 970 | `True` | 3 | 3000 |
+`elif` 是另一个附有条件的分支，可以有任意多个。这里先处理首班车尚未发出的情形。条件一旦成立，就执行相应的一组语句，跳过其余分支。末尾的 `else` 接纳前面没有处理的情况，也可以省略。比较是否相等要写两个等号，`wait = 0` 和 `wait == 0` 含义不同。
 
 <a id="section-2"></a>
 
-## 3.2. 输入检查
+## 4.2. for 和 range
 
-把可能失败的转换放在 `try` 中。预期的失败是字符串格式有误，因此只捕获 `ValueError`。空行在转换前结束循环。
+`for` 逐一取得序列中的元素。有时只知道起点、终点和间隔，没必要先写出一长串数字。内置函数 `range` 可以表示这样的等差数列。
 
 ```python
-while True:
-    text = input("ms? ")
-    if text == "":
-        break
-    try:
-        value = int(text)
-    except ValueError:
-        print("Use digits")
-        continue
-    if 950 <= value <= 1050:
-        print("OK")
-    else:
-        print("Check")
+for minutes in range(0, 60, 12):
+    print("08:{:02d}".format(minutes))
 ```
 
-`continue` 跳回循环开头。删去它后，如果本次转换失败，后面的判断可能读到上一次有效的值。还没有成功转换过时，名称 `value` 则根本没有绑定。
+`range(0, 60, 12)` 从 0 开始，每次前进 12，在到达 60 以前停止。最晚的一班是 08:48。若要把下一小时的首班车也列出，可以对总分钟数用 `divmod(minutes, 60)` 拆出时和分。只给一个实参时起点为 0，步长为 1。`range(5)` 因而正好给出长度为 5 的列表的所有下标。
 
-在输入框依次输入 `970`、`x`、`1100`，每次按 [[key:EXE]] 提交。第四次不输入字符，直接按 [[key:EXE]]。每次循环开始时，`text` 都会重新绑定。只有转换成功时，`value` 才会改变。
-
-| 输入 | 执行路径 | 屏幕输出 |
-| --- | --- | --- |
-| `970` | 转换成功，在范围内 | `OK` |
-| `x` | 转换失败，处理异常后执行 `continue` | `Use digits` |
-| `1100` | 转换成功，超过上限 | `Check` |
-| 空行 | 在转换前执行 `break` | 结束 |
-
-若把 `except` 下的 `continue` 改成 `pass`，第二轮会额外输出一次 `OK`。原因是 `int("x")` 在赋值前就引发了异常，`value` 仍然保存上一轮的 970。把 `x` 放到第一次输入时，程序没有上一次读数可以使用，这个错误会更容易发现。
+步长也可以为负数。`range(5, 0, -1)` 从 5 数到 1。若步长方向与上限所在方向相反，循环体一次也不执行。不能把步长写成零。
 
 <a id="section-3"></a>
 
-## 3.3. 练习
+## 4.3. while 语句
 
-把两个程序合并。分别计算输入格式错误和不在范围内的次数。输入 `970`、`x`、`1100`、`1030` 后结束，应得到平均值 1 000，格式错误和越界各一次。
+有些数列在开始时还不知道要算多少项。把一张厚 0.1 毫米的纸反复对折，假定每折一次厚度加倍。下面计算厚度达到一米需要折几次。采用微米作单位，就能一直用整数计算。
 
 ```python
-total = count = invalid = outside = 0
-while True:
-    text = input("ms? ")
-    if text == "":
-        break
-    try:
-        value = int(text)
-    except ValueError:
-        invalid += 1
-        continue
-    if not 950 <= value <= 1050:
-        outside += 1
-        continue
-    total += value
-    count += 1
-if count:
-    print(total / count)
-else:
-    print("No readings")
-print(invalid, outside)
+thickness = 100
+folds = 0
+while thickness < 1000000:
+    thickness *= 2
+    folds += 1
+print(folds, thickness)
 ```
 
-每次非空输入只让一个计数器加 1，空行不计数。依次输入 `949`、`950`、`1050` 和 `1051` 来检验两个边界及其相邻值。平均数仍是 1000，末行变为 `0 2`。若只输入 `x` 和一个空行，输出应为 `No readings` 和 `1 0`。
+每次执行循环体之前都要判断条件，第一次也不例外。折 13 次时厚度是 819200 微米，还不够。再折一次达到 1638400 微米，条件变成假，程序显示 `14 1638400`。这里 `folds += 1` 使计数增加一，`thickness *= 2` 使厚度加倍。
 
-只含空格的字符串与空串不同。若希望空格行也能结束输入，读入字符串后立即调用 `strip()`。在转换成整数前判断空串，数值 0 就仍会按越界读数处理。
+<a id="section-4"></a>
+
+## 4.4. 提前结束循环
+
+到站时也许只关心最近一班不停运的车。找到它就可以用 `break` 退出循环。`continue` 只放弃当前这一轮余下的语句，接着处理下一个元素。
+
+```python
+arrival = 17
+cancelled = [24, 36]
+for minute in range(0, 60, 12):
+    if minute in cancelled:
+        continue
+    if minute >= arrival:
+        print("Wait", minute - arrival)
+        break
+else:
+    print("No train this hour")
+```
+
+24 分和 36 分的两班车都停运了，所以下一班是 48 分，须等 31 分钟。`else` 与 `for` 对齐，属于循环。只有当数列用尽而没有执行 `break` 时，才会显示这一小时已无班车。把 `arrival` 改成 49 就会走到这里。搜索文件、求一个数的最小因子时也常用这种写法。
+
+<a id="section-5"></a>
+
+## 4.5. 条件如何组合
+
+数值零、空字符串、空列表和 `None` 在条件中都当作假。`and` 和 `or` 从左向右求值，能决定结果时就停下。例如要从若干次测量中挑出周期接近一秒的那些，可以把两个界限写在同一个比较中。
+
+```python
+readings = [1010, 945, 1020, 970]
+total = count = 0
+for ms in readings:
+    if 950 <= ms <= 1050:
+        total += ms
+        count += 1
+if count and total / count >= 1000:
+    print("At least a second")
+```
+
+参加平均的三个读数合计 3000 毫秒。倘若没有一个读数合适，`count` 就是零。由于 `and` 的左操作数已为假，除法根本不会执行。这种先后次序对程序的含义有影响。交换两项虽然不改变逻辑公式的真值，却可能导致除以零。

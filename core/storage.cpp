@@ -253,17 +253,17 @@ void import_native_storage(NativeStorageTransaction& transaction,
 }
 void validate_storage_import(std::span<const StorageFile> files, std::string_view directory,
                              std::size_t max_g1a_size) {
-    if (max_g1a_size < 128 * 1024 || max_g1a_size > 768 * 1024)
+    if (!max_g1a_size || max_g1a_size > native_storage_capacity)
         throw Fault("invalid G1A research size limit");
     if (!directory.empty() && !detail::valid_storage_component(directory, 8))
         throw Fault("invalid native import directory");
-    if (files.empty() || files.size() > 16)
-        throw Fault("native import accepts 1..16 files");
+    if (files.empty())
+        throw Fault("Native import requires at least one file");
     std::set<std::string> seen;
     for (const auto& f : files) {
         auto n = uppercase_storage_name(f.name);
         if (!valid_name(n) || !seen.insert(n).second || f.data.empty() ||
-            f.data.size() > (n.ends_with(".G1A") ? max_g1a_size : 128 * 1024))
+            f.data.size() > (n.ends_with(".G1A") ? max_g1a_size : native_storage_capacity))
             throw Fault("invalid/duplicate native storage file: " + f.name);
         if (n.ends_with(".G1A"))
             (void)inspect_g1a(f.data);

@@ -75,12 +75,12 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.basic.breakpoint.clear` | clear source breakpoints and next-armed flag |
 | `debug.basic.next`, `debug.basic.resume` | arm next native statement or resume past current statement; then call `machine.run` |
 | `debug.basic.step_over`, `debug.basic.step_out` | arm a depth-aware step from a validated paused BASIC frame; then call `machine.run` |
-| `snapshot.save`, `snapshot.load` | `path`, exact baseline required, no overwrite |
+| `snapshot.save`, `snapshot.load` | `path`, exact baseline required. Saving supports optional `replace: true` to update an existing file. |
 | `sd.insert` | `path`, optional `writable` (default false); direct disk image, hot insertion |
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
 | `sd.export` | `path`; export to a new image |
-| `storage.import` | `paths`, 1–16 files. On GII 2.02/2.05, use G1A/G1L/G1N with compatibility NOR. On GIII, import files into the FAT volume |
-| `storage.import_main` | `paths`, 1–16 G1M archives (128 KiB total). A single archive may combine programs, lists, matrices and pictures. Only when advertised. The live GII SH4A or GIII guest must be idle and disconnected. The operation refuses duplicates and verifies each record before committing the batch. Save a snapshot to retain RAM. |
+| `storage.import` | `paths`, a nonempty list of local files. On GII 2.02/2.05, use G1A/G1L/G1N with compatibility NOR. On GIII, import files into the FAT volume |
+| `storage.import_main` | `paths`, one or more G1M/G1R/G2M/G2R archives. A batch may combine programs, lists, matrices, vectors, strings, pictures, graph and application data. Optional `conflict` accepts `reject` (default), `skip` or `replace`. Fixed SETUP and ALPHAMEM slots require `replace`. The GII SH4A or GIII guest must be idle and disconnected. Emu98 verifies the selected records before committing the batch. Save a snapshot to retain RAM. |
 | `storage.list_main` | Returns `entries` for live RAM. Each entry has `directory` (native category), `name` and `size` in bytes. |
 | `storage.export_main` | Use `directory` and `name` exactly as listed, plus a new local `path`. A `.bin` entry contains raw record data. |
 | `storage.list` | persisted virtual storage entries and free bytes |

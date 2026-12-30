@@ -47,6 +47,8 @@ except ValueError as err:
 
 错误文本由新异常的实参给出。若只需记录一次失败并保留原异常类型，使用不带表达式的 `raise`，见[异常传播](python-09-errors.zh_CN.md#section-3)。
 
+fx-9860GIII OS 3.50 接受 `raise ... from ...` 的语法。新异常的 `args` 包含构造新异常时传入的值，异常对象没有桌面 Python 的 `__cause__` 和 `__context__` 属性。若上层程序需要知道缺少哪个字段，把字段名放进新异常的参数即可。没有正在处理的异常时，单独执行 `raise` 引发 `RuntimeError`。
+
 <a id="section-2"></a>
 
 ## 8.8.2. try 语句
@@ -146,6 +148,8 @@ print(read_number("7"), read_number("?"))  # 49 None
 | 引发其他异常 | 不执行 | 不执行 | 继续传播异常 |
 | `return` | 不执行 | 不执行 | 返回已保存的值 |
 | `break` 或 `continue` | 不执行 | 不执行 | 完成循环控制转移 |
+
+`except ... as err` 绑定的名称用于本次处理。处理器正常结束时，解释器会删除这个绑定。若后续语句还需要异常中的数据，可在处理器内把 `err.args` 赋给另一个名称。若处理器根本没有执行，那个名称也就不会由这条赋值建立。
 
 <a id="section-5"></a>
 

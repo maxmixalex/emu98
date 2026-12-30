@@ -1,3 +1,5 @@
+#include "rom_dialogs.hpp"
+#include <QSaveFile>
 #include "resource_library.hpp"
 #include "storage_dialog.hpp"
 #include "import_conflicts.hpp"
@@ -200,19 +202,8 @@ bool main_archive_target(const QTreeWidgetItem* item) {
     if (!item || item->isHidden())
         return false;
     const auto path = item->data(0, path_role).toString();
-    if (path == QStringLiteral("/@MainMem") || path == QStringLiteral("@ram"))
-        return true;
-    if (path.startsWith(QStringLiteral("/@MainMem/"))) {
-        const auto folder = path.section('/', 2, 2);
-        return folder == QStringLiteral("PROGRAM") || folder == QStringLiteral("LISTFILE") ||
-               folder == QStringLiteral("MAT_VCT") || folder == QStringLiteral("PICTURE");
-    }
-    if (!main_row(item))
-        return false;
-    const auto category = path.section('/', 1, 1);
-    return category == QStringLiteral("PROGRAM") || category.startsWith(QStringLiteral("LIST ")) ||
-           category.startsWith(QStringLiteral("MAT ")) ||
-           category.startsWith(QStringLiteral("PICTURE "));
+    return main_row(item) || path == QStringLiteral("/@MainMem") ||
+           path.startsWith(QStringLiteral("/@MainMem/"));
 }
 QString sd_path_label(std::span<const std::u16string> path) {
     auto label = ui("SD card");
@@ -362,7 +353,7 @@ bool exportable(const UsbEntry& entry, bool fat) {
                    return safe_export_component(fat_storage_name(part));
                });
     }
-    return !entry.name.empty() && entry.size > 0 && entry.size <= 768 * 1024 &&
+    return !entry.name.empty() && entry.size > 0 && entry.size <= native_storage_capacity &&
            safe_export_component(entry.directory) && safe_export_component(entry.name);
 }
 void write_new_file(const QString& path, std::span<const u8> bytes) {
@@ -437,7 +428,7 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, i
 std::optional<StorageSelection>
 storage_delete_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat) {
     const auto selected = all_selected_items(tree);
-    if (selected.isEmpty() || selected.size() > qsizetype(Session::export_file_limit))
+    if (selected.isEmpty())
         return std::nullopt;
     StorageSelection result{StorageEdit::delete_files, {}};
     for (const auto* item : selected) {
@@ -508,7 +499,8 @@ storage_rename_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, b
     const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
     if (ok && index < entries.size()) {
         const auto& entry = entries[std::size_t(index)];
-        if (!editable_file(entry, fat) || (!fat && (!entry.size || entry.size > 768 * 1024)))
+        if (!editable_file(entry, fat) ||
+            (!fat && (!entry.size || entry.size > native_storage_capacity)))
             return std::nullopt;
         return StorageSelection{
             StorageEdit::rename_file,
@@ -1037,19 +1029,17 @@ bool StoragePanel::fat_storage() const {
     return runtime_.observation().usb_mass_storage;
 }
 QString storage_export_limit_message(std::size_t count, u64 bytes, int size_style) {
-    if (count <= Session::export_file_limit && bytes <= Session::export_byte_limit)
+    if (bytes <= Session::export_byte_limit)
         return {};
     // Rounded MiB values can hide a one-byte overrun.
-    const auto style = bytes > Session::export_byte_limit ? 2 : size_style;
-    return ui("Selection: %1 files, %2. Export limit: %3 files, %4.")
+    return ui("Selection: %1 files, %2. Export limit: %3.")
         .arg(qulonglong(count))
-        .arg(display_size(bytes, style))
-        .arg(qulonglong(Session::export_file_limit))
-        .arg(display_size(Session::export_byte_limit, style));
+        .arg(display_size(bytes, 2))
+        .arg(display_size(Session::export_byte_limit, size_style));
 }
 
 bool StoragePanel::can_export(std::span<const std::size_t> rows) const {
-    if (rows.empty() || rows.size() > Session::export_file_limit)
+    if (rows.empty())
         return false;
     std::size_t total = 0;
     for (const auto index : rows) {
@@ -1398,7 +1388,7 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
         if (item && item->parent() && item->data(0, Qt::UserRole).isValid())
             item = item->parent();
     }
-    if ((!sd_target && !internal) || (!sd && urls.size() > 16)) {
+    if (!sd_target && !internal) {
         reject();
         return;
     }
@@ -1605,8 +1595,7 @@ void StoragePanel::export_sd(SdSelection selection) {
         suggested.replace(QLatin1Char('/'), QLatin1Char('_'));
         suggested.replace(QLatin1Char('\\'), QLatin1Char('_'));
         path = QFileDialog::getSaveFileName(this, ui("Export file"),
-                                            QDir(file_dialog_directory()).filePath(suggested), {},
-                                            nullptr, QFileDialog::DontConfirmOverwrite);
+                                            QDir(file_dialog_directory()).filePath(suggested), {});
     } else {
         path = QFileDialog::getExistingDirectory(this, ui("Choose parent folder for export"),
                                                  file_dialog_directory());
@@ -1626,7 +1615,7 @@ void StoragePanel::export_sd(SdSelection selection) {
                 const auto* card = session.machine().sd();
                 if (!card || !card->present() || card->busy())
                     throw Fault("SD inspection requires an inserted, idle card");
-                const auto write = [&](QFile& file, const SdItemSelection& item) {
+                const auto write = [&](QFileDevice& file, const SdItemSelection& item) {
                     stream_sd_file(
                         *card, item.path, *item.size,
                         [&](std::span<const u8> bytes) {
@@ -1640,20 +1629,15 @@ void StoragePanel::export_sd(SdSelection selection) {
                         throw Fault("Export write failed");
                     if (flag->load())
                         throw Fault("SD export cancelled");
-                    file.close();
                 };
                 if (single) {
-                    // Stage beside the destination, then rename without replacement.
-                    if (QFileInfo::exists(path))
-                        throw Fault("Output exists or is not writable");
-                    QTemporaryFile file(QFileInfo(path).absolutePath() +
-                                        QStringLiteral("/.emu98-export-XXXXXX"));
-                    if (!file.open())
+                    QSaveFile file(path);
+                    if (!file.open(QIODevice::WriteOnly))
                         throw Fault("Output exists or is not writable");
                     write(file, selection.front());
-                    if (!file.rename(path))
-                        throw Fault("Output exists or is not writable");
-                    file.setAutoRemove(false);
+                    FileSdImage::check_export_target(std::filesystem::path(path.toStdU16String()));
+                    if (!file.commit())
+                        throw Fault("Export write failed");
                     return {*selection.front().size, {}};
                 }
                 // A failed or cancelled batch removes its own directory. Keep the
@@ -1730,8 +1714,6 @@ std::vector<std::size_t> StoragePanel::main_selection(bool editable_only) const 
         } else if (!add(item))
             return {};
     }
-    if (indices.size() > Session::export_file_limit)
-        return {};
     return {indices.begin(), indices.end()};
 }
 
@@ -1746,32 +1728,22 @@ bool StoragePanel::main_paste_target(const QTreeWidgetItem* target) const {
                    (copied_main_.size() == 1 &&
                     target_path ==
                         QLatin1Char('/') + QString::fromStdString(copied_main_.front().name));
-        if (std::ranges::all_of(copied_main_, editable_g1m_file))
-            return main_archive_target(target);
-        if (fat_storage() || !main_row(target))
-            return false;
-        const auto path = target->data(0, path_role).toString();
-        return std::ranges::all_of(copied_main_, [&](const auto& file) {
-            if (!editable_main_record(file))
-                return false;
-            const auto folder =
-                QStringLiteral("@ram/") + QString::fromStdString(main_memory_path(file).category);
-            return path == QStringLiteral("@ram") || path == folder ||
-                   path.startsWith(folder + QLatin1Char('/'));
-        });
+        return main_archive_target(target) &&
+               std::ranges::all_of(copied_main_, [](const StorageFile& file) {
+                   return is_main_archive(QString::fromStdString(file.name));
+               });
     }
     return main_archive_target(target) && std::ranges::all_of(copied_, [&](const auto& file) {
                if (const auto* path = std::get_if<std::string>(&file.source);
                    path && fat_storage() && fat_mainmem_path(*path))
                    return false;
-               return !file.directory &&
-                      file.name.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive);
+               return !file.directory && is_main_archive(file.name);
            });
 }
 
 std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
     const auto items = all_selected_items(*tree_);
-    if (items.empty() || std::size_t(items.size()) > Session::export_file_limit)
+    if (items.empty())
         return {};
     std::vector<CopiedFile> result;
     if (std::ranges::any_of(items, main_row)) {
@@ -1782,11 +1754,9 @@ std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
         }
         return result;
     }
-    std::size_t total = 0;
     const auto append = [&](auto&& self, const QTreeWidgetItem* item,
                             std::optional<std::size_t> parent) -> bool {
-        if ((!parent && item->isHidden()) || !item->parent() ||
-            result.size() >= Session::export_file_limit)
+        if ((!parent && item->isHidden()) || !item->parent())
             return false;
         const auto index = result.size();
         if (sd_row(item)) {
@@ -1815,7 +1785,7 @@ std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
                 const bool projected = fat && main_programs_ && !entry.name.empty() &&
                                        fat_mainmem_path(path) && fat_storage_path(path);
                 if ((!projected && !editable_file(entry, fat)) ||
-                    (!fat && (!entry.size || entry.size > 768 * 1024)))
+                    (!fat && (!entry.size || entry.size > native_storage_capacity)))
                     return false;
                 result.push_back({path, entry.size,
                                   fat ? QString::fromStdString(entry.name)
@@ -1823,9 +1793,6 @@ std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
                                   false, parent});
             }
         }
-        if (result.back().size > Session::copy_byte_limit - total)
-            return false;
-        total += result.back().size;
         if (result.back().directory)
             for (int j = 0; j < item->childCount(); ++j)
                 if (!self(self, item->child(j), index))
@@ -1883,48 +1850,50 @@ void StoragePanel::copy_selected() {
 
 std::vector<StorageFile> StoragePanel::read_clipboard(std::vector<CopiedFile> clipboard) {
     cancel_flag_ = std::make_shared<std::atomic_bool>(false);
-    auto task =
-        runtime_.submit([clipboard = std::move(clipboard), flag = cancel_flag_](Session& session) {
-            const auto cancelled = [flag] { return flag->load(); };
-            std::vector<std::string> paths;
-            std::size_t total = 0;
-            for (const auto& entry : clipboard) {
-                if (entry.size > 128 * 1024 - total)
-                    throw Fault("Main memory archive batch is too large");
-                total += entry.size;
-                if (const auto* path = std::get_if<std::string>(&entry.source))
-                    paths.push_back(*path);
+    auto task = runtime_.submit([clipboard = std::move(clipboard),
+                                 flag = cancel_flag_](Session& session) {
+        const auto cancelled = [flag] { return flag->load(); };
+        std::vector<std::string> paths;
+        std::size_t sd_bytes = 0;
+        for (const auto& entry : clipboard) {
+            if (std::holds_alternative<std::vector<std::u16string>>(entry.source)) {
+                if (entry.size > SparseSdImage::max_pages * SparseSdImage::page_size / 2 - sd_bytes)
+                    throw Fault("Storage copy exceeds the transaction size limit");
+                sd_bytes += entry.size;
             }
-            auto flash = paths.empty() ? std::vector<StorageFile>{}
-                                       : session.export_storage_batch(paths, cancelled);
-            std::vector<StorageFile> staged;
-            std::size_t index = 0;
-            for (const auto& entry : clipboard) {
-                StorageFile file{entry.name.toStdString(), {}};
-                if (const auto* path = std::get_if<std::string>(&entry.source)) {
-                    const auto& original = flash.at(index);
-                    if (original.name != *path)
-                        throw Fault("Storage copy source changed; refresh storage");
-                    if (fixed_msc_record(*path, entry.size))
-                        file.name = *path;
-                    file.data = std::move(flash[index++].data);
-                } else {
-                    const auto* card = session.machine().sd();
-                    if (!card || !card->present() || card->busy())
-                        throw Fault("Storage copy source changed; refresh storage");
-                    stream_sd_file(
-                        *card, std::get<std::vector<std::u16string>>(entry.source), entry.size,
-                        [&](std::span<const u8> chunk) {
-                            file.data.insert(file.data.end(), chunk.begin(), chunk.end());
-                        },
-                        cancelled);
-                }
-                if (file.data.size() != entry.size)
+            if (const auto* path = std::get_if<std::string>(&entry.source))
+                paths.push_back(*path);
+        }
+        auto flash = paths.empty() ? std::vector<StorageFile>{}
+                                   : session.export_storage_batch(paths, cancelled);
+        std::vector<StorageFile> staged;
+        std::size_t index = 0;
+        for (const auto& entry : clipboard) {
+            StorageFile file{entry.name.toStdString(), {}};
+            if (const auto* path = std::get_if<std::string>(&entry.source)) {
+                const auto& original = flash.at(index);
+                if (original.name != *path)
                     throw Fault("Storage copy source changed; refresh storage");
-                staged.push_back(std::move(file));
+                if (fixed_msc_record(*path, entry.size))
+                    file.name = *path;
+                file.data = std::move(flash[index++].data);
+            } else {
+                const auto* card = session.machine().sd();
+                if (!card || !card->present() || card->busy())
+                    throw Fault("Storage copy source changed; refresh storage");
+                stream_sd_file(
+                    *card, std::get<std::vector<std::u16string>>(entry.source), entry.size,
+                    [&](std::span<const u8> chunk) {
+                        file.data.insert(file.data.end(), chunk.begin(), chunk.end());
+                    },
+                    cancelled);
             }
-            return staged;
-        });
+            if (file.data.size() != entry.size)
+                throw Fault("Storage copy source changed; refresh storage");
+            staged.push_back(std::move(file));
+        }
+        return staged;
+    });
     show_sd_progress(ui("Reading storage…"));
     QEventLoop wait;
     QTimer poll;
@@ -1968,8 +1937,7 @@ void StoragePanel::paste_main() {
         const auto current =
             runtime_.call([](Session& session) { return session.machine().main_memory_files(); });
         auto conflict = ProgramConflict::reject;
-        if (!files.empty() && (editable_main_record(files.front()) ||
-                               fixed_msc_record(files.front().name, files.front().data.size()))) {
+        if (!files.empty() && fixed_msc_record(files.front().name, files.front().data.size())) {
             // Applications and fixed records have OS-defined names. They
             // can be restored in place, but cannot have numbered siblings.
             std::vector<CopyName> incoming, existing;
@@ -2219,11 +2187,10 @@ void StoragePanel::export_selected() {
             if (QStringLiteral("/\\:*?\"<>|").contains(c))
                 c = QLatin1Char('_');
         const auto path = QFileDialog::getSaveFileName(
-            this, ui("Export file"), QDir(file_dialog_directory()).filePath(name), {}, nullptr,
-            QFileDialog::DontConfirmOverwrite);
+            this, ui("Export file"), QDir(file_dialog_directory()).filePath(name), {});
         if (!path.isEmpty()) {
             try {
-                write_new_file(path, file.data);
+                write_export(path, file.data);
                 set_status(ui("Exported %1 bytes").arg(qulonglong(file.data.size())));
             } catch (const std::exception& e) {
                 QMessageBox::warning(this, ui("Export failed"), localized_error(e.what()));
@@ -2250,7 +2217,7 @@ void StoragePanel::export_selected() {
             this, ui("Export file"),
             QDir(file_dialog_directory())
                 .filePath(QString::fromStdString(entries_[rows.front()].name)),
-            {}, nullptr, QFileDialog::DontConfirmOverwrite);
+            {});
     } else {
         path = QFileDialog::getExistingDirectory(this, ui("Choose parent folder for export"),
                                                  file_dialog_directory());
@@ -2523,7 +2490,7 @@ void StoragePanel::populate() {
         }
         if (group) {
             group->setData(0, main_group_role, true);
-            group->setToolTip(0, ui("Import G1M archives"));
+            group->setToolTip(0, ui("Import G1M or G2M archives"));
             std::map<QString, std::size_t> projection;
             for (std::size_t i = 0; i < main_files_.size(); ++i) {
                 const auto& file = main_files_[i];
@@ -2552,7 +2519,7 @@ void StoragePanel::populate() {
         root->setData(0, path_role, QStringLiteral("@ram"));
         root->setIcon(0, style()->standardIcon(QStyle::SP_DriveHDIcon));
         root->setToolTip(0, main_programs_
-                                ? ui("Import G1M archives")
+                                ? ui("Import G1M or G2M archives")
                                 : ui("Read-only snapshot of main memory. Refresh to update."));
         // Group names are the calculator's own data categories. A native
         // program can have the same name as a system record.
@@ -2769,7 +2736,7 @@ void StoragePanel::poll() {
             export_task_.reset();
             const auto files = task.get();
             if (files.size() == 1) {
-                write_new_file(output_, files.front().data);
+                write_export(output_, files.front().data);
                 set_status(ui("Exported %1 bytes").arg(qulonglong(files.front().data.size())));
             } else {
                 // The new directory is exclusively ours and automatically removed on failure.

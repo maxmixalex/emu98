@@ -136,7 +136,7 @@ int main(int argc, char** argv) {
             throw Fault("Expected read-only Bfile allocation accounting");
         std::size_t exported = 0;
         for (const auto& entry : catalog.entries) {
-            if (entry.name.empty() || !entry.size || entry.size > 768u * 1024u ||
+            if (entry.name.empty() || !entry.size || entry.size > native_storage_capacity ||
                 (entry.name.find('%') == std::string::npos &&
                  entry.directory.find('%') == std::string::npos))
                 continue;

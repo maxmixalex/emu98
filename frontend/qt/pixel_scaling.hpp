@@ -6,11 +6,13 @@
 #include <cstdint>
 
 namespace emu98::desktop::pixels {
-enum class Filter : std::uint8_t { area, nearest, linear, sharp, smooth, scale2x, scale3x };
+enum class Filter : std::uint8_t { area, nearest, sharp, smooth, scale2x, scale3x };
 inline Filter& filter() {
-    static auto mode =
-        Filter(std::clamp(QSettings().value("display/pixelScaling", int(Filter::nearest)).toInt(),
-                          0, int(Filter::scale3x)));
+    // Stored indices 2 and 3 used to be bilinear and sharp respectively.
+    static auto mode = [] {
+        const int id = QSettings().value("display/pixelScaling", 3).toInt();
+        return id >= 0 && id <= 6 ? Filter(id > 2 ? id - 1 : id) : Filter::sharp;
+    }();
     return mode;
 }
 
@@ -126,7 +128,7 @@ inline void draw(QPainter& painter, QRectF target, const QImage& src, Cache* cac
         (mapped.center() - QPointF(physical.width() / 2., physical.height() / 2.)).toPoint();
     target = matrix.inverted().mapRect(QRectF(aligned, physical));
     painter.save();
-    painter.setRenderHint(QPainter::SmoothPixmapTransform, mode == Filter::linear);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
     const bool art = mode == Filter::scale2x || mode == Filter::scale3x;
     if (art || ((mode == Filter::area || mode == Filter::sharp || mode == Filter::smooth) &&
                 (size.width() % src.width() || size.height() % src.height()))) {

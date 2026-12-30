@@ -306,10 +306,13 @@ void create_image(const std::filesystem::path& path, u64 size, Writer writer) {
     }
 }
 template <class Reader, class Hole>
-void write_image(const std::filesystem::path& path, u64 size, Reader reader, Hole hole) {
+void write_image(const std::filesystem::path& path, u64 size, Reader reader, Hole hole,
+                 const FileSdImage::Progress& progress) {
     create_image(path, size, [&](std::FILE* file, bool fixed_vhd) {
         std::vector<u8> chunk(std::size_t(chunk_size), 0);
         for (u64 offset = 0; offset < size; offset += chunk_size) {
+            if (progress)
+                progress(offset, size);
             if (hole(offset, chunk_size)) {
                 if (fixed_vhd) {
                     std::ranges::fill(chunk, u8{0});
@@ -342,6 +345,8 @@ void write_image(const std::filesystem::path& path, u64 size, Reader reader, Hol
                 write_exact(file, offset + start, bytes.subspan(start, index - start));
             }
         }
+        if (progress)
+            progress(size, size);
     });
 }
 } // namespace
@@ -396,6 +401,10 @@ struct FileSdImage::Impl {
 };
 FileSdImage::FileSdImage(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 FileSdImage::~FileSdImage() = default;
+void FileSdImage::check_export_target(const std::filesystem::path& path) {
+    if (std::filesystem::exists(path))
+        (void)open_locked(path, false);
+}
 std::shared_ptr<FileSdImage> FileSdImage::open(const std::filesystem::path& path, bool writable) {
     auto impl = std::make_unique<Impl>();
     impl->file = open_locked(path, writable);
@@ -435,7 +444,8 @@ std::shared_ptr<FileSdImage> FileSdImage::open(const std::filesystem::path& path
     impl->hashes.resize(std::size_t(impl->capacity / chunk_size));
     return std::shared_ptr<FileSdImage>(new FileSdImage(std::move(impl)));
 }
-void FileSdImage::create(const std::filesystem::path& path, u64 capacity) {
+void FileSdImage::create(const std::filesystem::path& path, u64 capacity,
+                         const Progress& progress) {
     if (!supported(capacity))
         throw Fault("Unsupported SD capacity");
     const auto format = requested_format(path);
@@ -446,13 +456,19 @@ void FileSdImage::create(const std::filesystem::path& path, u64 capacity) {
             // Only initialized FAT/MBR pages need writes. Keep exclusive creation
             // and syncing on the same handle, rather than reopening a raw file.
             create_image(path, capacity, [&](std::FILE* file, bool) {
-                for (const auto& [index, page] : media.pages())
+                u64 done = 0;
+                for (const auto& [index, page] : media.pages()) {
+                    if (progress)
+                        progress(done++, media.pages().size());
                     write_exact(file, u64(index) * SparseSdImage::page_size, *page);
+                }
+                if (progress)
+                    progress(capacity, capacity);
             });
         } else {
             write_image(
                 path, capacity, [&](u64 offset, std::span<u8> out) { media.read(offset, out); },
-                no_hole);
+                no_hole, progress);
         }
     } else {
         const auto media = make_sd_image(std::size_t(capacity));
@@ -461,20 +477,33 @@ void FileSdImage::create(const std::filesystem::path& path, u64 capacity) {
             [&](u64 offset, std::span<u8> out) {
                 std::copy_n(media.begin() + std::size_t(offset), out.size(), out.begin());
             },
-            no_hole);
+            no_hole, progress);
     }
 }
 void FileSdImage::convert(const std::filesystem::path& source,
-                          const std::filesystem::path& destination) {
+                          const std::filesystem::path& destination, const Progress& progress) {
     auto input = open(source, false);
-    const auto identity = input->digest();
-    input->export_image(destination);
-    // Keep the source locked until the output has been independently reopened
-    // and its guest-visible content verified. Never overwrite either input.
-    auto output = open(destination, false);
-    if (input->digest() != identity || output->size() != input->size() ||
-        output->format() != requested_format(destination) || output->digest() != identity)
-        throw Fault("SD image conversion verification failed; do not use the output");
+    const auto phase = [&](u64 step) -> Progress {
+        if (!progress)
+            return {};
+        return
+            [step, &progress](u64 current, u64 size) { progress(step * size + current, 3 * size); };
+    };
+    const auto identity = input->digest(phase(0));
+    input->export_image(destination, phase(1));
+    // Only remove an output created by this invocation. In particular the
+    // exclusive create above may have refused a pre-existing destination.
+    try {
+        auto output = open(destination, false);
+        if (input->digest() != identity || output->size() != input->size() ||
+            output->format() != requested_format(destination) ||
+            output->digest(phase(2)) != identity)
+            throw Fault("SD image conversion verification failed; do not use the output");
+    } catch (...) {
+        std::error_code ignored;
+        std::filesystem::remove(destination, ignored);
+        throw;
+    }
 }
 
 u64 FileSdImage::size() const noexcept {
@@ -562,7 +591,7 @@ void FileSdImage::flush() const {
     if (writable())
         sync_file(impl_->file.get());
 }
-std::string FileSdImage::digest() const {
+std::string FileSdImage::digest(const Progress& progress) const {
     flush();
     impl_->verify();
     std::vector<u8> chunk(std::size_t(chunk_size), 0);
@@ -570,6 +599,8 @@ std::string FileSdImage::digest() const {
     std::string manifest = "E98SD-FILE-1:" + std::to_string(size()) + ':';
     manifest.reserve(manifest.size() + impl_->hashes.size() * 64);
     for (std::size_t i = 0; i < impl_->hashes.size(); ++i) {
+        if (progress)
+            progress(u64(i) * chunk_size, size());
         auto& hash = impl_->hashes[i];
         if (hash.empty()) {
             const u64 offset = u64(i) * chunk_size;
@@ -586,9 +617,11 @@ std::string FileSdImage::digest() const {
         manifest += hash;
     }
     impl_->verify();
+    if (progress)
+        progress(size(), size());
     return sha256({reinterpret_cast<const u8*>(manifest.data()), manifest.size()});
 }
-void FileSdImage::export_image(const std::filesystem::path& path) const {
+void FileSdImage::export_image(const std::filesystem::path& path, const Progress& progress) const {
     flush();
     impl_->verify();
     write_image(
@@ -596,7 +629,8 @@ void FileSdImage::export_image(const std::filesystem::path& path) const {
         [&](u64 offset, u64 length) {
             impl_->verify();
             return zero_range(impl_->file.get(), offset, length);
-        });
+        },
+        progress);
     impl_->verify();
 }
 } // namespace emu98

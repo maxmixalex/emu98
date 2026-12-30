@@ -134,11 +134,18 @@ void main_transfer(const char* path) {
     padded[76] = 'X';
     bool password = false;
     try {
-        s.import_main_programs(std::span(&copy, 1));
+        (void)inspect_g1m_programs(copy.data);
     } catch (const Fault& e) {
         password = std::string_view(e.what()).starts_with("Password-protected");
     }
-    require(password && s.save_snapshot() == committed, "Actual password was not rejected");
+    require(password && s.save_snapshot() == committed, "Editor exposed a protected program");
+    auto opaque = s.fork();
+    opaque.import_main_programs(std::span(&copy, 1));
+    require(std::ranges::any_of(opaque.machine().main_memory_files(),
+                                [&](const auto& file) { return file.data == padded; }) &&
+                std::ranges::none_of(opaque.machine().debug_basic_programs(),
+                                     [](const auto& p) { return p.name == "P"; }),
+            "Protected program must survive opaque transfer without debugger access");
     padded[76] = 0;
     s.import_main_programs(std::span(&copy, 1));
     const auto actual = s.machine().main_memory_files();

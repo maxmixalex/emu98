@@ -57,6 +57,8 @@
 
 返回列表中等于 `x` 的元素个数。重复出现的引用分别计数。`[[1], [1]].count([1])` 为 2。
 
+这里计数的是相等的项。`[1, True, 1.0].count(1)` 为 3。若只需判断值是否出现，`1 in values` 在第一处匹配时即可结束。
+
 <a id="api-tuple.count"></a>
 
 `tuple.count(x)`
@@ -137,6 +139,8 @@ while stack:
 
 移除所有元素。引用同一列表的其他名称也会看到空列表。
 
+效果等同于 `del a[:]`。若 `b = a`，执行 `a.clear()` 后 `len(b)` 为零。执行 `a = []` 则只使 `a` 指向新列表。
+
 <a id="api-list.copy"></a>
 
 `list.copy()`
@@ -150,6 +154,8 @@ while stack:
 `list.reverse()`
 
 就地反转元素顺序，返回 `None`。
+
+反转无须比较元素，因而也适用于含不同类型的列表。若要保留原列表，切片 `a[::-1]` 会得到倒序的浅副本。逐项从后向前访问时，使用 `range(len(a) - 1, -1, -1)` 可以省去这个副本。
 
 <a id="api-list.sort"></a>
 
@@ -168,6 +174,8 @@ a.sort()
 print(a)        # [1, 2, 3, 4]
 ```
 
+比较键相同时，原来的先后次序可能改变。若同一分数下要按登记顺序排列，使用 `(score, index)` 作为比较键，详见 [sorted](python-11-builtins.zh_CN.md#api-sorted)。
+
 <a id="section-4"></a>
 
 ## 映射类型
@@ -181,6 +189,8 @@ print(a)        # [1, 2, 3, 4]
 `dict.get(key[, default])`
 
 返回关联的值。缺键时返回 default 或 `None`，保留字典不变。
+
+`d.get(k, 0) + 1` 可用于计数。若键存在而值恰好为 `None`，仍然返回 `None`。要区别缺少的键和存在但值为 `None` 的键，使用 `k in d`。
 
 <a id="api-dict.setdefault"></a>
 
@@ -203,6 +213,8 @@ print(groups["r"])  # ['red', 'rose']
 
 移除并返回对应值。缺键且未指定默认值时引发 `KeyError`。
 
+若键缺失且给定了默认值，直接返回它，不会在映射中增加新条目。因而在无需知道先前状态时，`d.pop(k, None)` 可以删除可选字段。
+
 <a id="api-dict.popitem"></a>
 
 `dict.popitem()`
@@ -217,11 +229,15 @@ print(groups["r"])  # ['red', 'rose']
 
 返回键的视图。视图保留对原字典的引用，随后插入或删除键都会影响下一次迭代的结果。只需要依次处理键时可直接遍历字典。
 
+键视图跟随原字典而变。要保留取得视图时的全部键，可用 `list(d)`。需要按字母顺序列出字符串键时，用 `sorted(d)`。
+
 <a id="api-dict.values"></a>
 
 `dict.values()`
 
 返回值的视图。多个键可以有相同的值，这些值在迭代时会重复出现。`sum(d.values())` 累加所有条目的值。
+
+不同键可以对应相同的值。`sum({"a": 2, "b": 2}.values())` 为 4。为每个值保留键时，改为遍历 `items()`。
 
 <a id="api-dict.items"></a>
 
@@ -263,6 +279,8 @@ OS 3.50 的视图不提供长度。`len(d.keys())` 引发 `TypeError`，`bool({}
 
 返回字典的浅副本。两份字典各自维护其条目，键和值仍然共享。
 
+若 `old = {"a": [1]}` 且 `new = old.copy()`，执行 `new["a"].append(2)` 会使 `old["a"]` 变为 `[1, 2]`。给 `new["a"]` 重新赋一个列表才会使这个键在两份映射中指向不同对象。
+
 <a id="api-dict.clear"></a>
 
 `dict.clear()`
@@ -297,6 +315,8 @@ print(list(keys))   # []
 
 若存在 `x` 则将其移除。连续两次丢弃同一个值，第二次操作不改变集合。
 
+适合撤销可重复发出的标记。例如，`pending.discard(name)` 执行两次后仍满足 `name not in pending`。如果缺少标记本身就是错误，使用 `remove`。
+
 <a id="api-set.remove"></a>
 
 `set.remove(x)`
@@ -309,6 +329,8 @@ print(list(keys))   # []
 
 移除并返回任一元素。空集合引发 `KeyError`。
 
+集合没有首项或末项的概念。若须优先取最小值，先求 `x = min(s)`，再执行 `s.remove(x)`，这要求元素之间能够比较大小。
+
 <a id="api-set.isdisjoint"></a>
 
 `set.isdisjoint(other)`
@@ -320,6 +342,8 @@ print(list(keys))   # []
 `set.issubset(other)`
 
 若集合的每一项都出现在 `other` 中，返回 `True`。对集合操作数，相应运算符是 `<=`，真子集测试用 `<`。
+
+`{1, 2}.issubset([2, 2, 1])` 为真。成员出现的次数无关紧要。空集是包括自身在内的任一集合的子集。
 
 <a id="api-set.issuperset"></a>
 
@@ -503,6 +527,8 @@ print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
 
 从两端移除指定集合中的字符。省略参数时移除空白。只含待移除字符时返回空串。例如 `"000".strip("0")` 为 `""`。
 
+`"ab12ba".strip("ab")` 为 `"12"`。只要端点字符是 `a` 或 `b` 就会继续去除。要去掉恰好一个已知前缀，先用 `startswith` 确定前缀存在，再取 `s[len(prefix):]`。
+
 <a id="api-str.lstrip"></a>
 
 `str.lstrip([chars])`
@@ -524,6 +550,8 @@ print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
 将 old 的非重叠匹配替换为 new，最多替换 count 次。
 
 替换从左向右进行。第三个实参为 1 时只替换首次出现的位置。新字符串为空串时相当于删除匹配内容。本次操作不会再次检查刚插入的文本。
+
+若查找的字符串为空，匹配位置在首字符之前、相邻字符之间和末字符之后。`"abc".replace("", ".")` 得到 `".a.b.c."`。
 
 <a id="api-str.lower"></a>
 
@@ -548,6 +576,8 @@ print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
 `str.isdigit()`
 
 对非空 ASCII 字符串，所有字符均在 `"0"` 至 `"9"` 之间时返回 `True`。`"003".isdigit()` 为真。
+
+`"-3"`、`"1.0"` 和 `" 7"` 都含非数字字符。若允许空白和正负号，可直接调用 `int` 并处理 `ValueError`，使判定与实际转换采用同一套规则。
 
 <a id="api-str.isspace"></a>
 
@@ -727,11 +757,15 @@ for n in (7, -11, 125):
 
 将接收者放在相邻字段之间，拼接得到一个字节串。若输入是一组整数，用 `bytes(values)` 构造字节串。
 
+分隔字节串可以为空。`b"".join([b"A", b"\x00", b"B"])` 生成三个字节，其中间一项为零。直接传入整数列表构造字节串时，用 `bytes([65, 0, 66])`。
+
 <a id="api-bytes.strip"></a>
 
 `bytes.strip([chars])`
 
 移除两端属于 `chars` 的字节。省略参数时移除 ASCII 空白，零字节保留。
+
+`b"\x00A\x00".strip(b"\x00")` 返回 `b"A"`。数据记录若以零填满固定宽度，而开头的零有意义，使用 `rstrip` 只从末尾去除填充。
 
 <a id="api-bytes.lstrip"></a>
 
@@ -841,6 +875,8 @@ print(list(r[::2]))             # [2, 8]
 
 若只访问其中一项，直接使用下标即可。`r.count(x)` 在 OS 3.50 上引发 `AttributeError`。由于非零步长保证每个整数至多出现一次，`int(x in r)` 可用来统计次数。
 
+切片也可产生另一个 `range`。例如 `list(range(1, 5, 2)[::-1])` 为 `[3, 1]`，负步长反转访问的方向。在 fx-9860GIII OS 3.50 上，两个分别构造的 `range(4)` 用 `==` 比较为假。若要比较它们所代表的有限短序列，可先各自转换为列表。
+
 <a id="section-11"></a>
 
 ## 数字类型 int、float 与 complex
@@ -892,6 +928,25 @@ print(z*w == 25)     # True
 `generator.throw(exception)`
 
 在暂停处引发指定异常。生成器捕获后若继续产出值，方法返回这个值。未处理的异常传播到调用者。
+
+若处理异常之后执行 `return`，调用者得到 `StopIteration`。生成器通过 `return value` 指定的结束值可从异常的 `args` 读取。`for` 循环把正常耗尽当成迭代结束，结束值不作为循环中的最后一项。
+
+```python
+def series():
+    try:
+        yield 1
+    except ValueError:
+        yield 2
+    return 7
+
+g = series()
+print(next(g))                  # 1
+print(g.throw(ValueError()))    # 2
+try:
+    next(g)
+except StopIteration as end:
+    print(end.args)             # (7,)
+```
 
 <a id="api-generator.close"></a>
 

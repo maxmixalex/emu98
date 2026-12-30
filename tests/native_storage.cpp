@@ -201,8 +201,6 @@ int main(int argc, char** argv) {
         fail([&] { browser.export_storage_batch({}); });
         fail([&] { browser.export_storage_batch(duplicate); });
         fail([&] { browser.export_storage_batch(invalid); });
-        const std::vector<std::string> oversized(Session::export_file_limit + 1, paths[0]);
-        fail([&] { browser.export_storage_batch(oversized); });
         fail([&] { browser.export_storage("../INVALID.G1A"); });
         check(browser.save_snapshot() == browser_before,
               "Storage browser must preserve entire live session");
@@ -221,16 +219,15 @@ int main(int argc, char** argv) {
         check(browser.save_snapshot() == browser_before,
               "Snapshot rewind after 2.05 Protocol 7 import restores the complete session");
         std::cout << "PASS isolated native storage browse/export and full state identity\n";
-        // Preserve the conservative default; explicit research opt-in restores the
-        // legacy large-Add-in staging path. This fixture contains synthetic code only.
+        // An explicit caller budget still applies. Normal staging uses the
+        // native volume capacity, including files larger than 128 KiB.
         std::vector<StorageFile> large{{"LARGE.G1A", probe(160 * 1024)}};
-        fail([&] { Machine::stage_files(rom, large); });
-        fail([&] { Machine::stage_files(rom, large, NorProfile{}, 768 * 1024 + 1); });
-        auto large_image = Machine::stage_files(rom, large, NorProfile{}, 768 * 1024);
+        fail([&] { Machine::stage_files(rom, large, NorProfile{}, 128 * 1024); });
+        fail([&] { Machine::stage_files(rom, large, NorProfile{}, native_storage_capacity + 1); });
+        auto large_image = Machine::stage_files(rom, large);
         check(std::equal(rom.begin(), rom.begin() + 0x250000, large_image.begin()),
               "large staging changed Boot/OS");
-        std::cout << "PASS explicit large Add-in staging with native readback and default limit "
-                     "preserved\n";
+        std::cout << "PASS large Add-in staging with native readback\n";
         Machine usb(rom, false, NorProfile{});
         boot_usb(usb);
         auto original = copy(usb.flash_image());

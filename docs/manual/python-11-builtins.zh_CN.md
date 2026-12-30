@@ -207,6 +207,8 @@ except SyntaxError:
 
 空调用得到 `0.0`。`"12 cm"` 等不合数值格式的字符串会引发 `ValueError`。浮点数的精度有限，大整数转换成浮点数再转回整数时可能丢失低位。计数时使用整数，到需要除法时再求比值。
 
+fx-9860GIII OS 3.50 还接受 `"inf"`、`"-inf"` 和 `"nan"`。溢出浮点表示范围的十进制输入如 `"1e400"` 可产生正无穷。若所需的是给定范围内的实数，转换成功之后仍可直接使用 `lo <= x <= hi`。两个界限有限时，这条判断也会排除无穷和 NaN。
+
 <a id="section-2"></a>
 
 ## G 至 M
@@ -226,6 +228,8 @@ except SyntaxError:
 返回当前模块的全局命名空间字典。
 
 该映射属于定义当前函数的模块。即使模块以别名导入，它仍有自己的全局字典。函数内的局部形参与字典中的同名条目彼此独立。
+
+在函数中，`globals()["rate"]` 取得模块中的 `rate`，即使函数另有名为 `rate` 的形参也是如此。给尚不存在的名称建立绑定时，显式的 [global](python-04-scope.zh_CN.md#section-3) 声明使赋值目标在源程序里一目了然。
 
 <a id="api-hasattr"></a>
 
@@ -287,6 +291,8 @@ print(int("ff", 16))      # 255
 print(int(-2.9))          # -2
 ```
 
+允许数值前后有空白以及数字前有一个正号或负号。`int("  +7  ")` 返回 7。带小数点的字符串 `"7.0"` 和带分组符的 `"1_000"` 都引发 `ValueError`。以 0 为基数时，`int("0x10", 0)` 为 16。给已经是数值的实参指定基数，如 `int(9, 2)`，会引发 `TypeError`。
+
 <a id="api-isinstance"></a>
 
 `isinstance(obj, classinfo)`
@@ -333,7 +339,21 @@ print(int(-2.9))          # -2
 
 `locals()`
 
-返回当前局部命名空间。不要依靠修改结果来重绑定函数局部变量。
+返回解释器当前用于局部名称查找的字典。修改这个字典不会给普通函数的局部变量重新赋值。
+
+在模块顶层，`locals() is globals()` 为真。在类体中，字典包含迄今已执行的类属性定义。在 fx-9860GIII OS 3.50 的普通模块级函数内，`locals()` 返回模块字典，函数的形参和局部变量并不会作为条目出现。
+
+```python
+level = 3
+def report(level):
+    twice = 2 * level
+    print(level, twice)
+    print(locals()["level"])
+
+report(8)
+```
+
+函数体直接使用局部名称时显示 `8 16`。通过字典读到的是模块级的 `3`。要按名称列出本次调用的参数，可以显式地构造 `{"level": level, "twice": twice}`，或在 [Emu98 调试器](python-18-debug.zh_CN.md#section-2)中查看该次调用的帧。
 
 <a id="api-map"></a>
 
@@ -407,6 +427,21 @@ print(min([], default=None))            # None
 
 列表可迭代，但列表本身并非迭代器。先调用一次 `iter(values)`，后续持续使用该结果。对非空列表反复执行 `next(iter(values))`，每次都会取到首项。
 
+需要在空输入时取一个备用值，可以只把 `next` 放在受保护的语句组中。这样即使迭代器返回的第一项为零或 `None`，也会保留这一项。
+
+```python
+def first(values, otherwise):
+    it = iter(values)
+    try:
+        return next(it)
+    except StopIteration:
+        return otherwise
+
+print(first([], 7), first([0], 7))  # 7 0
+```
+
+若传入的已经是迭代器，`iter` 返回它自身，这个函数将消耗它的第一项。列表则在每次调用时都提供一个新迭代器。
+
 <a id="api-object"></a>
 
 `object()`
@@ -435,6 +470,8 @@ print(d.get("y", missing) is missing)  # True
 `open(name[, mode])`
 
 在计算器上，`open("missing.txt")` 返回 `None`，没有可供读写的流对象。直接在该结果上调用 `read` 或 `write` 会引发 `AttributeError`。使用 [import](python-10-modules.zh_CN.md) 加载同目录的源模块。对于固定数据集，可在该模块中给列表或元组命名，导入后按名称取值。
+
+在 fx-9860GIII OS 3.50 上，即使 `A.py` 是当前正在执行的文件，`open("A.py")` 和 `open("A.py", "r")` 也都返回 `None`。因此不能用这个函数判断文件是否存在，`with open(...) as f:` 也得不到上下文管理器。键盘输入用 [input](python-11-builtins.zh_CN.md#api-input)，固定数据的组织方法见[从文件取得一组数据](python-tio.zh_CN.md#section-4)。
 
 <a id="api-ord"></a>
 
@@ -504,6 +541,8 @@ print(list(range(5, 0)))      # []
 
 当值恰好在两个整数的中点时，取其中的偶数。因此 `round(2.5)` 为 2，`round(3.5)` 为 4。若标签要求显示两位小数，可用 `"{:.2f}".format(x)`。指定舍入位数不会固定输出时末尾零的个数。
 
+舍入数值和格式化文本在中点的结果可以不同。fx-9860GIII OS 3.50 上 `round(1.25, 1)` 得到浮点数 `1.2`，`"{:.1f}".format(1.25)` 则得到文本 `"1.3"`。`round(-2.5)` 为 −2，`"{:.0f}".format(-2.5)` 为 `"-3"`。当显示和后续计算必须使用同一个值时，先求出所需的数值，再将这个结果格式化。
+
 <a id="section-4"></a>
 
 ## S 至 Z
@@ -539,6 +578,17 @@ print(list(range(5, 0)))      # []
 `key` 和 `reverse` 必须按关键字传入。传入第二个位置实参，如 `sorted([2, 1], None)`，会引发 `TypeError`。将两个整数降序排列可写成 `sorted([1, 2], reverse=True)`。
 
 来源可以是任意可迭代对象。传入列表时原顺序保留，传入迭代器时则会消耗它。若两字段记录按第二项排序、相同时按第一项排序，可传入 `key=lambda row: (row[1], row[0])`。结果中保留原记录。
+
+fx-9860GIII OS 3.50 的排序不稳定。比较键相等的项可能交换位置。例如 `sorted([2, -2], key=abs)` 的结果是 `[-2, 2]`。若需要让同一组内的记录保持原次序，可以在比较键后附加一个递增的下标。
+
+```python
+values = [2, -1, -2, 1]
+order = sorted(range(len(values)),
+               key=lambda i: (abs(values[i]), i))
+print([values[i] for i in order])  # [-1, 1, 2, -2]
+```
+
+若要主键降序、同组内仍按原次序，数值主键可以取负，写作 `(-abs(values[i]), i)`。对整个二元组指定 `reverse=True` 会连下标次序也颠倒。
 
 <a id="api-staticmethod"></a>
 
@@ -578,6 +628,8 @@ print(Reading.ok(950), Reading().ok(949))
 从 start 依次加上输入项。省略 start 时从 0 开始。空输入返回起始值。
 
 计算余额可用 `sum([3, -2, 4], 10)`，结果为 15。处理大量生成的数据时，`sum(x*x for x in values)` 可以边生成边累加。拼接字符串序列可使用 `str.join`。
+
+`start` 作为第二个位置实参给出。fx-9860GIII OS 3.50 对 `sum([], 5)` 直接返回 5，对 `sum([], start=5)` 引发 `TypeError`。若要从一组整数一开始就作浮点累加，可以指定起始值 `0.0`。
 
 <a id="api-super"></a>
 
@@ -643,6 +695,8 @@ print(list(zip([1, 2])))
 ```
 
 结果依次是 `[(1, 'a'), (2, 'b')]` 和 `[(1,), (2,)]`。
+
+用星号把一组等长的行展开为实参，可以按列读取。`rows = [(1, 2), (3, 4)]` 时，`list(zip(*rows))` 得到 `[(1, 3), (2, 4)]`。任一行为空时没有完整列，结果也为空。无参数的 `zip()` 直接产生一个空迭代器。
 
 <a id="api-__import__"></a>
 

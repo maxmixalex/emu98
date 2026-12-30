@@ -11,7 +11,7 @@ struct TlbEntry {
 // The caller supplies the architecturally visible control/context registers.
 class Sh4Mmu {
   public:
-    bool instruction_miss() noexcept;
+    bool instruction_miss(u32* mmucr = nullptr) noexcept;
     u32 last_page() const {
         return entries_[last_].data;
     }
@@ -23,7 +23,7 @@ class Sh4Mmu {
                (address < 0x80000000 || (address >= 0xc0000000 && address < 0xe0000000));
     }
     u32 translate(u32 address, bool write, bool privileged, u32 pteh, u32 mmucr);
-    u32 write_control(u32 value) noexcept;
+    u32 write_control(u32 value, u32 previous = 0) noexcept;
     void load_entry(u32 mmucr, u32 pteh, u32 ptel, u32 ptea) noexcept;
     u32 read_array(u32 address) const;
     void write_array(u32 address, u32 value, u32 mmucr);

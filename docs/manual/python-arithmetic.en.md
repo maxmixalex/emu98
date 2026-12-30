@@ -1,8 +1,25 @@
-# 2. Numbers and strings
+# 3. Numbers, strings and lists
+
+The interactive interpreter is a convenient desk calculator. Its notation differs slightly from algebra. Write `*` for every multiplication, including the ones often left implicit on paper, and `**` for a power. Parentheses can change the order of evaluation or simply make the parts of a long expression easier to see.
 
 <a id="section-1"></a>
 
-## 2.1. Measure a period
+## 3.1. Integers and floating-point numbers
+
+```text
+>>> 8 + 3 * 4
+20
+>>> (8 + 3) * 4
+44
+>>> -3 ** 2
+-9
+>>> (-3) ** 2
+9
+>>> 2 ** 3 ** 2
+512
+```
+
+Multiplication takes precedence over addition. Exponentiation binds more tightly than a minus sign on its left. The last expression groups from the right, giving `2 ** 9`. Adding, subtracting and multiplying integers gives another integer. A decimal point, as in `2.0`, introduces a floating-point number. Dividing two integers with `/` also gives a floating-point result even when they divide evenly.
 
 Suppose you time twelve cycles in milliseconds. Divide the elapsed time by the cycle count to find the average period. True division `/` retains the fractional part. Floor division `//` drops it for this positive value.
 
@@ -42,7 +59,9 @@ True division produces a floating-point result. Some decimal fractions have no e
 
 <a id="section-2"></a>
 
-## 2.2. Construct a label
+## 3.2. Representing data as text
+
+Single and double quotes both delimit strings. The choice often depends on what is inside. The apostrophe in `"It's late"` is an ordinary character. With single quotes the same text is written `'It\'s late'`. A backslash can also introduce a newline, written `\n`.
 
 Digits in quotes are characters. The `+` operator joins two strings. It cannot concatenate a string and an integer. Convert the number to text or use a format field.
 
@@ -74,18 +93,34 @@ Consider the fields of a combined label. The `0` before the colon selects the fi
 
 <a id="section-3"></a>
 
-## 2.3. Exercise
+## 3.3. Sequences you can change
 
-Three cycles take 3,025 milliseconds. Print the integer quotient and remainder in milliseconds, then the average period in seconds. How much precision do you lose by converting units after floor division?
+Put a few readings inside square brackets to make a list. Strings and lists share many operations, such as taking a length, indexing, slicing and concatenating with `+`. Both number their elements from zero. Negative indices count from the right, with `-1` denoting the last element.
 
-```python
-elapsed = 3025
-cycles = 3
-whole, left = divmod(elapsed, cycles)
-seconds = elapsed / (1000 * cycles)
-print(whole, left)
-print("{:.6f} s".format(seconds))
-print("{:.6f} s".format(whole / 1000))
+```text
+>>> levels = [12, 17, 31, 24]
+>>> levels[1:3]
+[17, 31]
+>>> levels[:2] + levels[2:]
+[12, 17, 31, 24]
+>>> levels[2] = 21
+>>> levels
+[12, 17, 21, 24]
 ```
 
-The quotient is 1,008 with 1 millisecond left over across three cycles. The two lines round to `1.008333 s` and `1.008000 s`. The discarded part is one third of a millisecond per cycle. Multiplying `whole` by the cycle count recovers only 3,024 ms. Adding `left` restores the recorded total.
+The slice `[1:3]` includes indices 1 and 2 and stops just before 3. This lets us split a sequence anywhere and join the parts again without losing or duplicating elements. Correcting a mistyped reading takes a single assignment to a list position. Strings do not permit this assignment. To change the last character of `"R03"`, for instance, use `"R03"[:2] + "4"` to build a new string.
+
+<a id="section-4"></a>
+
+## 3.4. Two names for one list
+
+```python
+a = [12, 17, 21]
+b = a
+c = a[:]
+b.append(24)
+print(a)
+print(c)
+```
+
+The names `a` and `b` refer to the same list. After `b.append(24)` the change is visible when printing `a`. Omitting both slice bounds in `a[:]` produces a new list containing all the original elements. That leaves `c` with only three items. For lists containing other lists see [containers and references](python-03-collections.en.md#section-3).

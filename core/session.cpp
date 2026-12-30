@@ -322,7 +322,7 @@ void Session::import_storage(std::span<const StorageFile> files, std::string_vie
                              const std::function<void(std::size_t)>& progress,
                              std::span<const std::string> replace_existing) {
     if (!machine().uses_usb_mass_storage())
-        detail::validate_storage_import(files, directory, 128 * 1024);
+        detail::validate_storage_import(files, directory, native_storage_capacity);
     import_storage_files(files, directory, progress, {}, replace_existing);
 }
 void Session::import_storage_files(std::span<const StorageFile> files, std::string_view directory,
@@ -338,8 +338,8 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
         throw Fault("Invalid storage edit count");
     std::set<std::string> approved(replace_existing.begin(), replace_existing.end());
     if (machine().uses_usb_mass_storage()) {
-        if (files.empty() || files.size() > 16)
-            throw Fault("USB import requires 1..16 files");
+        if (files.empty())
+            throw Fault("USB import requires at least one file");
         std::vector<SdEditRequest> requests;
         std::size_t total = 0;
         for (const auto& file : files) {
@@ -502,8 +502,6 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
                     moves.emplace_back(entry.first, Path{to, entry.first.second});
             }
         }
-        if (moves.size() > Session::export_file_limit)
-            throw Fault("Rename exceeds the 64-file transaction limit");
         const auto guest_path = [](const Path& path) {
             return path.first.empty() ? path.second : path.first + "/" + path.second;
         };
@@ -516,7 +514,8 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
             if (!catalog_file_path(old_path) || !catalog_file_path(new_path))
                 throw Fault("Invalid guest rename path");
             const auto size = expected.at(from);
-            if (!size || size > 768 * 1024 || size > Session::export_byte_limit - total)
+            if (!size || size > native_storage_capacity ||
+                size > Session::export_byte_limit - total)
                 throw Fault("Unsupported file size in rename");
             auto data = host.get(old_path);
             if (data.size() != size)
@@ -555,7 +554,8 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
             for (const auto& [path, size] : expected) {
                 if (path.second.empty())
                     continue;
-                if (!size || size > 768 * 1024 || size > Session::export_byte_limit - total)
+                if (!size || size > native_storage_capacity ||
+                    size > Session::export_byte_limit - total)
                     throw Fault("Cannot safely verify all storage files for optimization");
                 const auto guest =
                     path.first.empty() ? path.second : path.first + "/" + path.second;
@@ -618,10 +618,9 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     };
     stage(StorageEditStage::preparing);
     const bool renaming = edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory;
-    if (edit == StorageEdit::optimize
-            ? !paths.empty()
-            : (paths.empty() || paths.size() > export_file_limit ||
-               (edit != StorageEdit::delete_files && paths.size() != (renaming ? 2u : 1u))))
+    if (edit == StorageEdit::optimize ? !paths.empty()
+                                      : (paths.empty() || (edit != StorageEdit::delete_files &&
+                                                           paths.size() != (renaming ? 2u : 1u))))
         throw Fault("Invalid storage edit count");
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
@@ -979,8 +978,8 @@ std::vector<StorageFile> export_native(Host& host, std::span<const std::string> 
 std::vector<StorageFile>
 Session::export_storage_batch(std::span<const std::string> guest_paths,
                               const std::function<bool()>& cancelled) const {
-    if (guest_paths.empty() || guest_paths.size() > export_file_limit)
-        throw Fault("Storage export requires 1..64 files");
+    if (guest_paths.empty())
+        throw Fault("Storage export requires at least one file");
     const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
     if (unique.size() != guest_paths.size())
         throw Fault("Duplicate guest export path");
@@ -1056,8 +1055,8 @@ std::string projected_program_filename(std::string_view utf8_name) {
 
 void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
                                  const std::function<bool()>& cancelled, ProgramConflict conflict) {
-    if (requests.empty() || requests.size() > export_file_limit)
-        throw Fault("Storage copy requires 1..64 files");
+    if (requests.empty())
+        throw Fault("Storage copy requires at least one file");
     const bool to_main = std::holds_alternative<MainMemoryPath>(requests.front().destination);
     const bool from_main = std::ranges::any_of(requests, [](const auto& request) {
         return std::holds_alternative<MainMemoryPath>(request.source);
@@ -1150,14 +1149,19 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
     };
     std::map<std::string, Batch> batches;
     std::set<std::pair<std::string, std::string>> native_targets;
-    std::size_t total = 0;
+    // File-backed FAT transactions retain changed and undo sectors until
+    // readback. Reserve space for both within the resident SD budget.
+    constexpr u64 sd_batch_bytes = SparseSdImage::max_pages * SparseSdImage::page_size / 2;
+    const auto capacity =
+        to_sd ? std::min<u64>(card->capacity(), sd_batch_bytes) : u64(export_byte_limit);
+    u64 total = 0;
     for (const auto& request : requests) {
         check_cancelled();
         if (!sources.insert(request.source).second || request.source == request.destination ||
             to_main != std::holds_alternative<MainMemoryPath>(request.destination) ||
             to_sd != std::holds_alternative<std::vector<std::u16string>>(request.destination))
             throw Fault("Invalid or duplicate storage copy path");
-        if (request.size > (to_sd ? copy_byte_limit : export_byte_limit) - total)
+        if (request.size > capacity - total)
             throw Fault("Storage copy exceeds the transaction size limit");
         total += request.size;
         if (const auto* path = std::get_if<std::string>(&request.source)) {
@@ -1165,8 +1169,8 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
                 if (!msc && !decode_storage_component(*path, 8))
                     throw Fault("Invalid native storage copy source");
             } else {
-                if (!msc &&
-                    (!catalog_file_path(*path) || !request.size || request.size > 768 * 1024))
+                if (!msc && (!catalog_file_path(*path) || !request.size ||
+                             request.size > native_storage_capacity))
                     throw Fault("Invalid native storage copy source");
                 native_sources.push_back(*path);
             }
@@ -1176,7 +1180,9 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
         }
         if (to_main) {
             const auto& dest = std::get<MainMemoryPath>(request.destination);
-            if (dest.category != "PROGRAM")
+            // An empty destination identifies the native main memory root.
+            // Only PROGRAM permits an explicit rename during transfer.
+            if (dest.category != "PROGRAM" && !dest.name.empty())
                 throw Fault("Invalid main memory program");
             native_names.push_back(detail::native_program_name(dest.name));
         } else if (to_sd) {
@@ -1194,8 +1200,8 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
                 directories.push_back(target);
                 continue;
             }
-            if (!request.size || request.size > 768 * 1024)
-                throw Fault("Native storage supports nonempty files up to 768 KiB");
+            if (!request.size || request.size > native_storage_capacity)
+                throw Fault("File is empty or exceeds storage capacity");
             const auto [dir, name] =
                 detail::split_storage_path(detail::uppercase_storage_name(target));
             if (!native_targets.emplace(dir, name).second)
@@ -1247,7 +1253,6 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             data = std::move(file->data);
         } else {
             const auto& sd_path = std::get<std::vector<std::u16string>>(request.source);
-            data.reserve(request.size);
             stream_sd_file(
                 *card, sd_path, request.size,
                 [&](std::span<const u8> chunk) {
@@ -1267,6 +1272,13 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
                     throw Fault("Invalid G1M program count");
                 std::fill_n(data.begin() + 60, 8, u8{0});
                 std::ranges::copy(name, data.begin() + 60);
+            }
+            const auto& destination = std::get<MainMemoryPath>(request.destination);
+            if (!destination.category.empty() && destination.category != "PROGRAM") {
+                const auto records = inspect_g1m_records(data);
+                if (!std::ranges::all_of(
+                        records, [&](const auto& r) { return r.group == destination.category; }))
+                    throw Fault("Invalid main memory program");
             }
             flash_files.push_back({name, std::move(data)});
         } else if (to_sd || msc)

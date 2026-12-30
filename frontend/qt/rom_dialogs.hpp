@@ -11,7 +11,7 @@ class QWidget;
 namespace emu98::desktop {
 // Shared bounded file operations for the desktop.
 std::vector<u8> load_bytes(const QString& path, qint64 maximum, bool exact = false);
-void write_new(const QString& path, std::span<const u8> bytes);
+void write_export(const QString& path, std::span<const u8> bytes);
 
 struct RomSelection {
     QString path;

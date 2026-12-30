@@ -36,6 +36,8 @@ print(period)
 
 若项目包含 `main.py`、`units.py` 和 `units.pyi`，只需将两个 `.py` 文件放入存储闪存。在 `main.py` 中写 `import units`。文件名 `units.py.txt` 的实际后缀是 `.txt`，即使电脑隐藏了它也一样。`UNITS.py` 和 `units.py` 在计算器上指同一文件。要保留两个版本，需要使用不同的主文件名。
 
+假设 `main.py` 导入 `draw` 和 `series`，`draw.py` 又导入 `series`。这份程序只需要三份源码文件。`series.py` 被两处引用，仍只传输一份。若它还附有 `series.pyi`，声明留在电脑上即可。若只把 `main.py` 复制到另一目录，在那个目录启动时就可能缺少另外两个文件。
+
 <a id="section-3"></a>
 
 ## 从电脑发送项目
@@ -44,7 +46,7 @@ print(period)
 
 从存储管理双击机内程序，可以直接编辑对应文件。使用另存为保留本地副本。若两处内容已经不同，在覆盖前分别另存并比较。
 
-要辨认已传输的版本，在 `units.py` 开头加入 `revision = 2`。退出 SHELL，回到入口脚本所在目录，重新进入 SHELL。依次输入 `import units` 和 `units.revision`。若结果为旧值，加载的是另一份副本。若引发 `AttributeError`，加载的模块缺少这个名称。先核对目录和传输的内容，再修改算法。
+同一个名字可能同时出现在入口目录、存储闪存和本次 SHELL 的命名空间里。若只替换了 `units.py`，已有的 `units` 模块和用 `from units import convert` 取得的函数都可能仍由原来的源文件生成。退出 SHELL 再从入口脚本运行，会用存储闪存中的文件重新建立这些名称。
 
 **项目预览**　按 F5 后，若同一模块匹配多份本地文件，先选择其中一份。核对预览中入口文件和每个依赖的来源、大小及处理方式。
 

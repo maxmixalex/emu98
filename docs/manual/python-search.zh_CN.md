@@ -30,3 +30,5 @@
 ## 按层级浏览
 
 在[完整目录](python-contents.zh_CN.md)中单击章节名可直接打开页面。工具栏的后退和前进按钮按访问顺序移动。要比较两个函数，可先在索引中依次打开它们，再使用后退和前进切换。
+
+教程和参考手册可以从不同的方向进入同一问题。例如，`a = a.sort()` 为什么使列表“消失”，见[编程问题](python-faq-code.zh_CN.md#section-3)。要查 `sort` 的可选参数和返回值，见 [list.sort](python-12-methods.zh_CN.md#api-list.sort)。若关注的是赋值之后原来的列表还会不会被其他名字引用，可查[容器与引用](python-03-collections.zh_CN.md#section-3)。

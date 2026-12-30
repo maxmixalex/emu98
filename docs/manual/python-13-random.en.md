@@ -39,7 +39,7 @@ print(n)
 print([n >> i & 1 for i in range(3)])
 ```
 
-A second module importing `random` draws from the same generator. A call made while preparing a label or choosing a test case can therefore change every subsequent result. To compare two algorithms using identical observations, generate a short sample once or restart the generator before producing the second sequence of observations. Draw the observations separately from any random choices made inside the algorithms.
+A second module importing `random` draws from the same generator. Even selecting a random symbol for a plot can change the sequence of subsequent observations. To compare two algorithms using identical observations, generate a short sample once or restart the generator before producing the second sequence of observations. Draw the observations separately from any random choices made inside the algorithms.
 
 <a id="section-2"></a>
 
@@ -183,4 +183,6 @@ print(counts)
 print(sum(counts))  # 120
 ```
 
-The expected count for each face is 20. The six counts need not be equal in a single run. If their sum is less than 120, check for a list reinitialized in the loop or a branch that skips an increment.
+For independent throws of a fair die, the count of ones has a binomial distribution. Its mean is `120 / 6`, or 20, and its variance is `120 * (1/6) * (5/6)`, giving a standard deviation of about 4.08. Counts of 16 for one face and 24 for another in a single run are consistent with this scale of fluctuation.
+
+The six counts sum to 120, so they are dependent. Estimate the probability of a face by dividing its count by the number of throws. For the distribution of the sum of two dice, make two calls to `randint(1, 6)` per round and use the sum minus 2 as the index. That takes 11 counters. A sum of 7 has six ordered outcomes while 2 and 12 have one apiece, giving a nonuniform distribution.

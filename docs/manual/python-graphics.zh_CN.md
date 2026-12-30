@@ -26,7 +26,7 @@
 
 使用 `casioplot` 时，可以在调用 `show_screen` 之前用 `get_pixel` 检查绘制结果。重复绘图前先清除缓冲区，以免上一次画面的点残留在新图中。在 Graph 35+E II 上，复杂图形可选择另外两个模块。
 
-以下测试可以区分坐标映射错误和显示错误。加号以 `(64, 32)` 为中心，两条笔画各长九个像素，交点只占一个像素，黑色区域共有 17 个像素。
+画一个以 `(64, 32)` 为中心的十字。横竖两笔各长九个像素，共用交点，黑色区域共有 17 个像素。
 
 ```python
 import casioplot as cp
@@ -40,7 +40,7 @@ print(cp.get_pixel(65, 33))
 cp.show_screen()
 ```
 
-第一次查询返回黑色，第二次返回白色。若两次都是黑色，检查缓冲区中是否留有此前的图形。若查询返回 `None`，检查坐标是否越界。新图像尚未显示时，也可用这种方法检查绘制结果。
+`(64, 32)` 位于两笔的交点，读回的是黑色。`(65, 33)` 在交点右下一格，不属于任何一笔，读回的是白色。坐标超出绘图范围时，函数返回 `None`。白色与越界的区别在沿一条直线寻找黑点时很有用。遇到白色，搜索还可以继续。若已越过右边界，再向右走就不会遇到可见的点了。
 
 <a id="section-3"></a>
 
@@ -49,7 +49,7 @@ cp.show_screen()
 - [像素绘图 casioplot](python-14-plot.zh_CN.md)
   - [坐标与颜色](python-14-plot.zh_CN.md#section-1)
   - [绘图函数](python-14-plot.zh_CN.md#section-2)
-  - [绘制矩形并检查裁切结果](python-14-plot.zh_CN.md#section-3)
+  - [矩形的可见面积](python-14-plot.zh_CN.md#section-3)
   - [常见问题](python-14-plot.zh_CN.md#section-4)
 
 - [海龟绘图 turtle](python-15-graph.zh_CN.md)

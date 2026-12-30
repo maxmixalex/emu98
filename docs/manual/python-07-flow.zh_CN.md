@@ -15,7 +15,7 @@ item       ::= expression ["as" target]
 
 ## 8.1. if、elif 与 else
 
-从 if 开始依次测试，只有第一个真分支执行。elif 可重复，最后的 else 可省略。暂时留空的块可写 pass。
+从 `if` 开始按书写次序求各个条件的值。遇到真值时执行相应的语句组，其后的条件不再求值。若所有条件均为假，则执行可选的 `else` 语句组。允许有多个 `elif`。暂时留空的语句组可写 `pass`。
 
 此前所有条件都为假时，才会计算下一个 `elif` 的条件。因此后续条件可以利用前面已经排除的情形。若写成几条独立的 `if`，各条语句会分别判断，后面的判断能够看到前一个分支对数据的修改。
 
@@ -34,6 +34,8 @@ print(first([]), first([0]))
 输入为空时，全程不会做下标运算。若交换前两个判断的顺序，空序列也会执行 `values[0]`，从而引发 `IndexError`。
 
 同一行内，分号分隔的全部简单语句属于同一语句组。在 `if ready: read(); store()` 中，只有 `ready` 为真时才会执行两个调用。若 `store()` 无论如何都要执行，将它另写一行并与 `if` 对齐。
+
+同一逻辑行内，冒号后的简单语句全部属于选中的语句组。例如 `if ready: a = 1; b = 2` 在 `ready` 为假时不执行任何赋值。若要让 `b = 2` 总是执行，应另起一行，与 `if` 对齐。嵌套另一个条件语句时也须换行。
 
 <a id="section-2"></a>
 
@@ -92,6 +94,24 @@ else:
 ```
 
 这里假定 `n >= 2`。`n == 2` 时迭代范围为空，立即执行 `else`。`n == 9` 时第一个找到的因数是 3，循环提前退出，跳过 `else`。单独执行 `continue` 不会阻止循环最终执行该子句。从外围函数返回或向外传播异常都会跳过该子句。
+
+多层循环的每个 `else` 只属于与它对齐的循环。若一行中找到了目标，内层 `break` 略过相应的 `else`，执行随后的外层 `break`。若整行都没有找到，内层 `else` 用 `continue` 开始处理下一行。
+
+```python
+rows = [[3, 5], [], [7, 8]]
+for i in range(len(rows)):
+    for j in range(len(rows[i])):
+        if rows[i][j] % 2 == 0:
+            break
+    else:
+        continue
+    print(i, j)  # 2 1
+    break
+else:
+    print("No even value")
+```
+
+空行也算正常耗尽。若所有行都耗尽，或 `rows` 为空，外层的 `else` 才会显示提示。把查找写成函数时，找到目标就 `return i, j` 还可以直接离开两层循环。
 
 <a id="section-4"></a>
 
@@ -186,3 +206,20 @@ print(Point(3).x)  # 3
 **参见**　[函数定义](python-08-functions.zh_CN.md)、[try 语句](python-09-errors.zh_CN.md)。
 
 类属性可以提供默认值，直到某个实例定义同名属性。若共享的类属性是可变对象，每个读取它的实例都能修改同一对象。若每个实例都需要独立的历史记录，在 `__init__` 中执行 `self.history = []`。在类体中写 `history = []` 只会在定义类时创建一个列表。
+
+通过实例查找继承的方法时，传给方法的是发起查找的那个实例。即使方法在基类中定义，方法内的 `self.read()` 仍从实例的实际类型取得实现。基类可以因此规定计算的顺序，让派生类决定怎样取得各个量。
+
+```python
+class Gauge:
+    def doubled(self):
+        return 2 * self.read()
+
+class Fixed(Gauge):
+    def read(self):
+        return 7
+
+g = Fixed()
+print(g.doubled())  # 14
+```
+
+`Gauge` 里没有 `read` 的定义。类体执行时只建立 `doubled`，实际的属性查找要等到调用这个方法时才发生。直接调用 `Gauge().doubled()` 会在求值 `self.read` 时引发 `AttributeError`。

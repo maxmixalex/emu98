@@ -81,13 +81,13 @@ class Machine final {
     static std::vector<u8> stage_files(std::span<const u8> image,
                                        std::span<const StorageFile> files,
                                        const NorProfile& nor = {},
-                                       std::size_t max_g1a_size = 128 * 1024,
+                                       std::size_t max_g1a_size = native_storage_capacity,
                                        std::string_view directory = {});
     // Experimental offline staging only; not used by live sessions or Qt.
     static std::vector<u8> stage_files_bfile(std::span<const u8> image,
                                              std::span<const StorageFile> files,
                                              const NorProfile& nor = {},
-                                             std::size_t max_g1a_size = 128 * 1024);
+                                             std::size_t max_g1a_size = native_storage_capacity);
     const SdController* sd() const {
         return sd_.get();
     }
@@ -634,7 +634,7 @@ class Machine final {
     void sh3_mmu_control(u32);
     u32 call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> args,
                         const std::function<bool()>& cancelled = {});
-    u32 translate(u32, bool);
+    u32 translate(u32, bool, bool instruction = false);
     u16 fetch(u32);
     u32 port_q_data() const;
     u32 reg(u32 addr, u32 fallback = 0) const;

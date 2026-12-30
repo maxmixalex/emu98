@@ -214,6 +214,25 @@ std::size_t archive_roundtrip(const StorageFile& file) {
     return before.size();
 }
 void mixed_archives() {
+    auto g2 = main_archive_tests::extended();
+    const auto extra = inspect_g1m_records(g2.data);
+    check(extra.size() == 2 && extra[0].folder == "main" && extra[0].group == "VCT A" &&
+              extra[0].type == 6 && extra[1].type == 4 && extra[1].name == "STR12" &&
+              extra[1].group == "STRING 12",
+          "G2M vector/string slots and archive groups");
+    invalid([&] { (void)open_basic_archive(g2.data); });
+    g2.data[60] = 'M';
+    invalid([&] { (void)inspect_g1m_records(g2.data); });
+    std::vector<StorageFile> batch;
+    std::vector<ProgramSelection> selections;
+    for (std::size_t i = 0; i < 65; ++i) {
+        auto name = "Q" + std::to_string(i);
+        batch.push_back(make_basic_program(name, "1"));
+        selections.push_back({i, 0, name});
+    }
+    const auto many = select_program_archive(batch, selections);
+    check(inspect_g1m_records(many.data).size() == 65,
+          "Archive picker truncated a multi-file batch");
     const auto bundle = main_archive_tests::mixed();
     const auto records = inspect_g1m_records(bundle.data);
     check(records.size() == 6 && records[0].type == 1 && records[1].name == "1LIST1" &&

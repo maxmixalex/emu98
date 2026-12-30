@@ -11,6 +11,7 @@ namespace emu98::desktop {
 enum class ToolIcon : std::uint8_t {
     save,
     save_as,
+    copy,
     undo,
     redo,
     go_to,

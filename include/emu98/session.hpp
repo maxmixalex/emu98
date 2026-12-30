@@ -127,14 +127,14 @@ class Session {
     // Read the live RAM directory. On GII also ask the OS on an isolated
     // copy for the SETUP descriptor of the current firmware.
     std::vector<StorageFile> main_memory_files() const;
-    // Transfer validated G1M archives, including mixed groups, to live main memory.
+    // Transfer validated G1M/G2M archives, including mixed groups, to live main memory.
     // Progress counts selected records, including records packed into one archive.
     void import_main_programs(std::span<const StorageFile> files,
                               const std::function<void(std::size_t)>& progress = {},
                               ProgramConflict conflict = ProgramConflict::reject);
     void delete_main_programs(std::span<const StorageFile> confirmed,
                               const std::function<bool()>& cancelled = {});
-    // Paste validated G1M archives or type FE records copied from this machine.
+    // Paste validated main memory archives, including fixed slots.
     void restore_main_records(std::span<const StorageFile> files, ProgramConflict conflict,
                               const std::function<bool()>& cancelled = {});
     // Native, isolated storage edit. All requested paths must succeed and the
@@ -144,7 +144,6 @@ class Session {
                                 const std::function<void(StorageEditStage)>& observe = {});
     // Stage all source bytes before writing one volume, including folder trees.
     // Conflict policies apply only to main memory records.
-    static constexpr std::size_t copy_byte_limit = 64u * 1024 * 1024;
     void copy_storage_files(std::span<const StorageCopyRequest> requests,
                             const std::function<bool()>& cancelled = {},
                             ProgramConflict conflict = ProgramConflict::reject);
@@ -155,7 +154,8 @@ class Session {
     }
     std::vector<u8> export_storage(const std::string& guest_path) const;
     // One disposable native transaction, with all results returned only after verification.
-    static constexpr std::size_t export_file_limit = 64;
+    // A complete GII flash image bounds every supported internal storage
+    // volume, including the 3,112,960-byte GIII volume. SD uses its own capacity.
     static constexpr std::size_t export_byte_limit = gii_sh4a.flash_bytes;
     std::vector<StorageFile>
     export_storage_batch(std::span<const std::string> guest_paths,
@@ -172,6 +172,8 @@ class Session {
     std::vector<StorageFile> main_records(bool include_usb_setup) const;
     std::vector<StorageFile> export_msc_files(std::span<const std::string> paths,
                                               const std::function<bool()>& cancelled) const;
+    std::unique_ptr<Machine> apply_msc_archives(std::span<const SdEditRequest> edits,
+                                                const std::function<bool()>& cancelled);
     void restore_msc_records(std::span<const StorageFile> files,
                              const std::function<bool()>& cancelled);
     struct GiiiCopySource {
@@ -186,7 +188,7 @@ class Session {
     void edit_main_programs(std::span<const StorageFile> files, bool deleting,
                             ProgramConflict conflict,
                             const std::function<void(std::size_t)>& progress,
-                            const std::function<bool()>& cancelled, bool restoring_records = false);
+                            const std::function<bool()>& cancelled);
     void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                               const std::function<void(std::size_t)>& progress,
                               const std::function<bool()>& cancelled = {},

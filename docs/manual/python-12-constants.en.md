@@ -53,6 +53,23 @@ for target in (4, 7):
 
 The output is `0` followed by `missing`. A test of `if not pos:` would treat index zero as absent too. A container may also hold `None` as a regular item. To distinguish a missing key from a stored `None`, test `key in d` or supply a distinct default object to [dict.get](python-12-methods.en.md#api-dict.get).
 
+Omission of an argument can denote a different request from supplying `None`. For example, a lookup may allow `None` as a fallback for an absent key but raise an exception if no fallback is given. A distinct object for the omitted argument preserves both meanings.
+
+```python
+missing = object()
+
+def lookup(table, key, fallback=missing):
+    if fallback is missing:
+        return table[key]
+    return table.get(key, fallback)
+
+table = {"zero": 0}
+print(lookup(table, "zero", None))  # 0
+print(lookup(table, "one", None))   # None
+```
+
+Omitting the third argument of the second call would select subscription and raise `KeyError`. Testing the identity of `missing` avoids reserving a special numeric value that may occur in the data.
+
 <a id="section-3"></a>
 
 ## Other constants

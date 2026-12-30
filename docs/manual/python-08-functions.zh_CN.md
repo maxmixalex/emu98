@@ -93,6 +93,26 @@ print(calibrate(3, **options))  # 7
 
 **OS 3.50 的语法限制**　定义形参时不接受仅限位置标记 `/`。一次调用最多写一个 `*expr` 和一个 `**expr`。例如 `f(*a, *b)` 和 `f(**a, **b)` 在编译时引发 `SyntaxError`。前一种情形可以先把两组位置实参合并到同一个列表，再用星号展开这个列表。
 
+实参表达式的求值发生在函数体开始执行之前。即使参数绑定最终失败，已经求出的实参和相应的副作用依然保留。以下调用把第一个位置实参交给 `x`，又用关键字给 `x` 提供了另一个值。
+
+```python
+seen = []
+def mark(n):
+    seen.append(n)
+    return n
+
+def point(x, y):
+    seen.append("body")
+    return x, y
+
+try:
+    point(mark(1), x=mark(2), y=mark(3))
+except TypeError:
+    print(seen)  # [1, 2, 3]
+```
+
+三个 `mark` 调用都完成，`point` 的语句组一次也没有执行。缺失必需形参和给同一形参多次提供值都属于调用时的 `TypeError`。在 `def` 中把两个形参取成同名则是定义本身的 `SyntaxError`。
+
 <a id="section-3"></a>
 
 ## 8.7.3. return
@@ -129,6 +149,8 @@ print(difference(lambda x: x*x, 2, 5))  # 21
 ```
 
 表达式中可以使用条件表达式。若计算要求赋值、循环或多个 `return` 分支，应把函数体写在 `def` 之后。
+
+`lambda` 的函数体只能是表达式，其中的条件表达式可在两种返回值之间选择。`lambda x: x if x >= 0 else -x` 的条件在每次调用时求值。若写成 `(lambda x: x) if keep else (lambda x: -x)`，则在求整个表达式时就选择了函数，此后 `keep` 的变化不会影响先前取得的函数对象。
 
 <a id="section-5"></a>
 

@@ -11,7 +11,7 @@ To try an expression, press [[key:F4]] (SHELL) in the PYTHON file list. Enter `d
 - [Versions and compatibility](python-versions.en.md)
   - Features by model, syntax differences and changes to make when porting programs.
 - [The Python tutorial](python-tutorial.en.md)
-  - From an expression to a reusable program. Each lesson includes runnable examples and exercises.
+  - From interactive calculations, data structures and classes to a program that plots tide levels.
 - [Using the calculator and Emu98](python-using.en.md)
   - Edit files on the calculator, use the shell and debug a project on your computer.
 

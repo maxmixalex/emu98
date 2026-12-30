@@ -11,6 +11,7 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QSaveFile>
 #include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -50,18 +51,15 @@ std::vector<u8> load_bytes(const QString& path, qint64 maximum, bool exact) {
     return {start, start + bytes.size()};
 }
 
-void write_new(const QString& path, std::span<const u8> bytes) {
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
-        throw Fault(
-            ui("Cannot create output (existing files are never overwritten)").toStdString());
-    if (file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) !=
-            qint64(bytes.size()) ||
-        !file.flush()) {
-        file.close();
-        file.remove();
-        throw Fault(ui("Output write failed").toStdString());
-    }
+void write_export(const QString& path, std::span<const u8> bytes) {
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) ||
+        file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) !=
+            qint64(bytes.size()))
+        throw Fault(file.errorString().toStdString());
+    FileSdImage::check_export_target(std::filesystem::path(path.toStdU16String()));
+    if (!file.commit())
+        throw Fault(file.errorString().toStdString());
 }
 
 namespace {
@@ -147,11 +145,11 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         const auto path = QFileDialog::getSaveFileName(
             &dialog, ui("Save dump program…"),
             QDir(file_dialog_directory()).filePath(QStringLiteral("E98DUMP.G1A")),
-            QStringLiteral("Add-in (*.G1A)"), nullptr, QFileDialog::DontConfirmOverwrite);
+            QStringLiteral("Add-in (*.G1A)"));
         if (path.isEmpty())
             return;
         try {
-            write_new(path, load_bytes(companion, 768 * 1024));
+            write_export(path, load_bytes(companion, 768 * 1024));
         } catch (const std::exception& error) {
             QMessageBox::warning(&dialog, ui("Save dump program…"), localized_error(error.what()));
         }
@@ -293,11 +291,11 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         const auto path = QFileDialog::getSaveFileName(
             &dialog, ui("Save raw ROM…"),
             QDir(file_dialog_directory()).filePath(QStringLiteral("calculator.bin")),
-            ui("Flash (*.bin *.BIN);;All files (*)"), nullptr, QFileDialog::DontConfirmOverwrite);
+            ui("Flash (*.bin *.BIN);;All files (*)"));
         if (path.isEmpty())
             return;
         try {
-            write_new(path, captured->image);
+            write_export(path, captured->image);
             if (!test_mode && !usb_status.device_family.empty())
                 remember_acquired_rom_family(sha256(captured->image), usb_status.device_family);
             result = AcquiredRom{QFileInfo(path).absoluteFilePath(), std::move(captured->image)};
@@ -347,11 +345,10 @@ std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) 
             const auto output = QFileDialog::getSaveFileName(
                 parent, ui("Save raw ROM…"),
                 QDir(file_dialog_directory()).filePath(QStringLiteral("calculator.bin")),
-                ui("Flash (*.bin *.BIN);;All files (*)"), nullptr,
-                QFileDialog::DontConfirmOverwrite);
+                ui("Flash (*.bin *.BIN);;All files (*)"));
             if (output.isEmpty())
                 return std::nullopt;
-            write_new(output, capture.image);
+            write_export(output, capture.image);
             selected = QFileInfo(output).absoluteFilePath();
         }
         return RomSelection{std::move(selected), std::move(machine)};

@@ -82,6 +82,8 @@ Q2 Q1 Q0 order. The following commands run in the order supplied.
     emu98-cli stock.bin --virtual-unit --load-state menu.e98state --msc-import host.py TEST.py --save-state changed.e98state
     emu98-cli stock.bin --virtual-unit --load-state changed.e98state --msc-export TEST.py copy.py
 
+To update an existing snapshot, use `--replace-state FILE` on the virtual unit, `snapshot-replace PATH` in a replay, or `calc.save_state(path, replace=True)` in Python. The JSON request `snapshot.save` accepts the same boolean `replace` option. Emu98 writes a temporary file beside the destination and renames it after closing it. Ordinary saves still report a name conflict. The Python screenshot method also accepts `replace=True`.
+
 Host output paths must be new. The explicit `--research-giii ROM` syntax
 remains available for existing scripts.
 
@@ -96,8 +98,14 @@ See [platform validation](platform-validation.md) for the CPU port, thread owner
 ### Main memory and watchpoints in replay scripts
 
 On GII SH4A and GIII, run `main-list` to read the live RAM directory. At an
-idle guest menu, `main-import "samples.g1m"` imports a batch of programs, lists
-and matrices. Use the exact category and filename from `main-list`, for example
+idle guest menu, `main-import "samples.g1m" "extra.g2m"` imports all records in
+one transaction. G1R and G2R backups use the same archive layout. Programs,
+lists, matrices, vectors, pictures, strings, graph data, setup and application
+records may appear together. By default any name collision cancels the batch.
+Use `main-import --skip "data.g1m"` to keep existing values, or
+`main-import --replace "data.g1m"` to apply the last incoming value per slot.
+SETUP and ALPHAMEM always occupy their slots. Use the exact category and
+filename from `main-list`, for example
 `main-export "PROGRAM" "DEMO.g1m" "local demo.g1m"`. Each output path must be new.
 Save a snapshot to keep RAM across sessions.
 
@@ -164,7 +172,7 @@ For research on verified firmware only, `--bfile-inspect ROM` resolves the sysca
 
 The compatibility NOR model is the default. `--nor-timed` enables the aligned x16 timed model; `--nor-program-cycles` and `--nor-erase-cycles` change the model time, not physical timings. Explicit ID/CFI captures and sector protection are available through the C++ `NorProfile` API. No real chip identity is inferred. `cold-restart` reconstructs the machine using the current virtual flash; during a busy operation `cold-restart unchanged`, `partial` or `complete` selects a deterministic power-cut outcome.
 
-For the verified 2.02 and 2.05 firmware fingerprints, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files in a disposable machine. Both use the original OS via virtual USB Protocol 7, including catalog checks and file readback. After LINK disconnects, Emu98 verifies the staged flash directly when it recognizes the allocation layout. Other layouts require an independent boot for readback. Running-session imports and storage edits perform the transfer on a complete state fork and adopt it without restarting the guest; the original LINK app may take over the screen. Both require the recognized Bootcode. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. Explicit `--large-addin` permits G1A files up to 768 KiB; language resources retain the 128 KiB limit.
+For the verified 2.02 and 2.05 firmware fingerprints, repeating `--import FILE` stages G1A/G1L/G1N files in a disposable machine. Both use the original OS via virtual USB Protocol 7, including catalog checks and file readback. After LINK disconnects, Emu98 verifies the staged flash directly when it recognizes the allocation layout. Other layouts require an independent boot for readback. Running-session imports and storage edits perform the transfer on a complete state fork and adopt it without restarting the guest; the original LINK app may take over the screen. Both require the recognized Bootcode. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. The G1A parser accepts add-ins up to 768 KiB. The former `--large-addin` flag is still accepted for compatibility. Other files must fit in available storage. A 160 KiB synthetic G1A passed Protocol 7 import and byte-for-byte export on GII 2.05.
 
 ```sh
 ./build/emu98-cli /path/to/owned-flash.bin --nor-timed --import EMU98.G1A --replay -

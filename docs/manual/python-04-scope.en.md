@@ -18,6 +18,8 @@ for i in [3, 7]:
 print(i)  # 7
 ```
 
+A comprehension or generator expression has its own iteration variables. Executing `a = [i*i for i in range(3)]` after `i = 12` gives `[0, 1, 4]` and leaves the surrounding `i` equal to 12. Using `for i in range(3):` to append items individually would leave the surrounding `i` equal to 2.
+
 <a id="section-2"></a>
 
 ## 4.2. Binding of names
@@ -35,6 +37,8 @@ print(read(True))  # 12
 ```
 
 A call to `read(False)` would read an unbound local. The module binding of `x` to 7 is not consulted.
+
+On fx-9860GIII OS 3.50, `read(False)` raises `NameError` with the message `local variable referenced before assignment`. The condition is a parameter whose value becomes known at call time. If the definition itself uses `if False:` in place of `if flag:`, the compiler in this version omits the constant false branch. Its assignment no longer establishes a local name and the function reads the global value 7.
 
 <a id="section-3"></a>
 
@@ -102,6 +106,24 @@ b = counter(9)
 print(a(), b(), a())  # 5 10 6
 ```
 
+Several functions created by one invocation can share a binding. Here both `read` and `add` refer to the enclosing parameter `total`. Only `add` assigns a new value to it, so only that function requires a `nonlocal` declaration.
+
+```python
+def meter(total):
+    def read():
+        return total
+    def add(value):
+        nonlocal total
+        total += value
+    return read, add
+
+read, add = meter(10)
+add(4)
+print(read())  # 14
+```
+
+When `meter` returns, the two inner functions retain the binding of `total` together. Assigning either `read` or `add` to another name does not create a separate count. A second call to `meter` produces a new pair of functions with an independent count.
+
 <a id="section-5"></a>
 
 ## 4.5. Free variables
@@ -132,6 +154,8 @@ The first three functions read `k` when called, after the loop has finished. Eac
 
 When an exception occurs, the interpreter searches the current frame for a matching handler. An unhandled exception propagates to the caller. Each applicable `finally` clause runs on the way out. See [Exceptions](python-09-errors.en.md).
 
+A frame participates in handler selection while its invocation is active. A closure can read names retained from an enclosing function, yet exceptions still follow the current chain of calls. For example, a function may create and return another function within a `try`. When its caller later invokes the returned function, the creator's `try` is over and cannot catch a failure in that invocation.
+
 <a id="section-7"></a>
 
 ## 4.7. Dynamic execution
@@ -151,3 +175,15 @@ print(base["scale"])             # 2
 The first dynamic statement finds `x` in the local dictionary `row`, looks up `scale` in the global dictionary `base` and writes `y` to `row`. After the local binding of `scale` is added, the second lookup ends there. With a single dictionary, both lookups use the same namespace.
 
 A `global` declaration applies only to code compiled with that declaration. It cannot change the binding rules of a function enclosing a dynamic statement. See [Top-level components](python-toplevel.en.md) for the input forms accepted for files, interactive commands and expression evaluation.
+
+In an ordinary function on fx-9860GIII OS 3.50, names in the string passed to `eval` without explicit namespaces do not have direct access to the function's parameters. A parameter can differ in value from a module global of the same name. Pass the required names explicitly in a dictionary.
+
+```python
+level = 3
+def levels(level):
+    return level, eval("level"), eval("level", {"level": level})
+
+print(levels(8))  # (8, 3, 8)
+```
+
+The first expression uses the frame of `levels`, the second resolves the name from dynamic code using the module binding, and the third reads the supplied dictionary. The frame's parameter is likewise absent from [locals](python-11-builtins.en.md#api-locals).

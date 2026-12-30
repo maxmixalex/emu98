@@ -4,6 +4,7 @@
 #include "usb_msc.hpp"
 #include <algorithm>
 #include <charconv>
+#include <limits>
 
 namespace emu98 {
 namespace {
@@ -300,7 +301,7 @@ StorageFile edit_basic_archive(const StorageFile& archive, std::size_t index,
     auto first = b.begin() + std::ptrdiff_t(p.record);
     first = b.erase(first, first + std::ptrdiff_t(p.size));
     b.insert(first, replacement.data.begin() + 52, replacement.data.end());
-    if (b.size() > 128 * 1024)
+    if (b.size() > std::numeric_limits<u32>::max())
         throw Fault("Main memory archive batch is too large");
     const auto size = u32(b.size());
     b[14] = u8(~(size + 0x41u));

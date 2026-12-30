@@ -1,5 +1,7 @@
 # Debugger
 
+A program may pass through module initialization and dozens of invocations of the same function. At each stop the debugger relates the file and line number to the source and shows the invocations that have yet to return. This lets you inspect values partway through the computation and distinguish variables of the same name in different calls.
+
 <a id="section-1"></a>
 
 ## Start and control execution
@@ -16,6 +18,8 @@ Use the first [two-file example](python-10-modules.en.md#section-3), which defin
 | Shift+F5 | Interrupt and end the session |
 
 With no breakpoints, the debugger pauses on the first executable statement. Blank lines and comments have no executable code.
+
+Stepping is relative to the current invocation. At `answer = twice(n) + 1` use F11 to inspect the argument received by `twice` or F10 to see the result of the assignment. An enabled breakpoint encountered during the call can still stop execution inside the function. Use Shift+F11 to return to the caller once the behavior of the function is clear.
 
 <a id="section-2"></a>
 
@@ -43,10 +47,27 @@ The callers are waiting for the right-hand side of their assignments. None has f
 
 ## Tracing a failure across files
 
-In the two-file example, change the return expression in `arith.py` to `return x / 0`. Set breakpoints on the call and return lines. At the call, F11 enters `arith.py`. The active frame shows `x` while the preceding frame shows the caller’s local names.
+A program converts an interval in seconds to a rate per minute. Most readings give ordinary rates. Occasionally a zero interrupts the calculation at the division. These two files separate conversion from the selection of readings.
 
-Restore the return expression and send the project again. Keep only the breakpoint on the call. F10 should execute the call and continue in its caller. If execution stops inside the module, check for another breakpoint there.
+**rates.py**
 
-To isolate the first incorrect value, choose a breakpoint just before the calculation that consumes it. In the original program the caller supplies 21 and expects 42. If `x` is already wrong when `twice` is entered, move the breakpoint to the expression preparing the argument. If `x` is 21, inspect the return expression and then the first line in the caller that uses its result.
+```python
+def per_minute(seconds):
+    return 60 / seconds
+```
 
-A breakpoint inside a function only applies when control reaches that line. A file can be transferred and its definitions executed without any call entering the function body. Put a second breakpoint at the call and inspect the branch condition when the body is skipped.
+**main.py**
+
+```python
+import rates
+
+for interval in [2, 3, 0, 4]:
+    if interval > 0:
+        print(rates.per_minute(interval))
+    else:
+        print("missing")
+```
+
+Here zero denotes a missing reading. A breakpoint on `return` in `rates.py` sees `seconds` take the values 2, 3 and 4. To see what happens to zero, stop on the `if` line in `main.py`. The third visit finds `interval` equal to zero. F10 follows the `else` branch and there is no `per_minute` frame for this iteration.
+
+Separating the conversion from its caller also helps with units. For input measured in milliseconds, the result 0.24 from `per_minute(250)` is arithmetically correct. Looking outward from the function frame reveals that the caller supplied milliseconds as seconds. Converting at the input end with `rates.per_minute(interval / 1000)` gives 240 per minute and lets other callers continue using seconds.

@@ -219,7 +219,7 @@ std::vector<u8> Sh3Storage::get(const std::string& guest) {
 void Sh3Storage::put(const std::string& guest, std::span<const u8> data) {
     if (!catalog_file_path(guest))
         throw Fault("Invalid guest file path");
-    if (data.empty() || data.size() > 768 * 1024)
+    if (data.empty() || data.size() > native_storage_capacity)
         throw Fault("Invalid native SH3 import size");
     path(native_path(guest));
     const auto existing = call(0x42c, {scratch_, 1, 0});

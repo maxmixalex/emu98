@@ -1,5 +1,6 @@
 #include "emu98/disassembly.hpp"
 #include "emu98/session.hpp"
+#include "emu98/program_archive.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -96,7 +97,14 @@ void native_strings() {
             "G1M inverted header, group, file header and payload");
     require(session.save_snapshot() == before, "Main memory export is read only");
     m.write(root + 20, 1, 'P');
-    require(m.main_memory_files().empty(), "Protected PROGRAM record excluded");
+    auto protected_bytes = bytes;
+    protected_bytes[76] = 'P';
+    const auto opaque = m.main_memory_files();
+    require(opaque.size() == 1 && opaque.front().name == "AREA.g1m" &&
+                opaque.front().data == protected_bytes,
+            "Protected PROGRAM transfer must preserve the native record");
+    require(m.debug_basic_programs().empty(), "Protected PROGRAM exposed by source debugger");
+    rejects([&] { (void)inspect_g1m_programs(opaque.front().data); });
 }
 void data_watchpoints() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
@@ -409,15 +417,34 @@ void timer_editing() {
         }
         Session session(std::make_unique<Machine>(rom, true, std::nullopt, profile.id));
         auto& m = session.machine();
-        m.debug_edit_timer(false, 1, 0x2000, 0x1234, 1, true);
-        m.debug_edit_timer(false, 0, 0x3000, 0x2345, 2, false);
         const auto start = sh3 ? 0xfffffe92u : 0xa4490004u;
         const auto base = sh3 ? 0xfffffe94u : 0xa4490008u;
+        const auto ext = sh3 ? 0xa44c0030u : 0xa44d0030u;
+        // Start without programming TCOR/TCNT. A zero reset value would
+        // latch UNF on the first timer tick, before any debugger interaction.
+        m.write(start, 1, 7);
+        m.run(64);
+        m.write(start, 1, 0);
+        for (unsigned i = 0; i < 3; ++i) {
+            const auto channel = base + i * 12;
+            const auto counter = m.read(channel + 4, 4);
+            require(m.read(channel, 4) == 0xffffffff && counter < 0xffffffff &&
+                        counter >= 0xffffff00 && !m.read(channel + 8, 2),
+                    "Standard TMU counts from all ones on reset without early underflow");
+            m.write(channel + 8, 2, 0xffeb);
+            const auto writable = sh3 ? (i == 2 ? 0xebu : 0x2bu) : 0x23u;
+            require(m.read(channel + 8, 2) == writable,
+                    "TMU rejects writes to reserved bits, UNF and ICPF");
+            m.write(channel + 8, 2, 0);
+        }
+        m.write(ext + 12, 1, 0xff);
+        require(m.read(ext + 12, 1) == 1, "ETMU cannot set UNF or reserved bits");
+        m.debug_edit_timer(false, 1, 0x2000, 0x1234, 1, true);
+        m.debug_edit_timer(false, 0, 0x3000, 0x2345, 2, false);
         require(m.read(start, 1) == 2 && m.read(base, 4) == 0x3000 &&
                     m.read(base + 4, 4) == 0x2345 && m.read(base + 8, 2) == 2,
                 "Timer edit uses native register semantics and preserves other timer");
         m.debug_edit_timer(true, 0, 1234, 432, 1, true);
-        const auto ext = sh3 ? 0xa44c0030u : 0xa44d0030u;
         require(m.read(ext, 1) == 1 && m.read(ext + 4, 4) == 1234 && m.read(ext + 8, 4) == 432 &&
                     m.read(ext + 12, 1) == 1,
                 "Extended timer edits visible through native bus");

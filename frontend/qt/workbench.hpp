@@ -8,6 +8,7 @@
 
 #include <QElapsedTimer>
 #include <QImage>
+#include <QFileInfo>
 #include <QMainWindow>
 #include <QVariant>
 #include <QStringList>
@@ -17,6 +18,7 @@
 #include <string>
 
 class QAction;
+class QFormLayout;
 class QCloseEvent;
 class QComboBox;
 class QDockWidget;
@@ -37,6 +39,19 @@ class QSplitter;
 class QWidget;
 
 namespace emu98::desktop {
+inline QString sd_image_name(QString path, bool vhd) {
+    const auto suffix = vhd ? QStringLiteral(".vhd") : QStringLiteral(".img");
+    if (path.endsWith(suffix, Qt::CaseInsensitive))
+        return path;
+    for (const auto* known : {".img", ".vhd", ".bin"}) {
+        if (path.endsWith(QLatin1String(known), Qt::CaseInsensitive)) {
+            path.chop(4);
+            break;
+        }
+    }
+    return path + suffix;
+}
+
 class Screen;
 struct SkinDefinition;
 QWidget* preview_lcd(const SkinDefinition& skin, const std::array<u8, 1024>& frame,
@@ -230,6 +245,7 @@ class CalculatorWindow final : public QMainWindow {
     QAction* reset_action_ = nullptr;
     QAction* battery_action_ = nullptr;
     void edit_battery();
+    std::function<void()> battery_fields(QWidget* panel, QFormLayout* form);
     QAction* exit_exam_action_ = nullptr;
     bool shown_exam_ = false;
     bool shown_sd_busy_ = false;
@@ -244,7 +260,7 @@ class CalculatorWindow final : public QMainWindow {
     QTimer gif_timer_;
     QElapsedTimer gif_clock_;
     std::optional<LcdGif> gif_;
-    QString gif_path_;
+    QFileInfo gif_path_;
     void toggle_gif();
     void sample_gif();
     void stop_gif(const QString& reason = {});
@@ -309,6 +325,7 @@ class CalculatorWindow final : public QMainWindow {
 
     void build_calculator();
     void manage_skins();
+    void populate_skin_choices(QComboBox* choices);
     void build_actions();
     void build_docks();
     void update_actions();

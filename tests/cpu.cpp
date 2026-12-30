@@ -351,6 +351,116 @@ void dsp_control() {
     require(f.cpu.r[2] == (DSP | T | 0x0fff0c0cu) && f.cpu.sr == f.cpu.r[2],
             "User DSP SR write preserves privilege and flags");
 }
+void dsp_conditions() {
+    Fixture f;
+    auto& c = f.cpu;
+    auto& r = c.dsp.reg;
+    auto packet = [&](u16 alu) {
+        f.bus.write(c.pc + 2, 2, alu);
+        f.op(0xf800);
+    };
+    // SH4AL-DSP Software Manual, fig. 6.6. A 32-bit overflow is not a
+    // 40-bit over-range. Comparison and accumulation must see both.
+    c.sr = MD | DSP;
+    c.dsr = 0x200;
+    r[8] = r[10] = 0x7fffffff;
+    packet(0xb107); // PADD X0,Y0,A0
+    require(r[7] == 0xfffffffe && !r[15] && c.dsr == 0x9290, "PADD guard bits and GT");
+    packet(0x8d07); // PCLR A0
+    require(c.dsr == 0xd240, "PCLR accumulates AZ without losing AGT or AV");
+    c.dsr = 0x200;
+    packet(0xb108); // PADD X0,Y0,X0
+    require(r[8] == 0xfffffffe && c.dsr == 0x9290, "PADD flags precede 32-bit writeback");
+    c.dsr = 0;
+    r[7] = 0xffffffff;
+    r[10] = 1;
+    packet(0xb188); // PADD A0,Y0,X0
+    require(!r[8] && c.dsr == 0x91, "Nonzero guard prevents Z when low word wraps");
+    r[15] = 0x7f;
+    c.dsr = 8;
+    packet(0xb187); // PADD A0,Y0,A0
+    require(!r[7] && r[15] == 0x80 && c.dsr == 0xb9, "GT corrects signed 40-bit wrap");
+
+    c.sr |= S;
+    c.dsr = 0x706;
+    r[8] = r[10] = 0x7fffffff;
+    packet(0xb107);
+    require(r[7] == 0x7fffffff && !r[15] && c.dsr == 0x9786 && (c.sr & T),
+            "Saturation clears V and DC but preserves overflow for AV and T");
+    c.sr = MD | DSP;
+    c.dsr = 0;
+    for (auto op : std::array<u16, 5>{0x8807, 0xc907, 0x9907, 0x8907, 0x9807}) {
+        r[8] = op == 0x8907 ? 0 : 0xffff8000;
+        packet(op);
+        require(c.dsr & 1, "PABS/PNEG/PINC/PDEC/PRND carry or borrow");
+    }
+}
+void dsp_logic_and_shifts() {
+    Fixture f;
+    auto& c = f.cpu;
+    auto& r = c.dsp.reg;
+    auto packet = [&](u16 alu) {
+        f.bus.write(c.pc + 2, 2, alu);
+        f.op(0xf800);
+    };
+    c.sr = MD | DSP;
+    r[8] = 0x8001ffff;
+    r[10] = 0x003f0000; // Signed six-bit -1, upper bits ignored.
+    packet(0x8107);     // PSHL X0,Y0,A0
+    require(!c.last_exception && r[7] == 0x40000000 && !r[15] && c.dsr == 1,
+            "PSHL ignores bit 22 and shifts bit 16 into DC");
+    f.reset();
+    c.sr = MD | DSP;
+    r[7] = 0x8001ffff;
+    packet(0x07f7); // PSHL #-1,A0
+    require(r[7] == 0x40000000 && c.dsr == 1, "PSHL immediate right carry");
+    r[7] = 0x4000ffff;
+    c.dsr = 2;
+    packet(0x0017); // PSHL #1,A0
+    require(r[7] == 0x80000000 && !r[15] && c.dsr == 0x23, "PSHL N uses bit 31 with zero guard");
+    for (auto op : std::array<u16, 3>{0x9507, 0xa507, 0xb507}) {
+        r[8] = 0x8001ffff;
+        r[10] = op == 0xa507 ? 0 : 0xffffffff;
+        c.dsr = 2;
+        packet(op);
+        require(!r[15] && !(r[7] & 0xffff) && c.dsr == 0x23,
+                "Logical operations clear guard and LSW");
+    }
+    c.dsr = 0xb0a;
+    c.sr |= T;
+    r[8] = 1;
+    r[10] = 0;
+    packet(0x9507); // PAND X0,Y0,A0
+    require(c.dsr == 0x4b4a && !(c.sr & T), "PAND does not assert GE for zero");
+    c.dsr = 8;
+    r[7] = 1;
+    packet(0x1017); // PSHA #1,A0
+    require(r[7] == 2 && c.dsr == 8, "PSHA clears GT and signed comparison");
+    c.dsr = 0x5555;
+    c.sr |= T;
+    r[8] = 0x8001ffff;
+    packet(0xb607); // DCT POR X0,Y0,A0
+    require(r[7] == 0x80010000 && !r[15] && c.dsr == 0x5555 && (c.sr & T),
+            "Conditional logical write clears guard but preserves DSR and T");
+    // Reference PSHL by shifting a 16-bit word a bit at a time, including
+    // both endpoints. All bits outside Sy[21:16] are deliberately set.
+    for (int count = -16; count <= 16; ++count) {
+        f.reset();
+        c.sr = MD | DSP;
+        r[8] = 0x9669ffff;
+        r[10] = 0xffc0ffff | ((u32(count) & 63u) << 16);
+        u16 word = 0x9669;
+        bool carry = false;
+        for (int n = count; n != 0; n += n < 0 ? 1 : -1) {
+            carry = n < 0 ? (word & 1u) != 0 : (word & 0x8000u) != 0;
+            word = n < 0 ? u16(word >> 1) : u16(word << 1);
+        }
+        packet(0x8107);
+        const u32 expected = u32(carry) | (word == 0 ? 0x40u : (word & 0x8000u) ? 0x20u : 0u);
+        require(!c.last_exception && !r[15] && r[7] == (u32(word) << 16) && c.dsr == expected,
+                "PSHL valid count domain");
+    }
+}
 void dsp_packets() {
     Fixture f;
     auto& c = f.cpu;
@@ -512,6 +622,8 @@ int main() {
         status_fields();
         dsp_control();
         dsp_packets();
+        dsp_conditions();
+        dsp_logic_and_shifts();
         precise_faults();
         translation_faults();
         std::cout << "Standalone SH4A CPU port and instruction semantics passed\n";

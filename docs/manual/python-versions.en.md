@@ -50,6 +50,8 @@ A conditional branch can defer an import, but it cannot hide unsupported syntax.
 
 For a sequence of measurements, replace `enumerate(values)` with `for i in range(len(values)):` and access `values[i]`. For a one-pass iterator, maintain an explicit counter and advance it once per item, including rejected readings if the number identifies the original position.
 
+Some porting differences appear only at runtime. In particular, `sorted(values, key=abs)` may exchange items whose keys compare equal, and `round(1.25, 1)` and `"{:.1f}".format(1.25)` may choose different sides of a midpoint. To preserve the input order of tied records, include the position in the [sort key](python-11-builtins.en.md#api-sorted). For later calculations based on the displayed result, [round the value](python-11-builtins.en.md#api-round) to the required number of places before converting it to text.
+
 <a id="section-3"></a>
 
 ## Choosing an entry point

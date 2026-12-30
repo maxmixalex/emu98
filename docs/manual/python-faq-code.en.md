@@ -4,9 +4,19 @@
 
 ## Why does adding 3 to an input of 12 fail?
 
-The result of `input` is text. The expression `"12" + "3"` produces `"123"` while `"12" + 3` raises `TypeError`. Convert with `int` or `float` before adding. Invalid input raises `ValueError`. See [input validation](python-decisions.en.md#section-2).
+The result of `input` is text. The expression `"12" + "3"` produces `"123"` while `"12" + 3` raises `TypeError`. Convert with `int` or `float` before adding. Invalid input raises `ValueError`. See [input validation](python-terrors.en.md#section-2).
 
 Use `repr(text)` to make surrounding spaces and quotes visible. If a decimal point is acceptable, `float("12.5") + 3` gives 15.5. Using `int(float(text))` discards the fractional part and changes the value before addition. Decide whether fractions are meaningful before choosing a conversion.
+
+An identifier and a quantity may both look like numbers. Converting service number `"007"` to an integer loses the two leading zeroes. When one line contains both an identifier and a count, convert just the field needed for arithmetic.
+
+```python
+line = "007 12"
+service, count = line.split()
+print(service, int(count) + 3)  # 007 15
+```
+
+There are two possible sources of `ValueError` here. Unpacking fails if `split` produces fewer or more than two fields. With exactly two fields and `"12.0"` in the second, unpacking succeeds and the call to `int` fails.
 
 <a id="section-2"></a>
 
@@ -23,7 +33,7 @@ b[0][1] = 7
 print(b)              # [[0, 7], [0, 0]]
 ```
 
-Checking the row identities reveals the problem before changing any cell. Making independent copies later separates the rows in their current state. A modification already visible in both rows remains in both copies.
+The slice `a[:]` copies just the outer list. The comprehension `[row[:] for row in a]` makes a separate copy of each row. A mutable object in a cell would still be shared. When a cell represents a point, for example, it can hold a tuple `(x, y)` that is replaced as a whole whenever the coordinates change.
 
 <a id="section-3"></a>
 
@@ -31,7 +41,7 @@ Checking the row identities reveals the problem before changing any cell. Making
 
 The method `a.sort()` sorts in place and returns `None`. Writing `a = a.sort()` then binds `a` to that return value. Use `b = sorted(a)` to keep the original. Similar issues arise with `append` and `reverse`.
 
-If another name still refers to the list, the sorted data remains accessible through it. Otherwise repeat the calculation that built the list. Keep the result and the modified object in different names when learning the behavior of a method.
+One practical difference is that `sorted` also accepts tuples and generators and always produces a new list. `list.sort` preserves the list itself, so a function given the list earlier can see the new order. To arrange signed measurement errors by magnitude and keep the acquisition order available, use `by_size = sorted(errors, key=abs)`.
 
 ```python
 values = [3, 1, 2]

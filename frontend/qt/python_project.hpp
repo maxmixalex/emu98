@@ -61,8 +61,7 @@ inline Files installed(Session& session) {
         if (!entry.directory.empty() || entry.size > max_source ||
             !name.endsWith(".py", Qt::CaseInsensitive))
             continue;
-        if (names.size() == Session::export_file_limit ||
-            total + entry.size > Session::export_byte_limit)
+        if (total + entry.size > Session::export_byte_limit)
             flush();
         names.push_back(entry.name);
         total += entry.size;
@@ -143,7 +142,6 @@ struct Document {
 };
 using Project = QMap<QString, Document>;
 using ModulePicker = std::function<QString(const QString&, const QStringList&)>;
-inline constexpr qsizetype max_project_files = 512;
 
 // Resolve the transitive closure in one directory. A calculator-only module
 // cannot pull arbitrary host files into an upload. FAT names are case-insensitive.
@@ -175,12 +173,6 @@ inline Project collect(const StorageFile& entry, const QString& path, const File
             const auto matches = parent->path.isEmpty() ? QStringList{} : siblings.value(key);
             if (matches.isEmpty() && !flash.contains(key))
                 continue; // Firmware modules and unresolved imports belong to the guest.
-            if (project.size() >= max_project_files)
-                throw Fault(ui("%1 would bring the project to %2 files (limit %3).")
-                                .arg(name)
-                                .arg(project.size() + 1)
-                                .arg(max_project_files)
-                                .toStdString());
             auto local = matches.value(0);
             if (matches.size() > 1) {
                 if (!pick)

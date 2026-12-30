@@ -36,6 +36,8 @@ print(root, int(m.sqrt(9)))  # 12 3
 
 **带点号的模块名**　Graph 35+E II 的 `from matplotlib import pyplot as plt` 把绘图模块绑定到 `plt`。在当前模块中直接调用 `plt.plot(...)`。这条语句没有把 `plot` 绑定为当前模块的全局名称。
 
+导入语句也可以出现在函数体中。此时模块查找和名称绑定在调用执行到该语句时才发生。若语句是 `import math as m`，`m` 通常是函数局部名称。另一个函数不能因前一个函数执行过这条语句，就在自己的作用域中直接使用 `m`。模块对象能被多次导入共享，导入语句所建立的名称则各自遵守所在代码块的作用域规则。
+
 <a id="section-2"></a>
 
 ## 5.2. 模块的初始化
@@ -162,3 +164,5 @@ load
 | `arith.twice` 引发 `AttributeError` | 核对是否发送了含 `twice` 的版本，检查拼写和大小写。 |
 | `twice(3)` 引发 `NameError` | 检查当前代码块绑定的是 `arith`、`twice` 还是别名。 |
 | 结果仍和修改前相同 | 保存依赖文件，退出原有 SHELL，确认发送目标后重新运行入口。 |
+
+`ImportError` 还可能来自模块体中更深的一层导入。例如 `main` 导入 `curve`，`curve` 又导入 `units`。即使 `curve.py` 在存储闪存中，缺少 `units.py` 也会使入口文件中的导入操作失败。此时异常报告中的 `curve.py` 行号指向真正需要补齐的依赖，详见[怎样读懂一句错误信息](python-faq.zh_CN.md#section-1)。

@@ -134,6 +134,11 @@ def check_manual(assets: Path, installed: Path) -> None:
             if name.startswith("python"):
                 signatures = r'<dt class="sig sig-object py">(.+?)</dt>'
                 assert re.findall(signatures, en) == re.findall(signatures, zh), name
+                # The same example can be opened in the editor from either translation.
+                programs = r'<div class="highlight-python">.*?<pre>(.*?)</pre>'
+                assert re.findall(programs, en, re.DOTALL) == re.findall(programs, zh, re.DOTALL), (
+                    name
+                )
 
     seen: set[str] = set()
     for home, locale in zip(manual.findall(".//toc/section"), ("en", "zh_CN"), strict=True):
@@ -157,6 +162,10 @@ def check_manual(assets: Path, installed: Path) -> None:
                 top = {item.attrib["ref"].split(".", 1)[0]: item for item in group}
                 for branch in ("tutorial", "library", "language", "using", "howto", "faq"):
                     assert len(top[f"python-{branch}"]) >= 3
+                tutorial = top["python-tutorial"]
+                assert len(tutorial) >= 16
+                for number, lesson in enumerate(tutorial, 1):
+                    assert lesson.attrib["title"].startswith(f"{number}. ")
                 library = top["python-library"]
                 assert library.find(f"section[@ref='python-11-builtins.{locale}.html']") is not None
                 assert (

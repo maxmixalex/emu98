@@ -30,7 +30,9 @@ enum class NameRules : u8 { native, fat, fixed };
 std::optional<std::vector<CopyChoice>> resolve_copy_names(QWidget& owner, NameRules rules,
                                                           std::span<const CopyName> incoming,
                                                           std::span<const CopyName> existing);
-QString g1m_label(u8 type, const std::string& name);
+bool is_main_archive(const QString& path);
+QString g1m_label(const G1mRecord& record);
+QString g1m_category(const G1mRecord& record);
 struct ImportPlan {
     std::vector<StorageFile> files;
     std::vector<std::string> replace;

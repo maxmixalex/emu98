@@ -57,6 +57,18 @@ print(b, a is b)  # [1, 2] False
 
 The first assignment extends the original list. The second addition creates a new list, then binds `a` to it. In `a[i] += f()`, locating the list slot and reading its value precede the call to `f`. An ordinary assignment `a[i] = f()` evaluates the call before locating the slot. This affects programs where `f` changes `a` or `i`.
 
+Augmented assignment consists of a read, an operation and a store. The store is still attempted when the operation is performed in place. The first item of this tuple is a list. In-place addition to the list succeeds, but storing the result back in the immutable tuple fails.
+
+```python
+row = ([1],)
+try:
+    row[0] += [2]
+except TypeError:
+    print(row[0])  # [1, 2]
+```
+
+The `TypeError` leaves the appended item in place. Use `row[0].extend([2])` to extend the list directly. For a new tuple that leaves the old list intact use `new = (row[0] + [2],)`.
+
 <a id="section-3"></a>
 
 ## 7.3. del
@@ -72,6 +84,8 @@ for i in range(len(values) - 1, -1, -1):
         del values[i]
 print(values)  # [4, 8]
 ```
+
+The statement `del a[:]` removes all items from a list. The statement `del a` removes the name binding. If `b` also refers to the list, the former empties `b` and the latter leaves all original items available through `b`. Within a function `del x` affects scope determination like an assignment to `x`. Deleting the module binding requires a `global x` declaration in that function.
 
 <a id="section-4"></a>
 
@@ -106,6 +120,8 @@ yield_expression ::= "yield" [expression_list | "from" expression]
 ```
 
 `return` must occur in a function body. Any pending `finally` clauses run after the return expression is evaluated and before the caller receives its value. `yield` can be used as an expression. `v = yield x` hands `x` to the caller first and binds `v` only upon resumption. Its value comes from [send](python-12-methods.en.md#api-generator.send).
+
+The expression of a `return` is evaluated before leaving the function. If control passes through a `finally`, the pending return object is retained until cleanup finishes. Reassigning its former name in `finally` does not replace the selected object. Mutating the object there is visible to the caller. See [cleanup and control flow](python-09-errors.en.md#section-5).
 
 <a id="section-7"></a>
 

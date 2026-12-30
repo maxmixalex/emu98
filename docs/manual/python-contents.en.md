@@ -16,31 +16,69 @@ Chapters are grouped by subject. Each entry includes the sections in that chapte
 
 [The Python tutorial](python-tutorial.en.md)
 
-[Preparing the measurements](python-tutorial.en.md#section-1)
+[1. A first encounter](python-intro.en.md)
 
-[1. Your first session](python-intro.en.md)
+[1.1. Minutes and seconds](python-intro.en.md#section-1) · [1.2. Names and assignment](python-intro.en.md#section-2) · [1.3. Working through a sequence](python-intro.en.md#section-3) · [1.4. Keeping the results](python-intro.en.md#section-4)
 
-[1.1. Calculate an interval](python-intro.en.md#section-1) · [1.2. Vary the input](python-intro.en.md#section-2) · [1.3. Exercise](python-intro.en.md#section-3)
+[2. Using the interpreter](python-interpreter.en.md)
 
-[2. Numbers and strings](python-arithmetic.en.md)
+[2.1. Entering commands at the prompt](python-interpreter.en.md#section-1) · [2.2. Reading a program from a file](python-interpreter.en.md#section-2) · [2.3. After a program finishes](python-interpreter.en.md#section-3) · [2.4. How source files are stored](python-interpreter.en.md#section-4)
 
-[2.1. Measure a period](python-arithmetic.en.md#section-1) · [2.2. Construct a label](python-arithmetic.en.md#section-2) · [2.3. Exercise](python-arithmetic.en.md#section-3)
+[3. Numbers, strings and lists](python-arithmetic.en.md)
 
-[3. Conditions, loops and input validation](python-decisions.en.md)
+[3.1. Integers and floating-point numbers](python-arithmetic.en.md#section-1) · [3.2. Representing data as text](python-arithmetic.en.md#section-2) · [3.3. Sequences you can change](python-arithmetic.en.md#section-3) · [3.4. Two names for one list](python-arithmetic.en.md#section-4)
 
-[3.1. Filter readings](python-decisions.en.md#section-1) · [3.2. Validate input](python-decisions.en.md#section-2) · [3.3. Exercise](python-decisions.en.md#section-3)
+[4. Control flow](python-decisions.en.md)
 
-[4. Structuring data](python-data.en.md)
+[4.1. The if statement](python-decisions.en.md#section-1) · [4.2. for and range](python-decisions.en.md#section-2) · [4.3. The while statement](python-decisions.en.md#section-3) · [4.4. Leaving a loop early](python-decisions.en.md#section-4) · [4.5. Combining conditions](python-decisions.en.md#section-5)
 
-[4.1. Lists and tuples](python-data.en.md#section-1) · [4.2. Counting by group with a dictionary](python-data.en.md#section-2) · [4.3. Exercise](python-data.en.md#section-3)
+[5. Defining functions](python-functions.en.md)
 
-[5. Functions and modules](python-functions.en.md)
+[5.1. Parameters, arguments and return values](python-functions.en.md#section-1) · [5.2. Default values and keyword arguments](python-functions.en.md#section-2) · [5.3. Changing an argument](python-functions.en.md#section-3) · [5.4. Passing functions as arguments](python-functions.en.md#section-4) · [5.5. Passing a collection of arguments](python-functions.en.md#section-5)
 
-[5.1. Name a calculation](python-functions.en.md#section-1) · [5.2. Import the calculation](python-functions.en.md#section-2) · [5.3. Exercise](python-functions.en.md#section-3)
+[6. Data structures](python-data.en.md)
 
-[6. Displaying the results](python-draw.en.md)
+[6.1. Using lists as stacks](python-data.en.md#section-1) · [6.2. Tuples, unpacking and comprehensions](python-data.en.md#section-2) · [6.3. Grouping data with dictionaries](python-data.en.md#section-3) · [6.4. Sets and membership](python-data.en.md#section-4) · [6.5. Nested lists](python-data.en.md#section-5)
 
-[6.1. Choose a scale](python-draw.en.md#section-1) · [6.2. Check the display range](python-draw.en.md#section-2) · [6.3. Exercise](python-draw.en.md#section-3)
+[7. Modules](python-tmodules.en.md)
+
+[7.1. A first module](python-tmodules.en.md#section-1) · [7.2. Where names come from](python-tmodules.en.md#section-2) · [7.3. What happens on import](python-tmodules.en.md#section-3) · [7.4. File and module names](python-tmodules.en.md#section-4)
+
+[8. Input and output](python-tio.en.md)
+
+[8.1. Two representations of a string](python-tio.en.md#section-1) · [8.2. Arranging the output](python-tio.en.md#section-2) · [8.3. Reading numbers from the keyboard](python-tio.en.md#section-3) · [8.4. Getting data from a file](python-tio.en.md#section-4)
+
+[9. Errors and exceptions](python-terrors.en.md)
+
+[9.1. Syntax errors](python-terrors.en.md#section-1) · [9.2. Exceptions during execution](python-terrors.en.md#section-2) · [9.3. Raising and handling exceptions](python-terrors.en.md#section-3) · [9.4. Cleaning up](python-terrors.en.md#section-4)
+
+[10. Classes](python-tclasses.en.md)
+
+[10.1. Classes and instances](python-tclasses.en.md#section-1) · [10.2. How a method gets its instance](python-tclasses.en.md#section-2) · [10.3. Class and instance variables](python-tclasses.en.md#section-3) · [10.4. Inheritance](python-tclasses.en.md#section-4) · [10.5. Supporting familiar operations](python-tclasses.en.md#section-5)
+
+[11. Iterators and generators](python-titer.en.md)
+
+[11.1. What an iterator remembers](python-titer.en.md#section-1) · [11.2. Producing values with yield](python-titer.en.md#section-2) · [11.3. Generator expressions](python-titer.en.md#section-3) · [11.4. Combining iterators](python-titer.en.md#section-4)
+
+[12. A tour of the standard library](python-tstdlib.en.md)
+
+[12.1. Mathematical functions](python-tstdlib.en.md#section-1) · [12.2. Random choices](python-tstdlib.en.md#section-2) · [12.3. Complex numbers](python-tstdlib.en.md#section-3) · [12.4. Finding available modules](python-tstdlib.en.md#section-4)
+
+[13. Drawing on the screen](python-draw.en.md)
+
+[13.1. Drawing points and displaying them](python-draw.en.md#section-1) · [13.2. Choosing a scale for measurements](python-draw.en.md#section-2) · [13.3. Edges of the picture](python-draw.en.md#section-3) · [13.4. Labels and spacing](python-draw.en.md#section-4) · [13.5. Choosing a drawing tool](python-draw.en.md#section-5)
+
+[14. Sharing programs with a computer](python-tportable.en.md)
+
+[14.1. Separating calculation from presentation](python-tportable.en.md#section-1) · [14.2. Syntax and module availability](python-tportable.en.md#section-2) · [14.3. Choosing an entry point](python-tportable.en.md#section-3) · [14.4. Keeping the files editable](python-tportable.en.md#section-4)
+
+[15. Floating-point arithmetic and its limits](python-tfloats.en.md)
+
+[15.1. Which fractions have a finite representation?](python-tfloats.en.md#section-1) · [15.2. When to round](python-tfloats.en.md#section-2) · [15.3. Comparing two approximations](python-tfloats.en.md#section-3) · [15.4. Rearranging a calculation](python-tfloats.en.md#section-4)
+
+[16. From a tide table to a graph](python-tide.en.md)
+
+[16.1. Choosing a representation](python-tide.en.md#section-1) · [16.2. Between observations](python-tide.en.md#section-2) · [16.3. Leaving space for labels and axes](python-tide.en.md#section-3) · [16.4. Drawing the curve](python-tide.en.md#section-4) · [16.5. Going back from the graph to the data](python-tide.en.md#section-5)
 
 <a id="section-3"></a>
 
@@ -122,7 +160,7 @@ Chapters are grouped by subject. Each entry includes the sections in that chapte
 
 [Pixel graphics (casioplot)](python-14-plot.en.md)
 
-[Coordinates and colors](python-14-plot.en.md#section-1) · [Drawing functions](python-14-plot.en.md#section-2) · [Drawing and checking a clipped rectangle](python-14-plot.en.md#section-3) · [Common questions](python-14-plot.en.md#section-4)
+[Coordinates and colors](python-14-plot.en.md#section-1) · [Drawing functions](python-14-plot.en.md#section-2) · [Visible area of a rectangle](python-14-plot.en.md#section-3) · [Common questions](python-14-plot.en.md#section-4)
 
 [Turtle graphics (turtle)](python-15-graph.en.md)
 
@@ -236,7 +274,7 @@ Chapters are grouped by subject. Each entry includes the sections in that chapte
 
 [Computing a running mean and variance](python-sample.en.md)
 
-[Choosing the state](python-sample.en.md#section-1) · [Checking the program](python-sample.en.md#section-2) · [Consuming one-shot input](python-sample.en.md#section-3)
+[Choosing the state](python-sample.en.md#section-1) · [Combining two samples](python-sample.en.md#section-2) · [Consuming one-shot input](python-sample.en.md#section-3)
 
 [Mapping a function to pixels](python-transform.en.md)
 
@@ -252,7 +290,7 @@ Chapters are grouped by subject. Each entry includes the sections in that chapte
 
 [Frequently asked questions](python-faq.en.md)
 
-[Identify the failing operation](python-faq.en.md#section-1) · [Where to start](python-faq.en.md#section-2)
+[What does an error message tell me?](python-faq.en.md#section-1) · [Where to start](python-faq.en.md#section-2)
 
 [Files and execution FAQ](python-faq-files.en.md)
 

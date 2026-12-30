@@ -43,6 +43,29 @@ print(length(0, 0))   # 0.0
 
 进行数值试验时，先给随机数生成器设置一次种子，再用已知界限检验计算结果。在横纵坐标都为 `[-1, 1]` 的正方形内，随机点到中心的距离最大为 `sqrt(2)`。若只统计内切单位圆内的点，直接比较距离平方与 1 即可，每次迭代可省去一次开方。
 
+坐标来自两次观测时，`x` 和 `y` 可以取两个时刻之间的位置差。两者同时为零表示没有位移。距离仍然是零，但没有唯一方向，`math.atan2(0, 0)` 在 fx-9860GIII OS 3.50 上引发 `ValueError`。若要把方向记录为一周内的度数，可在换算后用 `angle % 360` 处理负角。
+
+随机数也可用于数值估计。若在正方形 `[0, 1] × [0, 1]` 中均匀取点，满足 `x*x + y*y <= 1` 的区域为单位圆的四分之一。每个点只需保留到完成这一次判断为止。
+
+```python
+import random
+
+def estimate(n):
+    if n <= 0:
+        raise ValueError("sample size")
+    hits = 0
+    for i in range(n):
+        x = random.random()
+        y = random.random()
+        if x*x + y*y <= 1:
+            hits += 1
+    return 4 * hits / n
+
+print(estimate(500))
+```
+
+这个估计量的平均误差尺度随样本量的平方根倒数变化。将样本数从 500 增至 2000，典型的波动约减半。单次运行的误差仍可能增大。程序中实际需要圆周率时，直接用 [math.pi](python-13-math.zh_CN.md#api-math.pi)。
+
 <a id="section-2"></a>
 
 ## 模块

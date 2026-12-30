@@ -57,6 +57,18 @@ print(b, a is b)  # [1, 2] False
 
 第一次增量赋值扩展原列表。第二次加法创建新列表，再把 `a` 绑定到新列表。执行 `a[i] += f()` 时，先定位列表项并读取原值，再调用 `f`。普通赋值 `a[i] = f()` 则先调用函数，再定位列表项。如果 `f` 修改 `a` 或 `i`，两种顺序会产生不同的结果。
 
+增强赋值包含读、运算和写回三个动作。即使运算就地完成，写回动作仍会发生。以下元组的第一项是列表。列表的原地加法成功，随后把结果写回元组的动作却因元组不可变而失败。
+
+```python
+row = ([1],)
+try:
+    row[0] += [2]
+except TypeError:
+    print(row[0])  # [1, 2]
+```
+
+`TypeError` 不会撤销已经追加的元素。若本意就是扩充这个列表，用 `row[0].extend([2])` 即可。若要产生新的元组并保留原来的列表，可用 `new = (row[0] + [2],)`。
+
 <a id="section-3"></a>
 
 ## 7.3. del
@@ -72,6 +84,8 @@ for i in range(len(values) - 1, -1, -1):
         del values[i]
 print(values)  # [4, 8]
 ```
+
+`del a[:]` 删除列表中的全部项，`del a` 撤销名称的绑定。若 `b` 也指向这个列表，前者使 `b` 变空，后者让 `b` 仍能取得原来的全部内容。在函数中，`del x` 对作用域判定的影响与给 `x` 赋值相同。若要删除模块全局绑定，须在该函数中声明 `global x`。
 
 <a id="section-4"></a>
 
@@ -106,6 +120,8 @@ yield_expression ::= "yield" [expression_list | "from" expression]
 ```
 
 `return` 必须在函数体中。若有尚未退出的 `finally` 子句，先保存返回表达式的值，待清理结束才把它交给调用方。`yield` 可以作为表达式出现。`v = yield x` 先把 `x` 交给调用者，恢复执行后才绑定 `v`。其值由 [send](python-12-methods.zh_CN.md#api-generator.send) 提供。
+
+`return` 的表达式在离开函数前求值。若执行路径经过 `finally`，待返回的对象会一直保留到清理完成。在 `finally` 中给存放结果的名称赋新值，并不会更换已经选定的对象。在 `finally` 中修改该对象，调用者则能看到修改。详见[清理和控制流](python-09-errors.zh_CN.md#section-5)。
 
 <a id="section-7"></a>
 

@@ -2,11 +2,22 @@
 
 Development checkpoint on `codex/desktop-workspace`; version string remains 0.2.1. Includes the recovered desktop work and the subsequent Qt, storage, appearance and SH7305 integration. It is not a physical-device certification.
 
-## Implemented scope
+## Changes in 0.3.0
+
+Storage operations now accept batches without a file-count limit. The GII
+importer accepts G1A files up to 768 KiB by default. Selected data
+must fit the calculator's available storage. SD copy transactions stage up
+to 64 MiB of file data to keep room for rollback sectors. On GII SH4A and
+GIII, the main memory importer accepts mixed G1M/G2M archives and their
+G1R/G2R backup forms. Existing slots can be retained or replaced. The
+importer verifies the resulting guest records before committing. See
+[Main memory](desktop-workbench.md#main-memory) for the current workflow.
+
+## Implemented scope in 0.2.1
 
 - Protocol 7 upload/readback reports acknowledged payload bytes. After a successful ROM save, optional cleanup asks the user to reconnect the same physical calculator to the same USB port in DataTrans mode. The port is not a unique device identifier. Cleanup verifies model and complete companion bytes before deletion; failure does not invalidate the saved backup.
 - Native storage import tries the alternate original LINK key action on a disposable snapshot if the initial connection is not ready. Two consecutive generic imports and live-state preservation have been verified on owned OS 2.05.
-- Export supports canonical escaped non-ASCII catalog names and reads their original bytes. Import permits generic validated ASCII 8.3 names; `.G1A` also has signature/length validation and metadata preview. Limits remain: 768 KiB per export, 64 files/4 MiB per batch, 128 KiB per ordinary import (larger G1A is restricted to the research interface). Host output uses safe escaped names. Display encoding and USB path bytes are separate.
+- Export supports canonical escaped non-ASCII catalog names and reads their original bytes. Import permits generic validated ASCII 8.3 names; `.G1A` also has signature/length validation and metadata preview. Version 0.2.1 limited batches to 64 files and ordinary imports to 128 KiB. Host output uses safe escaped names. Display encoding and USB path bytes are separate.
 - Optimize invokes the original CASIOWIN command, compares file contents and catalog, and cold-boots a separate copy to verify persistence before committing. The live source and owned ROM remain protected by the transaction model.
 - Qt: File > Preferences and toolbar gear; seven categories; vertical LCD/keypad splitter; configurable storage units/encoding and GIF FPS/scale; persistent capacity summary; import/export context actions; severity-filtered session logs; calculator-focused event handling for arrows; G1A icon/metadata preview.
 - All 35 requested built-in appearance presets have been exercised in the Qt renderer with validated key hitboxes. Artwork is procedural and grouped by geometry family, not a set of pixel-accurate scans. Choosing an SH3 appearance does not emulate an SH3 processor.

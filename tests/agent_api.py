@@ -201,6 +201,7 @@ def verify(exe: Path, rom: Path) -> None:
             ("debug.basic.breakpoint.add", {"program": "D\nwait", "offset": 0}),
             ("keyboard.tap", {"key": "EXE\nwait 1"}),
             ("snapshot.save", {"path": str(snapshot)}),
+            ("snapshot.save", {"path": str(snapshot), "replace": "false"}),
             ("memory.read", {"address": 0xA44B0000, "count": 2}),
             ("storage.list", {}),
             ("storage.export", {"guest_path": "TEST.G1A", "path": str(rom.parent / "export.bin")}),
@@ -213,6 +214,13 @@ def verify(exe: Path, rom: Path) -> None:
             else:
                 raise RuntimeError(f"Expected refusal: {method}")
         require(calc.status()["cycles"] == 2, "Refusals leave session responsive")
+        calc.save_state(snapshot, replace=True)
+        calc.load_state(snapshot)
+        require(calc.status()["cycles"] == 2, "Explicit snapshot replacement")
+        picture = rom.parent / "captured image.png"
+        picture.write_bytes(b"old")
+        calc.screenshot(picture, replace=True)
+        require(picture.read_bytes().startswith(b"\x89PNG"), "Explicit screenshot replacement")
         require(not (rom.parent / "export.bin").exists(), "Refused storage export has no output")
         require(calc.call("machine.restart", {}) == initial, "Restart")
     requests = [

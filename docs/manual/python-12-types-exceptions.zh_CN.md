@@ -137,6 +137,8 @@ except EmptySample:
 
 整除、真除法和整数取余都要求除数非零。计算筛选后的平均值时，应先检查合格项的数量。原列表非空也可能没有合格项。
 
+本机 `math.log(x, 1)` 在换底时除以 `log(1)`，也会引发该异常。相比之下，fx-9860GIII OS 3.50 中 `math.fmod(x, 0)` 的异常类型是 `ValueError`。二者的合法参数范围见 [math](python-13-math.zh_CN.md#section-6)。
+
 <a id="api-OverflowError"></a>
 
 `OverflowError`
@@ -168,6 +170,8 @@ except EmptySample:
 映射中没有请求的键。
 
 字符串键 `"1"` 与整数键 `1` 不同。按数字键查找前先转换输入。`set.remove` 收到不存在的元素时也会引发这个异常。
+
+若允许缺键，`d.get(k)` 直接返回 `None`。若 `None` 本身就是一个有意义的值，可用 `k in d` 区分两种情形。`d.pop(k)` 同样要求键存在，传入第二个位置实参可在缺键时返回指定值。
 
 <a id="api-TypeError"></a>
 

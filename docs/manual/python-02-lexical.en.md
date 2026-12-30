@@ -51,6 +51,20 @@ DEDENT NAME(y) "=" NAME(x) NEWLINE
 ENDMARKER
 ```
 
+Indentation levels come from the leading whitespace of nonblank logical lines. The initial width is zero. A line indented further records a new width and produces one `INDENT`. A lesser width removes levels in turn and produces one `DEDENT` per level removed. The destination width must be one recorded earlier.
+
+```python
+def first_even(values):
+    for x in values:
+        if x % 2 == 0:
+            return x
+    return None
+
+print(first_even([1, 3, 8]))
+```
+
+There are 12 leading spaces on `return x` and four on `return None`. Two consecutive `DEDENT` tokens between these statements close the suites of `if` and `for` respectively. The line beginning with `print` returns to zero, closing the function body.
+
 <a id="section-2"></a>
 
 ## 2.2. Identifiers and keywords
@@ -74,6 +88,8 @@ return try     while   with    yield
 A keyword is recognized only as a complete token. `for2` and `is_ready` are valid names. A token boundary separates `not` from `in` in `x not in s`. Removing the space would form the single identifier `notin`. Names such as `list` and `print` refer to built-in objects through ordinary lookup. Assigning to them is legal and changes subsequent lookup in that scope.
 
 On OS 3.50 `async` and `await` can be used as ordinary names. An `async def` declaration raises `SyntaxError`. A function that produces results incrementally can use [yield](python-08-functions.en.md#section-6) and a caller that explicitly requests each item.
+
+Consecutive identifier characters form one token. For instance, `notin` is a name, whereas `not in` consists of two keywords forming one operation in a comparison. The spelling `x1` is a name and `x 1` gives two tokens. The spelling `obj.class` cannot refer to an attribute named `class` because the grammar requires an identifier after the dot. Use [getattr](python-11-builtins.en.md#api-getattr) for an attribute name held in a string.
 
 <a id="section-3"></a>
 
@@ -139,6 +155,8 @@ The decimal point selects a floating-point literal even when the fractional part
 The calculator rejects digit separators in a numeric literal. On OS 3.50 both `1_000` and `0xA_F` raise `SyntaxError`. Write `1000` and `0xAF`. The underscore remains a valid character in a name such as `max_count`.
 
 OS 3.50 reads `012` as decimal 12. Octal `0o12` has decimal value 10. Omit unnecessary leading zeroes in decimal literals for files that must also parse on desktop Python 3. Preserve leading zeroes in identifiers such as `"012"` by using a string.
+
+A decimal point needs digits on only one side. The forms `.25`, `0.25` and `25e-2` all give floating-point numbers. The exponent sign belongs to the number, so `1e-3` is a single token. An imaginary suffix must likewise adjoin the digits. The literal `2j` has imaginary part 2, whereas `2 * j` looks up an object named `j` and performs multiplication. There are three tokens in `3+2j`.
 
 <a id="section-5"></a>
 

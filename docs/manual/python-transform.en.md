@@ -41,7 +41,7 @@ cp.show_screen()
 
 The range check ensures the row is nonnegative. Adding 0.5 before truncation rounds to the nearest pixel, choosing the larger row in a tie. At either edge the curve should fall on one of the two middle rows.
 
-The minimum is near column 32 and the maximum near column 95. The two middle samples lie on opposite sides of zero because there are an even number of columns. A curve that rises near the left edge of this particular interval has the vertical direction reversed or the two x limits exchanged.
+The minimum is near column 32 and the maximum near column 95. The two middle samples lie on opposite sides of zero. As the argument increases from −π to −π/2 the sine decreases from 0 to −1, so the row number increases from about 32 to 63.
 
 <a id="section-3"></a>
 
@@ -69,3 +69,29 @@ cp.show_screen()
 ```
 
 The program draws individual samples, leaving the clipped region empty. If extending it to draw connecting segments, discard the previous point whenever a value is clipped or two successive x coordinates have opposite signs.
+
+The sampling interval can itself hide a period. On `[0, 1]` with `x = col / 127` the function `sin(2*pi*127*x)` completes exactly one turn per column. All 128 samples fall near zero. At frequency 128 the samples coincide with those at frequency 1, producing a slowly varying curve. This is called aliasing.
+
+To show the range of variation in each interval, divide the horizontal axis into 128 bins, take several samples inside each bin and draw a vertical line between the minimum and maximum. Each column now stands for an interval, so the denominator changes to 128.
+
+```python
+import math
+import casioplot as cp
+
+def wave(x):
+    return (1 - x) * math.sin(80 * math.pi * x)
+
+cp.clear_screen()
+for col in range(128):
+    lo, hi = 63, 0
+    for j in range(8):
+        x = (col + (j + 0.5) / 8) / 128
+        row = int(32 - 30 * wave(x) + 0.5)
+        lo = min(lo, row)
+        hi = max(hi, row)
+    for row in range(lo, hi + 1):
+        cp.set_pixel(col, row)
+cp.show_screen()
+```
+
+The amplitude diminishes toward the right. The eight evaluations per column capture just the span of those eight values. A sufficiently narrow peak can still fall between samples. If the horizontal coordinate is time, the plot also loses the order of readings within a column.

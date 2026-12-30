@@ -3,6 +3,7 @@
 #include <array>
 #include <map>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -18,10 +19,15 @@ enum class SdImageFormat : std::uint8_t { Raw, FixedVhd };
 class FileSdImage final {
   public:
     static std::shared_ptr<FileSdImage> open(const std::filesystem::path& path, bool writable);
-    static void create(const std::filesystem::path& path, std::uint64_t capacity);
+    // Atomic replacement on Unix can unlink the path of a locked, inserted card.
+    // Check the same cross-process lock immediately before publishing an export.
+    static void check_export_target(const std::filesystem::path& path);
+    using Progress = std::function<void(std::uint64_t, std::uint64_t)>;
+    static void create(const std::filesystem::path& path, std::uint64_t capacity,
+                       const Progress& progress = {});
     // Offline conversion leaves the source read-only and verifies the new logical media.
     static void convert(const std::filesystem::path& source,
-                        const std::filesystem::path& destination);
+                        const std::filesystem::path& destination, const Progress& progress = {});
     ~FileSdImage();
     FileSdImage(const FileSdImage&) = delete;
     FileSdImage& operator=(const FileSdImage&) = delete;
@@ -34,8 +40,8 @@ class FileSdImage final {
     void apply_sector_changes(const SdSectorChanges& changes);
     void flush() const;
     // Complete logical media identity, excluding any container footer.
-    std::string digest() const;
-    void export_image(const std::filesystem::path& path) const;
+    std::string digest(const Progress& progress = {}) const;
+    void export_image(const std::filesystem::path& path, const Progress& progress = {}) const;
 
   private:
     struct Impl;

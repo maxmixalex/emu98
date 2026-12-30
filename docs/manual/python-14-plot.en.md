@@ -62,6 +62,8 @@ The second rectangle overlaps the first two rows and columns. The third starts j
 
 Fill the buffer with white. Return `None`. Call this once at the start of a new drawing. Calling it inside a loop that plots one point per iteration erases all previously plotted points.
 
+When several functions contribute to one picture, leave clearing and display to their caller. Each function can then add its own part. Drawing axes, plotting a curve and lettering the labels in succession keeps all three in the same buffer.
+
 <a id="api-casioplot.set_pixel"></a>
 
 `casioplot.set_pixel(x, y[, color])`
@@ -113,7 +115,7 @@ cp.show_screen()
 
 <a id="section-3"></a>
 
-## Drawing and checking a clipped rectangle
+## Visible area of a rectangle
 
 This program draws a filled rectangle 12 pixels wide and 6 pixels high in the lower right corner. It then visits every position in the original rectangle and counts the black pixels that were actually written.
 
@@ -138,7 +140,7 @@ cp.show_screen()
 
 The display reads `Pixels: 32`. Columns 120 through 127 and rows 60 through 63 give eight columns and four rows, for a total of 32 visible pixels. To display all 72 pixels, move the upper left corner to `(116, 58)` and adjust the counting loops to cover the new rectangle.
 
-A readback test detects a wrong offset even when the number of written pixels remains unchanged. Test one point inside each edge and a neighbor immediately outside it. The outside neighbor can be white or outside the entire display. Treating both results as the same color would hide an off-screen drawing error.
+For overlapping rectangles, adding the individual visible areas counts the intersection twice. When both are black the buffer already contains their union. Traverse their bounding rectangle once and count the black pixels to find the area actually painted. If axes have already been drawn, their black pixels contribute too. Draw them after the count to exclude them.
 
 <a id="section-4"></a>
 

@@ -74,16 +74,15 @@ Headless replay supports `watch-add HEX_ADDRESS LENGTH read|write|access`,
 `watch-list`, `watch-remove INDEX`, `watch-clear` and `watch-resume`; `status`
 reports the most recent hit (or null).
 
-**Storage and connectivity → Import files** opens a preview for up to 16
-files. On GII SH4A, selecting storage memory transfers files over the
+**Storage and connectivity → Import files** opens a preview for the selected files. On GII SH4A, selecting storage memory transfers files over the
 guest's USB Protocol 7 connection. The guest must be idle, with no active
 debugger stops or attached cable. Save unfinished editor work before
 importing. LINK can take over the screen. Press MENU to return.
 Storage writes are checked on a private copy before commit. A failed
 transfer leaves the session unchanged.
-For G1M programs see [Main memory](#main-memory).
+For G1M and G2M archives see [Main memory](#main-memory).
 
-Export virtual flash writes a new file only, never overwrites. Closing or
+Export virtual flash asks before replacing an existing file. Closing or
 replacing a modified virtual flash prompts for export/discard/cancel. LCD
 screenshots and clipboard copies are the actual 128×64 pixel image.
 
@@ -119,7 +118,9 @@ and skipped instructions. Use the arrow beside a condition, case or subroutine
 to expand or collapse it. Repeated operations show the time of their first
 execution in guest milliseconds and an execution count. The preview stops after 4,096
 operations. Double-click a row to jump to that line.
-Switching back to the preview reveals the line under the cursor.
+Switching back to the preview reveals the line under the cursor. In **Preferences →
+Keyboard macros**, select **Show skin keys in macro preview** to see the
+corresponding keycaps from the current skin. Turn it off to use text labels.
 
 Use **Save as** on the editor toolbar to copy a read-only built-in before
 editing. The bottom bar shows the line and column and, while typing a call,
@@ -355,17 +356,23 @@ calculator. The debugger reports its file, line, stack and values.
 On GII, refresh **Main memory** in the storage manager to read the RAM directory.
 Expand **PROGRAM** for BASIC programs and **SYSTEM** for system records such
 as REPLAY and RUN2D. Other categories appear when their data is available.
-Select a file to export it. Normal BASIC programs, lists, matrices, pictures and ALPHAMEM use G1M.
-SETUP, SYSTEM and add-in records such as @RDSTAR/RD.CFG use G2M. Other
-named records retain their native binary format (.bin). Empty categories
-have no files to export.
+Select a file to export it. Programs, lists, matrices, pictures and ALPHAMEM
+use G1M. Strings, vectors, SETUP, SYSTEM and add-in records such as
+@RDSTAR/RD.CFG use G2M. An unrecognized object retains its native binary
+format (.bin).
 
-On GII SH4A and GIII, drop G1M archives on the calculator window. The
-preview lists the individual records. Select **Main memory** to unpack
-programs, lists, matrices and pictures, including a mix of these in one archive.
-A batch can contain up to 16 archives (128 KiB total). Select **Storage memory**
-to keep the original files. This option also accepts archives containing
-records the main memory importer cannot unpack.
+On GII SH4A and GIII, drop G1M, G1R, G2M or G2R files on the calculator
+window. Select **Main memory** to import the listed records. A single file
+can contain BASIC programs, lists from several list files, matrices, vectors,
+strings, pictures, graph data, settings and application records. Native
+groups include STAT, RECURSION, EQUATION, TABLE, S-SHEET and CONICS.
+Application records keep their original folder and filename. The data
+selected after conflict resolution must fit the calculator's available main memory. Protected programs transfer as
+opaque records and remain unavailable to the source editor and debugger.
+
+Select **Storage memory** to keep the original files. If the calculator does
+not support a record or the import fails verification, the entire main memory
+transaction is discarded.
 After you confirm the preview, Emu98 checks for conflicts with the destination
 and within the batch. It compares program names and native data slots, including the file number of each list. In storage memory, it compares file
 names in the selected folder. **Skip** keeps the existing item or the first
@@ -381,20 +388,23 @@ select the destination and press Ctrl+V. Leave the source folder selected to
 make a sibling copy. **Merge the folders** keeps unrelated files and asks
 about duplicate names inside the folder. A folder can never replace a file
 or vice versa. Selecting a folder includes its complete contents for copying and export,
-even if a filter hides some children. Copy includes empty folders and accepts
-up to 64 entries. On an SD card, select several files or a folder to export
-the corresponding directory tree. G/GII internal storage allows only
+even if a filter hides some children. Copy includes empty folders. When copying
+to SD, each transaction can stage up to 64 MiB of file data. The editor keeps
+both changed sectors and rollback data in memory until verification completes.
+SD export streams each file, so the staging budget does not apply. Select
+several files or a folder to export the corresponding directory tree. G/GII internal storage allows only
 one directory level. FAT storage supports nested folders.
 
 In the storage manager, select **Main memory** on GII SH4A or **@MainMem** on
-GIII to paste a G1M archive. You can also select **PROGRAM** and use the
+GIII to paste a main memory archive. You can also select **PROGRAM** and use the
 context menu to copy, paste or delete programs. Copy saves the selected
 programs so you can restore them even after deletion.
 
 - On GII SH4A you can copy, delete and restore native application files such as
   **SYSTEM → REPLAY** and **@RDSTAR → RD.CFG**. Paste into the same category or
-  the main memory root. The calculator's fixed SETUP and ALPHAMEM objects are
-  available for export. LINK cannot restore these as ordinary directory files.
+  the main memory root. Replacing SETUP or ALPHAMEM updates the corresponding
+  fixed RAM area. Emu98 checks its location and reads back the result before
+  resuming the calculator.
 - On GIII you can copy **SETUP.g2m** or **ALPHAMEM.g1m** and paste the captured
   version back into **@MainMem**. Confirm each replacement. Emu98 checks the
   result on a fresh USB connection after ejection. The OS recreates these
@@ -402,7 +412,9 @@ programs so you can restore them even after deletion.
 - Unrecognized binary records are available for export. Save a snapshot to
   preserve your RAM between sessions.
 
-The CLI command `main-import "A.g1m" "B.g1m"` rejects duplicate names.
+The CLI command `main-import "A.g1m" "B.g2m"` rejects duplicate names.
+Use `main-import --skip` to retain existing data or `main-import --replace`
+to use the last version of each record.
 GII SH4A uses USB Protocol 7. GIII transfers native archives
 through its native USB disk. Both perform the operation on a copy of the
 session and verify the resulting RAM directory before applying changes.
@@ -468,7 +480,7 @@ The Storage panel lists persisted virtual Flash files and free capacity. Browse 
 export use native Protocol 7 on a separate, disposable machine; neither the
 original ROM nor the current session's CPU, RAM or Flash is modified. The known
 02.02.0201 and 02.05.0201 firmware regions and the bounded uppercase 8.3 path
-subset (one optional folder, nonempty files up to 768 KiB) are supported for
+subset (one optional folder, nonempty files within the available storage) are supported for
 export. The 2.02 cold boot may update its metadata sector in the disposable
 clone; subsequent USB enumeration, browsing, export and disconnect must leave
 that clone unchanged. The original live session and ROM must remain unchanged. Other entries can
@@ -500,14 +512,25 @@ guest or its ROM. Host-held keys are released when changing layouts.
 On Windows the desktop executable uses the GUI subsystem, so opening it does
 not start a console window. Use `emu98-cli.exe` for console and scripted use.
 
-### Scaling
+### Appearance and scaling
 
-In **Preferences → Scaling**, compare the current LCD and character glyphs
-before applying a filter. Nearest neighbor is the default. Pixel coverage,
-Sharp pixels and Smoothstep vary how a pixel boundary blends at fractional
-scales. Bilinear interpolates between pixel centers. Scale2x and Scale3x
-reconstruct diagonals before fitting the same LCD rectangle. Screenshots and
-recordings keep the original pixel data.
+**Preferences → General** groups layout, keyboard shortcuts, rotation, clock
+speed and the disassembly follow mode. Separate the LCD and keypad to choose
+their rotations independently. **Appearance** groups the calculator skin,
+LCD palette, backlight and battery settings. The battery controls operate on
+the loaded calculator, just like the battery command in the emulation menu.
+
+Under **Appearance → Scaling**, compare the current LCD and font glyphs.
+Sharp pixels is the default. Nearest neighbor samples a single source
+pixel. Pixel coverage, Sharp pixels and Smoothstep vary how a pixel boundary
+blends at fractional scales. Scale2x and Scale3x reconstruct diagonals.
+All six choices fit the same LCD rectangle. Screenshots and recordings use
+the original pixel data. Older settings that selected bilinear sampling are
+migrated to Sharp pixels.
+
+The user manual follows the selected skin. Hover over an illustrated key to
+see its label. Hover over a Python example to copy the source or open an
+unsaved copy in the program editor. Output transcripts have a copy button.
 
 ### LCD colors and backlight
 
@@ -555,7 +578,7 @@ encrypted. Import validates paths, sizes and SHA-256 file hashes, then stages
 replacement for the next application startup. Close all Emu98 instances before
 restarting. A recovery archive and the previous data directory are retained.
 Symlinks, unsafe paths and oversized files cause export/import to fail rather
-than silently omitting data. Current bounds are 512 files, 8 MiB per file and
+than silently omitting data. The byte limits are 8 MiB per file and
 64 MiB total resource bytes. This is a replacement restore, not a merge.
 
 ### Declarative workspace presets
@@ -696,8 +719,9 @@ and verifies the complete persistent tree after eject.
 The filter searches case-insensitive guest paths without running the guest.
 Refreshing the catalog retains the selected paths and expanded folders that still
 exist; failed refreshes clear stale entries. When auto refresh is enabled, a visible storage dock refreshes after successful import and other storage changes. Select multiple files with Ctrl/Shift or select a
-folder to include its filtered descendants; duplicates are removed. Export
-uses one isolated Protocol 7 transaction for up to 64 files and 4 MiB total.
+folder to include all its descendants, even those hidden by the filter.
+Each file is included once. Export
+uses one isolated Protocol 7 transaction for up to 4 MiB of data.
 Single-file exports choose a local filename. Multi-file exports create a new
 `Emu98-export-*` directory in the chosen parent, preserving guest directories
 and never overwriting existing files. A failed batch returns no guest data to
@@ -718,7 +742,7 @@ separate boot and native readback. Failure preserves the live state.
 These operations work on the verified 2.02 and 2.05 images without direct FAT
 access. Rename uses native copy, byte verification and deletion in an isolated
 transaction rather than a guessed rename ABI. It needs temporary free space for
-each copied file, supports up to 64 files / 4 MiB total, and checks the new names
+each copied file, supports up to 4 MiB in total, and checks the new names
 and bytes again after disconnect. Nested folders, unsupported names and zero-length
 files are refused. File contents are preserved, not unverified filesystem metadata.
 
@@ -743,10 +767,10 @@ still fit. Repeated frames extend the duration of the previous frame. Stop
 recording from the same action. Capture stops at five minutes, 3000 distinct
 frames or 64 MiB, whichever comes first. A higher scale uses more bytes
 per frame. If writing fails, choose **Retry**, **Save as** or **Discard**.
-An existing file is never overwritten.
+Select an existing file and confirm replacement in the save dialog to update it.
+If a file appears or changes while recording, choose **Save as** to keep both.
 
-The LCD uses nearest-neighbor sampling by default. Pixel coverage, sharp
-pixels and bilinear sampling all keep the same visible LCD rectangle.
+The LCD uses Sharp pixels by default. Choose a filter in **Appearance → Scaling**.
 The main window saves the startup layout, speed and skin. Additional
 windows and state forks can use independent layouts for the session.
 

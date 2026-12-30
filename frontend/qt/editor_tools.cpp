@@ -105,6 +105,11 @@ QIcon editor_icon(const QPalette& palette, ToolIcon kind) {
         p.drawLine(7, 11, 13, 11);
         p.drawLine(10, 8, 10, 14);
         break;
+    case ToolIcon::copy:
+        p.drawRoundedRect(QRectF(3, 3, 10, 11), 1, 1);
+        p.setBrush(palette.color(QPalette::Window));
+        p.drawRoundedRect(QRectF(7, 6, 10, 11), 1, 1);
+        break;
     case ToolIcon::open:
         p.drawPolyline(QPolygonF{{2, 16}, {2, 4}, {8, 4}, {10, 6}, {16, 6}, {16, 9}});
         color();

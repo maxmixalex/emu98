@@ -27,6 +27,8 @@ print(round(area(2), 3))
 
 Save the program as `area.py` and run it. It prints `area` and then `12.566`. Renaming the file changes the first line. A suite guarded by `if __name__ == "__main__":` does not run with this entry point. To share `area` between programs, move the definition to a separate module so that importing it does not print the test results. See [module initialization](python-10-modules.en.md#section-2).
 
+The name `__file__` records the source file name. For example, running `A.py` from the root of storage memory on fx-9860GIII OS 3.50 gives `"A.py"` for `__file__` and `"A"` for `__name__`. If the same definition is moved to `areas.py`, importing the resulting function preserves its use of the defining module's global namespace.
+
 <a id="section-2"></a>
 
 ## 9.2. File input
@@ -76,3 +78,17 @@ print(result, scope["d"])
 ```
 
 The first line reads `(3, 9)` and the second reads `None 6`. Both calls use the same dictionary. For converting decimal digits entered at the keyboard, use [int](python-11-builtins.en.md#api-int).
+
+The enclosing call to `eval` and the expression in its string are separate units of compilation. The caller can catch a syntax error in the inner expression. With an unclosed quote in the enclosing call itself, execution would never reach the `try`.
+
+```python
+for source in ["3 + 4", "3 +", "5 // 0"]:
+    try:
+        print(eval(source))
+    except SyntaxError:
+        print("expression incomplete")
+    except ZeroDivisionError:
+        print("zero divisor")
+```
+
+The first item returns 7. The second lacks a right operand and fails while the expression is being read. The third is a complete expression and fails during floor division. The enclosing block containing both handlers has already been compiled and each subsequent iteration starts by fetching a new `source`.

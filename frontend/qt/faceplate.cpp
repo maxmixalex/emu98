@@ -1246,6 +1246,12 @@ void Faceplate::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     paint_body(painter);
 }
+QPainterPath Faceplate::key_outline(const QPushButton* button) const {
+    const auto* cap = dynamic_cast<const FaceKey*>(button);
+    if (!cap || cap->parentWidget() != this)
+        return {};
+    return cap->shade_path().translated(-cap->pos());
+}
 QPainterPath Faceplate::keypad_caps() const {
     QPainterPath path;
     path.setFillRule(Qt::WindingFill);

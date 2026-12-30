@@ -49,6 +49,10 @@ The text history survives a change of screens within PYTHON. Leaving the shell d
 
 Recalling a command copies its text. Running it evaluates that text against the current bindings. Recall `n * (n + 1) // 2` after assigning `n = 10` and the result becomes `55`. In a new session the same recalled line raises `NameError` until you assign `n` again.
 
+The prompt line holds at most 127 characters, excluding the initial `>>>`. A single output line holds up to 255 characters. The history retains at most 100 lines, counting both commands and output. A command with two output lines uses three lines of history. The current prompt is separate.
+
+Arrows on a history line indicate which side has more text. The current input line has no such arrows even when it is long. To inspect a long list on the small display, bind it to a name and request successive slices such as `values[:5]` and `values[5:10]`. A slice extending beyond the end returns only the remaining items.
+
 <a id="section-3"></a>
 
 ## Interrupting execution
@@ -56,3 +60,5 @@ Recalling a command copies its text. Running it evaluates that text against the 
 Press [[key:AC/ON]] during execution to request an interrupt. An uncaught `KeyboardInterrupt` ends the computation and returns to the prompt. Catch a specific exception such as `ValueError` when checking input. A bare `except:` can intercept an interrupt too.
 
 An interrupt unwinds active calls. It leaves completed assignments and mutations in effect. If a loop was appending measurements to a list, an interruption can leave a partial sample. Clear the list or start a new session before repeating a run that assumes an empty sample. See [cleanup on exit](python-09-errors.en.md#section-5) for restoring temporary state.
+
+When the shell was opened from the file list, [[key:EXIT]] returns to the list. After [[key:F2]] (RUN) in the script editor, the first [[key:EXIT]] returns to the editor and the second returns to the list. To use the names from the current session in another calculation, enter it at the prompt before leaving the shell.

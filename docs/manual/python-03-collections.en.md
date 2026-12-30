@@ -134,6 +134,18 @@ for point in [(1, 2), (1, 3), (1, 2)]:
 print(counts[(1, 2)])  # 2
 ```
 
+A hash narrows the choice of candidate keys. Equality determines whether two of them denote the same entry. For instance, `1` and `1.0` compare equal. When used in two successive assignments to a dictionary, the second replaces the first entry. If keys must also distinguish the source of a reading, pair its source with its value.
+
+```python
+counts = {1: "first"}
+counts[1.0] = "second"
+print(len(counts), counts[1])
+by_source = {("A", 1): 8, ("B", 1): 7}
+print(by_source["B", 1])
+```
+
+The first line prints `1 second`. The two keys in the second dictionary differ in their first component and occupy separate entries. A comma between the subscript expressions makes a single tuple key. See [expression lists](python-05-expressions.en.md#section-9).
+
 <a id="section-6"></a>
 
 ## 3.6. Iteration protocol
@@ -156,6 +168,8 @@ A consumer may stop before exhaustion. For example, `any(it)` returns as soon as
 ## 3.7. Object lifetime
 
 The statement `del x` removes a binding. An object held by a list, dictionary, local variable or closure remains reachable. Losing the last reference does not guarantee immediate memory reclamation. See [reducing peak memory](python-memory.en.md) for allocation failures.
+
+An object may outlive the call that constructed it. Returning a bound method keeps its receiver alive. Returning a suspended generator also preserves the local objects needed on its next resumption. For storage use, the ability to reach a large table from a live object often matters more than the line at which it was created. See [reducing peak memory](python-memory.en.md).
 
 <a id="section-8"></a>
 

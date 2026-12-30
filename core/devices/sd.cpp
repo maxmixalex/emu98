@@ -131,10 +131,11 @@ void SdController::flush_media() const {
     if (file_)
         file_->flush();
 }
-void SdController::export_file_image(const std::filesystem::path& path) const {
+void SdController::export_file_image(const std::filesystem::path& path,
+                                     const FileSdImage::Progress& progress) const {
     if (!file_ || busy())
         throw Fault("Export requires an idle file-backed SD card");
-    file_->export_image(path);
+    file_->export_image(path, progress);
 }
 void SdController::read_media(u64 offset, std::span<u8> out) const {
     if (file_) {

@@ -23,6 +23,7 @@
 #include <QStyleOption>
 #include <QStyledItemDelegate>
 #include <QMouseEvent>
+#include <QScrollBar>
 #include <QSettings>
 #include <QStyle>
 #include <QPlainTextEdit>
@@ -635,9 +636,10 @@ class MacroDialog final : public QDialog {
             QDialog::reject();
     }
 };
-// Leave the entire cell to the native item style, including hover and
-// inactive selection. Indent its transparent decoration instead of painting
-// a separate branch gutter in a different colour.
+// Windows draws a themed border on each highlighted cell. Draw one
+// selection panel for the row and leave the indentation entirely unpainted.
+constexpr int key_list_role = Qt::UserRole + 18;
+constexpr int key_start_role = key_list_role + 1;
 constexpr int branch_width = 18;
 int branch_offset(QModelIndex index) {
     int x = 0;
@@ -647,56 +649,130 @@ int branch_offset(QModelIndex index) {
     }
     return x;
 }
-class OperationDelegate final : public QStyledItemDelegate {
-  public:
-    explicit OperationDelegate(QTreeWidget* tree) : QStyledItemDelegate(tree), tree_(tree) {}
-
-  protected:
-    void initStyleOption(QStyleOptionViewItem* opt, const QModelIndex& index) const override {
-        QStyledItemDelegate::initStyleOption(opt, index);
-        const auto node = index.siblingAtColumn(0);
-        const bool parent = index.model()->hasChildren(node);
-        const int x = branch_offset(index);
-        const int extent = tree_->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, tree_);
-        const int offset = x + branch_width;
-        const QSize size(offset + (opt->icon.isNull() ? 0 : extent), extent);
-        const auto ratio = tree_->devicePixelRatioF();
-        QPixmap pix(size * ratio);
-        pix.setDevicePixelRatio(ratio);
-        pix.fill(Qt::transparent);
-        QPainter p(&pix);
-        if (parent) {
-            QStyleOption opt_branch;
-            opt_branch.initFrom(tree_);
-            opt_branch.rect = QRect(x, 0, branch_width, extent);
-            opt_branch.state = QStyle::State_Children | QStyle::State_Item | QStyle::State_Enabled;
-            if (tree_->isExpanded(node))
-                opt_branch.state |= QStyle::State_Open;
-            if (opt->state & QStyle::State_Selected)
-                opt_branch.state |= QStyle::State_Selected;
-            tree_->style()->drawPrimitive(QStyle::PE_IndicatorBranch, &opt_branch, &p, tree_);
-        }
-        if (!opt->icon.isNull())
-            opt->icon.paint(&p, QRect(offset, 0, extent, extent));
-        p.end();
-        opt->icon = QIcon(pix);
-        opt->decorationSize = size;
-        opt->features |= QStyleOptionViewItem::HasDecoration;
-    }
-
-  private:
-    QTreeWidget* tree_;
-};
 class MacroPreview final : public QTreeWidget {
   public:
     explicit MacroPreview(QWidget* parent) : QTreeWidget(parent) {
         setIndentation(0);
         setRootIsDecorated(false);
-        setItemDelegateForColumn(2, new OperationDelegate(this));
+        setMouseTracking(true);
+        if (QSettings().value("macro/skin-keys", false).toBool())
+            caps_ = skin_key_images(this);
+        if (!caps_.isEmpty()) {
+            const auto height = std::max(22, fontMetrics().height() + 5);
+            for (auto it = caps_.begin(); it != caps_.end(); ++it) {
+                it.value() = it.value().scaledToHeight(qRound(height * devicePixelRatioF()),
+                                                       Qt::SmoothTransformation);
+                it.value().setDevicePixelRatio(devicePixelRatioF());
+            }
+        }
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this,
+                [this] { hover_ = QModelIndex(); });
+    }
+    int row_height() const {
+        return caps_.isEmpty() ? 0 : std::max(22, fontMetrics().height() + 5) + 4;
     }
 
   protected:
-    void drawBranches(QPainter*, const QRect&, const QModelIndex&) const override {}
+    void mouseMoveEvent(QMouseEvent* event) override {
+        const auto index = indexAt(event->position().toPoint()).siblingAtColumn(0);
+        if (index != hover_) {
+            hover_ = index;
+            viewport()->update();
+        }
+        QTreeWidget::mouseMoveEvent(event);
+    }
+    bool viewportEvent(QEvent* event) override {
+        if (event->type() == QEvent::Leave && hover_.isValid()) {
+            hover_ = QModelIndex();
+            viewport()->update();
+        }
+        return QTreeWidget::viewportEvent(event);
+    }
+    void drawRow(QPainter* painter, const QStyleOptionViewItem& option,
+                 const QModelIndex& index) const override {
+        auto row = option;
+        const bool selected = selectionModel()->isSelected(index);
+        row.state.setFlag(QStyle::State_Selected, selected);
+        row.state.setFlag(QStyle::State_MouseOver, index == hover_);
+        row.viewItemPosition = QStyleOptionViewItem::OnlyOne;
+        row.showDecorationSelected = true;
+        row.rect.setLeft(0);
+        row.rect.setWidth(viewport()->width());
+        painter->save();
+        painter->setClipRect(row.rect, Qt::IntersectClip);
+        if (row.features.testFlag(QStyleOptionViewItem::Alternate))
+            painter->fillRect(row.rect, row.palette.alternateBase());
+        style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &row, painter, this);
+        const auto normal =
+            selected ? row.palette.highlightedText().color() : row.palette.text().color();
+        for (int col = 0; col < 3; ++col) {
+            const auto cell = index.siblingAtColumn(col);
+            QRect rect(header()->sectionViewportPosition(col), row.rect.top(), columnWidth(col),
+                       row.rect.height());
+            painter->save();
+            painter->setClipRect(rect, Qt::IntersectClip);
+            const auto foreground = cell.data(Qt::ForegroundRole);
+            painter->setPen(!selected && foreground.isValid() ? foreground.value<QBrush>().color()
+                                                              : normal);
+            const auto font_data = cell.data(Qt::FontRole);
+            painter->setFont(font_data.isValid() ? font_data.value<QFont>() : font());
+            if (col != 2)
+                painter->drawText(rect, Qt::AlignCenter, cell.data().toString());
+            else
+                draw_operation(painter, rect, cell, row.state);
+            painter->restore();
+        }
+        painter->restore();
+    }
+    void draw_operation(QPainter* p, QRect r, const QModelIndex& cell, QStyle::State state) const {
+        const auto node = cell.siblingAtColumn(0);
+        int x = r.x() + branch_offset(cell) + 2;
+        if (model()->hasChildren(node)) {
+            QStyleOption opt;
+            opt.initFrom(this);
+            opt.state = QStyle::State_Children | QStyle::State_Enabled | QStyle::State_Item;
+            opt.state.setFlag(QStyle::State_Open, isExpanded(node));
+            opt.state.setFlag(QStyle::State_Selected, state.testFlag(QStyle::State_Selected));
+            opt.rect = QRect(x, r.center().y() - branch_width / 2, branch_width, branch_width);
+            style()->drawPrimitive(QStyle::PE_IndicatorBranch, &opt, p, this);
+        }
+        x += branch_width;
+        const auto icon = cell.data(Qt::DecorationRole).value<QIcon>();
+        if (!icon.isNull()) {
+            const int extent = style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this);
+            icon.paint(p, QRect(x, r.y(), extent, r.height()));
+            x += extent + 4;
+        }
+        const auto text = cell.data().toString();
+        const auto names = cell.data(key_list_role).toStringList();
+        const auto draw_text = [&](const QString& part) {
+            if (part.isEmpty())
+                return;
+            const int width = p->fontMetrics().horizontalAdvance(part);
+            p->drawText(QRect(x, r.y(), width + 3, r.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, part);
+            x += width;
+        };
+        qsizetype from = 0;
+        if (!caps_.isEmpty()) {
+            qsizetype start = cell.data(key_start_role).toInt();
+            for (const auto& name : names) {
+                const auto pos = text.indexOf(name, start);
+                if (pos < 0)
+                    break;
+                start = pos + name.size();
+                auto it = caps_.constFind(name);
+                if (it == caps_.cend())
+                    continue;
+                draw_text(text.mid(from, pos - from));
+                const auto size = it->deviceIndependentSize();
+                p->drawImage(QPointF(x, r.top() + (r.height() - size.height()) / 2), *it);
+                x += qRound(size.width());
+                from = start;
+            }
+        }
+        draw_text(text.mid(from));
+    }
     void mousePressEvent(QMouseEvent* event) override {
         const auto pos = event->position().toPoint();
         const auto index = indexAt(pos);
@@ -711,6 +787,10 @@ class MacroPreview final : public QTreeWidget {
         }
         QTreeWidget::mousePressEvent(event);
     }
+
+  private:
+    QPersistentModelIndex hover_;
+    QHash<QString, QImage> caps_;
 };
 void preview_line(QTreeWidgetItem* row, int line, const QString& source,
                   const macros::PreviewLine& info) {
@@ -768,6 +848,15 @@ void preview_line(QTreeWidgetItem* row, int line, const QString& source,
         break;
     }
     annotate(description + times);
+    if (!step.keys.isEmpty()) {
+        const auto sequence =
+            step.keys.join(step.op == Op::tap ? QStringLiteral(" → ") : QStringLiteral(" + "));
+        const auto start = description.indexOf(sequence);
+        if (start >= 0) {
+            row->setData(2, key_list_role, step.keys);
+            row->setData(2, key_start_role, int(start));
+        }
+    }
     row->setIcon(2, table->style()->standardIcon(symbol));
     row->setForeground(2, info.active ? color : muted);
 }
@@ -933,6 +1022,8 @@ void CalculatorWindow::manage_macros(bool play) {
             const auto parent = structure[i].parent;
             auto* row = parent < 0 ? new QTreeWidgetItem(preview)
                                    : new QTreeWidgetItem(rows.at(std::size_t(parent)));
+            if (preview->row_height())
+                row->setSizeHint(2, QSize(0, preview->row_height()));
             rows.push_back(row);
             row_blocks.append(block);
             if (lines) {

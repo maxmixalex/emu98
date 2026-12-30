@@ -1,3 +1,5 @@
+#include "background_task.hpp"
+#include <QTemporaryDir>
 #include "editor_tools.hpp"
 #include <QRegularExpression>
 #include "guest_task.hpp"
@@ -79,6 +81,7 @@
 #include <shobjidl.h>
 #endif
 #include <QSettings>
+#include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -183,7 +186,7 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, bool sd_available, QS
     if (!mime.hasUrls())
         return DropKind::invalid;
     const auto urls = mime.urls();
-    if (urls.isEmpty() || urls.size() > 16)
+    if (urls.isEmpty())
         return DropKind::invalid;
     DropKind kind = DropKind::invalid;
     for (const auto& url : urls) {
@@ -293,6 +296,7 @@ enum class MenuArt : u8 {
     load_state,
     import_files,
     flash,
+    battery,
     device
 };
 static QIcon menu_art(const QPalette& palette, MenuArt art) {
@@ -307,6 +311,11 @@ static QIcon menu_art(const QPalette& palette, MenuArt art) {
         const QColor accent = ink.lightness() < 128 ? QColor("#1675b9") : QColor("#71bffa");
         p.setPen(QPen(ink, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         switch (art) {
+        case MenuArt::battery:
+            p.drawRoundedRect(QRectF(1.5, 5, 14.5, 10), 1.7, 1.7);
+            p.drawLine(QPointF(18.5, 8.5), QPointF(18.5, 11.5));
+            p.fillRect(QRectF(4, 7.5, 7.5, 5), accent);
+            break;
         case MenuArt::screenshot:
             p.drawPolygon(QPolygonF{{1.5, 6},
                                     {6, 6},
@@ -1310,6 +1319,7 @@ void CalculatorWindow::build_actions() {
         refresh();
     });
     battery_action_ = action(emulation, "Battery…", [this] { edit_battery(); });
+    battery_action_->setIcon(menu_art(palette(), MenuArt::battery));
     battery_action_->setObjectName(QStringLiteral("battery-input"));
     emulation->addSeparator();
     state_save_action_ = action(emulation, "Save &state…", [this] { save_state(); });
@@ -3032,7 +3042,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     QDialog dialog(QApplication::activeModalWidget() ? QApplication::activeModalWidget() : this);
     dialog.setObjectName(QStringLiteral("preferences-dialog"));
     dialog.setWindowTitle(ui("Preferences…"));
-    dialog.resize(790, 560);
+    dialog.resize(QSize(810, 700).boundedTo(screen()->availableGeometry().size() - QSize(40, 64)));
     auto* layout = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     auto* nav = new QListWidget(&dialog);
@@ -3073,7 +3083,11 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
         outer->addLayout(form);
         outer->addStretch(1);
-        stack->addWidget(widget);
+        auto* scroll = new QScrollArea(stack);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidget(widget);
+        stack->addWidget(scroll);
         return form;
     };
     QSettings settings;
@@ -3086,11 +3100,111 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* reopen = new QCheckBox(ui("Reopen last ROM on startup"), &dialog);
     reopen->setChecked(settings.value(QStringLiteral("startup/reopen"), true).toBool());
     general->addRow(reopen);
+    const auto section = [&dialog](QFormLayout* parent, const QString& name) {
+        auto* box = new QGroupBox(name, &dialog);
+        auto* inner = new QFormLayout(box);
+        inner->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        inner->setVerticalSpacing(8);
+        parent->addRow(box);
+        return inner;
+    };
+    auto* arrangement = section(general, ui("Layouts"));
+    auto* layout_choice = new QComboBox(&dialog);
+    layout_choice->setObjectName("preferences-layout");
+    layout_choice->addItem(ui("Current layout"));
+    rebuild_layout_menu();
+    for (auto* item : layout_menu_->actions()) {
+        if (!item->isSeparator() && item->objectName() != "manage-layouts")
+            layout_choice->addItem(item->text().replace("&&", "&"), QVariant::fromValue(item));
+    }
+    arrangement->addRow(ui("Layout"), layout_choice);
+    auto* separate = new QCheckBox(ui("Separate LCD and keypad"), &dialog);
+    separate->setObjectName("preferences-split");
+    const bool split_display_before = split_display_;
+    separate->setChecked(split_display_);
+    arrangement->addRow(separate);
+    const std::array titles{ui("Rotation"), ui("LCD rotation"), ui("Keypad rotation")};
+    std::array<QComboBox*, 3> angles{};
+    for (std::size_t i = 0; i < angles.size(); ++i) {
+        auto* angle = new QComboBox(&dialog);
+        angles[i] = angle;
+        angle->setObjectName(QStringLiteral("preferences-rotation-%1").arg(i));
+        for (int value : {0, 90, 180, 270})
+            angle->addItem(QStringLiteral("%1°").arg(value), value);
+        angle->setCurrentIndex(angle->findData(rotations_[i]));
+        arrangement->addRow(titles[i], angle);
+    }
+    const auto split_rows = [=](bool split) {
+        arrangement->setRowVisible(angles[0], !split);
+        arrangement->setRowVisible(angles[1], split);
+        arrangement->setRowVisible(angles[2], split);
+    };
+    split_rows(split_display_);
+    connect(separate, &QCheckBox::toggled, &dialog, split_rows);
+    auto* emulation = section(general, ui("Emulation"));
+    auto* rate = new QComboBox(&dialog);
+    rate->setObjectName("preferences-speed");
+    for (int i = 0; i < speed_->count(); ++i)
+        rate->addItem(speed_->itemText(i), speed_->itemData(i));
+    rate->setCurrentIndex(speed_->currentIndex());
+    emulation->addRow(ui("Speed"), rate);
+    auto* shortcuts = new QComboBox(&dialog);
+    shortcuts->setObjectName("preferences-hotkeys");
+    emulation->addRow(ui("Keyboard shortcuts"), shortcuts);
+    auto* follow = new QCheckBox(ui("Follow PC"), &dialog);
+    follow->setChecked(follow_pc_->isChecked());
+    emulation->addRow(follow);
+
+    auto* appearance = page(ui("Appearance"), QStyle::SP_DesktopIcon);
+    auto* appearance_fields = section(appearance, ui("Calculator"));
+    auto* skins = new QComboBox(&dialog);
+    skins->setObjectName("preferences-skin");
+    populate_skin_choices(skins);
     auto* auto_skin = new QCheckBox(ui("Automatically match skin to ROM"), &dialog);
     auto_skin->setObjectName(QStringLiteral("preferences-auto-skin"));
     auto_skin->setChecked(automatic_skin_);
-    general->addRow(auto_skin);
-    auto* scale_form = page(ui("Scaling"), QStyle::SP_DesktopIcon);
+    appearance_fields->addRow(auto_skin);
+    appearance_fields->addRow(ui("Skin"), skins);
+    const auto fill_shortcuts = [&] {
+        skins->setEnabled(!auto_skin->isChecked());
+        auto path = skins->currentData().toString();
+        if (auto_skin->isChecked()) {
+            path = skin_path_;
+            if (observation().loaded)
+                path = match_rom_skin(rom_identity_, source_,
+                                      test_mode_ ? std::string{}
+                                                 : acquired_rom_family(rom_identity_.sha256))
+                           .path;
+        }
+        try {
+            const auto scheme =
+                path == skin_path_ ? keyboard_layout_ : load_skin(path).keyboard_layout;
+            const auto ref =
+                scheme == keyboard_layout_
+                    ? hotkey_profile_
+                    : settings.value(QStringLiteral("input/layout/") + scheme).toString();
+            populate_hotkeys(shortcuts, scheme, ref);
+        } catch (const std::exception&) {
+            shortcuts->clear();
+        }
+    };
+    connect(skins, &QComboBox::currentIndexChanged, &dialog, fill_shortcuts);
+    connect(auto_skin, &QCheckBox::toggled, &dialog, fill_shortcuts);
+    fill_shortcuts();
+    auto* palette_choice = new QComboBox(&dialog);
+    palette_choice->setObjectName("preferences-lcd-colors");
+    for (const auto& item : display_.palettes())
+        palette_choice->addItem(item.name, item.id);
+    palette_choice->setCurrentIndex(palette_choice->findData(display_.selected));
+    appearance_fields->addRow(ui("LCD colors"), palette_choice);
+    auto* backlight = new QCheckBox(ui("Backlight"), &dialog);
+    backlight->setObjectName("preferences-backlight");
+    const bool original_light = backlight_action_->isChecked();
+    backlight->setChecked(original_light);
+    backlight->setEnabled(backlight_action_->isEnabled());
+    appearance_fields->addRow(backlight);
+    auto* scale_form = section(appearance, ui("Scaling"));
+    scale_form->parentWidget()->setObjectName("scaling-section");
     const auto program_font = [this] {
         if (!observation().loaded)
             return ProgramFont{};
@@ -3099,8 +3213,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     auto* scaling = new QComboBox(&dialog);
     scaling->setObjectName("pixel-scaling");
-    scaling->addItems({ui("Pixel coverage"), ui("Nearest neighbor"), ui("Bilinear"),
-                       ui("Sharp pixels"), QStringLiteral("Smoothstep"), QStringLiteral("Scale2x"),
+    scaling->addItems({ui("Pixel coverage"), ui("Nearest neighbor"), ui("Sharp pixels"),
+                       QStringLiteral("Smoothstep"), QStringLiteral("Scale2x"),
                        QStringLiteral("Scale3x")});
     scaling->setCurrentIndex(int(pixels::filter()));
     scale_form->addRow(ui("Scaling algorithm"), scaling);
@@ -3114,6 +3228,16 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     for (auto* sample : {lcd_sample, glyph_sample})
         connect(scaling, &QComboBox::currentIndexChanged, sample, &ScalingPreview::select);
 
+    auto* battery = section(appearance, ui("Battery"));
+    std::function<void()> apply_battery;
+    if (battery_action_->isEnabled())
+        apply_battery = battery_fields(battery->parentWidget(), battery);
+    else {
+        auto* disabled = new QComboBox(&dialog);
+        disabled->addItem(ui("No ROM"));
+        disabled->setEnabled(false);
+        battery->addRow(ui("Battery type"), disabled);
+    }
     auto* status = page(ui("Status bar"), QStyle::SP_FileDialogListView);
     const std::array fields{std::pair{model_status_, ui("Processor")},
                             std::pair{profile_status_, ui("Machine profile")},
@@ -3188,14 +3312,20 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog,
             [&] { preview_status(); });
     preview_status();
-    auto* connection = page(ui("&Storage and connectivity")
-                                .remove(QRegularExpression(QStringLiteral("\\(&[A-Za-z]\\)")))
-                                .remove(QLatin1Char('&')),
-                            QStyle::SP_DriveNetIcon);
+    auto* media = page(ui("&Storage and connectivity")
+                           .remove(QRegularExpression(QStringLiteral("\\(&[A-Za-z]\\)")))
+                           .remove(QLatin1Char('&')),
+                       QStyle::SP_DriveNetIcon);
+    auto* connection = section(media, ui("Link"));
     auto* auto_acceleration = new QCheckBox(ui("Accelerate link transfers"), &dialog);
     auto_acceleration->setChecked(auto_accelerate_link_);
     connection->addRow(auto_acceleration);
-    auto* storage = page(ui("Storage"), QStyle::SP_DriveHDIcon);
+    auto* storage = section(media, ui("Storage"));
+    auto* live_refresh = storage_panel_->findChild<QCheckBox*>("storage-auto-refresh");
+    auto* refresh_files = new QCheckBox(ui("Auto refresh"), &dialog);
+    refresh_files->setObjectName("preferences-auto-refresh");
+    refresh_files->setChecked(live_refresh->isChecked());
+    storage->addRow(refresh_files);
     auto* sizes = new QComboBox(&dialog);
     sizes->addItems(
         {ui("Binary units (KiB, MiB)"), ui("Decimal units (KB, MB)"), ui("Exact bytes")});
@@ -3315,6 +3445,10 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     lock_keys->setObjectName(QStringLiteral("disable-playback-keys"));
     lock_keys->setChecked(lock_playback_keys_);
     macros_page->addRow(lock_keys);
+    auto* illustrated = new QCheckBox(ui("Show skin keys in macro preview"), &dialog);
+    illustrated->setObjectName("macro-skin-keys");
+    illustrated->setChecked(settings.value("macro/skin-keys", false).toBool());
+    macros_page->addRow(illustrated);
     lock_keys->setToolTip(ui("Blocks mouse and keyboard input during playback. Use Stop in the "
                              "toolbar to interrupt the macro."));
     nav->item(nav->count() - 1)->setIcon(editor_icon(palette(), ToolIcon::macro));
@@ -3362,6 +3496,38 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         try {
+            if (auto_skin->isChecked()) {
+                if (!automatic_skin_)
+                    use_automatic_skin();
+            } else if (const auto path = skins->currentData().toString();
+                       !path.isEmpty() && (automatic_skin_ || path != skin_path_)) {
+                select_manual_skin(path);
+            }
+            update_skin_checks();
+            if (const auto ref = shortcuts->currentData().toString();
+                !ref.isEmpty() && ref != hotkey_profile_)
+                select_hotkeys(ref, true);
+            if (auto* choice = layout_choice->currentData().value<QAction*>())
+                choice->trigger();
+            if (separate->isChecked() != split_display_ &&
+                (layout_choice->currentIndex() == 0 ||
+                 separate->isChecked() != split_display_before))
+                set_split_display(separate->isChecked());
+            for (std::size_t i = 0; i < angles.size(); ++i)
+                if (angles[i]->currentData().toInt() != rotations_[i] && !angles[i]->isHidden())
+                    set_rotation(int(i), angles[i]->currentData().toInt());
+            speed_->setCurrentIndex(rate->currentIndex());
+            if (const auto id = palette_choice->currentData().toString(); id != display_.selected)
+                select_lcd_palette(id);
+            if (backlight->isEnabled() && backlight->isChecked() != original_light &&
+                backlight->isChecked() != backlight_action_->isChecked())
+                toggle_backlight();
+            follow_pc_->setChecked(follow->isChecked());
+            if (!test_mode_)
+                settings.setValue("window/follow-pc", follow->isChecked());
+            live_refresh->setChecked(refresh_files->isChecked());
+            if (apply_battery)
+                apply_battery();
             preview_status(true);
             auto_accelerate_link_ = auto_acceleration->isChecked();
             runtime_.set_host_acceleration(auto_accelerate_link_);
@@ -3376,11 +3542,6 @@ void CalculatorWindow::preferences(const QString& editor_language) {
             lock_playback_keys_ = lock_keys->isChecked();
             log_level_ = LogLevel(severity->currentIndex());
             rebuild_log();
-            const bool changed_auto = automatic_skin_ != auto_skin->isChecked();
-            automatic_skin_ = auto_skin->isChecked();
-            if (automatic_skin_ && changed_auto)
-                use_automatic_skin();
-            update_skin_checks();
             if (!test_mode_) {
                 settings.setValue(QStringLiteral("startup/reopen"), reopen->isChecked());
                 settings.setValue(QStringLiteral("storage/size-style"), storage_size_style_);
@@ -3388,13 +3549,15 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                 settings.setValue(QStringLiteral("recording/fps"), gif_fps_);
                 settings.setValue(QStringLiteral("recording/scale"), gif_scale_);
                 settings.setValue(QStringLiteral("macro/lock-input"), lock_playback_keys_);
+                settings.setValue("macro/skin-keys", illustrated->isChecked());
                 settings.setValue(QStringLiteral("log/level"), int(log_level_));
                 store_preferences();
             }
             save_colors(draft);
             pixels::filter() = pixels::Filter(scaling->currentIndex());
             if (!test_mode_)
-                settings.setValue("display/pixelScaling", scaling->currentIndex());
+                settings.setValue("display/pixelScaling",
+                                  scaling->currentIndex() + (scaling->currentIndex() >= 2 ? 1 : 0));
             for (auto* widget : QApplication::allWidgets()) {
                 if (dynamic_cast<Screen*>(widget))
                     widget->update();
@@ -3530,37 +3693,107 @@ void CalculatorWindow::rebuild_recent() {
 
 // Conversion is a host-only operation. It does not need a ROM, and locking
 // the source prevents copying a live writable attachment behind its back.
+namespace {
+QString image_destination(QWidget* parent, const QString& title, const QString& initial,
+                          bool vhd_allowed) {
+    const auto raw = ui("SD image (*.img)");
+    const auto vhd = ui("Fixed VHD (*.vhd)");
+    QFileDialog picker(parent, title, initial, vhd_allowed ? raw + ";;" + vhd : raw);
+    picker.setAcceptMode(QFileDialog::AcceptSave);
+    // Confirmation must name the actual file, after the selected type is applied.
+    picker.setOption(QFileDialog::DontConfirmOverwrite);
+    const auto bind_name = [&](const QString& path, const QString& filter) {
+        return sd_image_name(path, filter == vhd);
+    };
+    QObject::connect(&picker, &QFileDialog::filterSelected, &picker, [&](const QString& filter) {
+        const auto files = picker.selectedFiles();
+        if (!files.isEmpty() && !QFileInfo(files.front()).isDir())
+            picker.selectFile(bind_name(files.front(), filter));
+    });
+    while (picker.exec() == QDialog::Accepted) {
+        const auto path = bind_name(picker.selectedFiles().first(), picker.selectedNameFilter());
+        if (!QFileInfo::exists(path))
+            return path;
+        if (QMessageBox::question(
+                parent, title, ui("Replace %1?").arg(QDir::toNativeSeparators(path)),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+            return path;
+    }
+    return {};
+}
+struct ImageOutput {
+    QString target;
+    QTemporaryDir stage;
+    std::filesystem::path temporary;
+    QFileInfo previous;
+    explicit ImageOutput(const QString& path)
+        : target(path), stage(QFileInfo(path).absolutePath() + "/.emu98-XXXXXX"), previous(path) {
+        if (!stage.isValid())
+            throw Fault(stage.errorString().toStdString());
+        temporary =
+            std::filesystem::path(stage.filePath(QFileInfo(path).fileName()).toStdU16String());
+        if (previous.exists()) {
+            (void)previous.size();
+            (void)previous.lastModified();
+        }
+        validate();
+    }
+    void validate() const {
+        const QFileInfo current(target);
+        if (current.exists() != previous.exists() || current.size() != previous.size() ||
+            current.lastModified() != previous.lastModified())
+            throw Fault(ui("The file has changed. Reopen it or use Save as.").toStdString());
+        FileSdImage::check_export_target(std::filesystem::path(target.toStdU16String()));
+    }
+    void commit() const {
+        validate();
+        std::filesystem::rename(temporary, std::filesystem::path(target.toStdU16String()));
+    }
+};
+} // namespace
 void CalculatorWindow::convert_sd_image() {
     const auto source =
         QFileDialog::getOpenFileName(this, ui("Convert SD image…"), file_dialog_directory(),
                                      ui("SD images (*.img *.bin *.vhd);;All files (*)"));
     if (source.isEmpty())
         return;
-    QString filter = ui("SD image (*.img)");
-    const auto initial = QFileInfo(source).absolutePath() + QStringLiteral("/") +
-                         QFileInfo(source).completeBaseName() + QStringLiteral("-converted.img");
-    auto destination = QFileDialog::getSaveFileName(this, ui("Convert SD image…"), initial,
-                                                    ui("SD image (*.img)") + QStringLiteral(";;") +
-                                                        ui("Fixed VHD (*.vhd)"),
-                                                    &filter, QFileDialog::DontConfirmOverwrite);
+    const auto initial = QFileInfo(source).absolutePath() + "/" +
+                         QFileInfo(source).completeBaseName() + "-converted.img";
+    const auto destination = image_destination(this, ui("Convert SD image…"), initial, true);
     if (destination.isEmpty())
         return;
-    if (QFileInfo(destination).suffix().isEmpty())
-        destination +=
-            filter == ui("Fixed VHD (*.vhd)") ? QStringLiteral(".vhd") : QStringLiteral(".img");
-    if (QFileInfo(destination).suffix().compare(QStringLiteral("vhd"), Qt::CaseInsensitive) == 0 &&
-        QMessageBox::question(this, ui("SD card"),
-                              ui("A fixed VHD reserves its full capacity on disk. Continue?")) !=
-            QMessageBox::Yes)
+    if (QFileInfo(source) == QFileInfo(destination)) {
+        QMessageBox::warning(this, ui("SD card"), ui("Choose a different output file."));
         return;
+    }
     try {
-        const WaitCursor busy;
-        FileSdImage::convert(std::filesystem::path(source.toStdU16String()),
-                             std::filesystem::path(destination.toStdU16String()));
-        note(ui("SD image converted and verified."));
-        QMessageBox::information(this, ui("SD card"), ui("SD image converted and verified."));
-    } catch (const std::exception& error) {
-        QMessageBox::warning(this, ui("SD card"), localized_error(error.what()));
+        const auto output = std::make_shared<ImageOutput>(destination);
+        if (destination.endsWith(".vhd", Qt::CaseInsensitive) &&
+            QMessageBox::question(
+                this, ui("SD card"),
+                ui("A fixed VHD reserves its full capacity on disk. Continue?")) !=
+                QMessageBox::Yes)
+            return;
+        new BackgroundTask(
+            statusBar(), ui("Converting SD image"), QDir::toNativeSeparators(destination),
+            [source, output](const auto& progress) {
+                FileSdImage::convert(std::filesystem::path(source.toStdU16String()),
+                                     output->temporary, progress);
+            },
+            [this, output](bool cancelled, const QString& error) {
+                if (cancelled)
+                    return;
+                try {
+                    if (!error.isEmpty())
+                        throw Fault(error.toStdString());
+                    output->commit();
+                    note(ui("SD image converted and verified."));
+                } catch (const std::exception& e) {
+                    QMessageBox::warning(this, ui("SD card"), localized_error(e.what()));
+                }
+            });
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, ui("SD card"), localized_error(e.what()));
     }
 }
 
@@ -3571,27 +3804,64 @@ bool CalculatorWindow::save_sd() {
         set_running(running);
         return false;
     }
-    auto path = QFileDialog::getSaveFileName(this, ui("Export SD image…"), file_dialog_directory(),
-                                             ui("SD image (*.img)"), nullptr,
-                                             QFileDialog::DontConfirmOverwrite);
+    const auto path =
+        image_destination(this, ui("Export SD image…"), file_dialog_directory(), false);
     bool ok = false;
     if (!path.isEmpty()) {
-        if (QFileInfo(path).suffix().isEmpty())
-            path += QStringLiteral(".img");
         try {
+            if (observation().sd_file_backed) {
+                const auto target = std::make_shared<ImageOutput>(path);
+                storage_busy(true);
+                storage_panel_->set_available(false);
+                resume_after_storage_ = running;
+                try {
+                    new BackgroundTask(
+                        statusBar(), ui("Exporting…"), QDir::toNativeSeparators(path),
+                        [this, target](const auto& progress) {
+                            runtime_.call([&](Session& session) {
+                                const auto* sd = session.machine().sd();
+                                if (!sd || !sd->present() || sd->busy())
+                                    throw Fault("SD card is unavailable or transferring");
+                                sd->export_file_image(target->temporary, progress);
+                            });
+                        },
+                        [this, target](bool cancelled, const QString& error) {
+                            QString issue = error;
+                            if (!cancelled && error.isEmpty()) {
+                                try {
+                                    target->commit();
+                                    runtime_.call([](Session& session) {
+                                        session.machine().mark_sd_saved();
+                                    });
+                                    note(ui("Exported a new SD image."));
+                                } catch (const std::exception& e) {
+                                    issue = localized_error(e.what());
+                                }
+                            }
+                            storage_busy(false);
+                            if (!issue.isEmpty())
+                                QMessageBox::warning(this, ui("Export refused"), issue);
+                        });
+                } catch (...) {
+                    storage_busy(false);
+                    throw;
+                }
+                return true;
+            }
+            const ImageOutput output(path);
             runtime_.call([&](Session& session) {
                 const auto* sd = session.machine().sd();
                 if (!sd || !sd->present() || sd->busy())
                     throw Fault("SD card is unavailable or transferring");
-                if (sd->file_backed()) {
-                    sd->export_file_image(std::filesystem::path(path.toStdU16String()));
-                } else if (const auto* sparse = sd->sparse_image()) {
-                    sparse->save_raw(std::filesystem::path(path.toStdU16String()));
+                if (const auto* sparse = sd->sparse_image()) {
+                    sparse->save_raw(output.temporary);
                 } else {
-                    write_new(path, sd->image());
+                    write_export(QString::fromStdU16String(output.temporary.u16string()),
+                                 sd->image());
                 }
-                session.machine().mark_sd_saved();
             });
+            output.commit();
+            runtime_.call([](Session& session) { session.machine().mark_sd_saved(); });
             note(ui("Exported a new SD image."));
             ok = true;
         } catch (const std::exception& error) {
@@ -3618,8 +3888,7 @@ bool CalculatorWindow::confirm_sd_discard() {
         return true;
     const auto answer = QMessageBox::warning(
         this, ui("Unsaved SD card"),
-        ui("The virtual SD card has changed. Export it before replacing or closing it? The "
-           "original image is never overwritten."),
+        ui("The virtual SD card has changed. Export it before replacing or closing it?"),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     if (answer == QMessageBox::Save)
         return save_sd();
@@ -3669,6 +3938,7 @@ void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
     set_running(false);
     try {
         std::filesystem::path backing_path;
+        std::shared_ptr<ImageOutput> output;
         u64 capacity = 0;
         if (mode == SdAction::choose) {
             const auto chosen = choose_sd_action(supplied);
@@ -3697,20 +3967,14 @@ void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
             if (index < 0 || index > 11)
                 throw Fault("Invalid card capacity");
             capacity = u64{16} * 1024 * 1024 << unsigned(index);
-            QString filter = ui("SD image (*.img)");
-            const auto path = QFileDialog::getSaveFileName(
-                this, ui("Create formatted SD card"), file_dialog_directory(),
-                ui("SD image (*.img)") + QStringLiteral(";;") + ui("Fixed VHD (*.vhd)"), &filter,
-                QFileDialog::DontConfirmOverwrite);
+            const auto path = image_destination(this, ui("Create formatted SD card"),
+                                                file_dialog_directory(), true);
             if (path.isEmpty()) {
                 set_running(running);
                 return;
             }
-            auto filename = path;
-            if (QFileInfo(filename).suffix().isEmpty())
-                filename += filter == ui("Fixed VHD (*.vhd)") ? QStringLiteral(".vhd")
-                                                              : QStringLiteral(".img");
-            backing_path = std::filesystem::path(filename.toStdU16String());
+            output = std::make_shared<ImageOutput>(path);
+            backing_path = std::filesystem::path(path.toStdU16String());
         } else if (mode != SdAction::eject) {
             const auto path = supplied.isEmpty()
                                   ? QFileDialog::getOpenFileName(
@@ -3735,30 +3999,64 @@ void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
             set_running(running);
             return;
         }
-        const WaitCursor busy;
         release_inputs();
-        if (mode == SdAction::create)
-            FileSdImage::create(backing_path, capacity);
-        auto file = backing_path.empty()
-                        ? nullptr
-                        : FileSdImage::open(backing_path, mode != SdAction::readonly);
-        const auto size = file ? file->size() : 0;
-        runtime_.call([&](Session& session) {
-            if (file)
-                session.configure_file_sd(std::move(file));
-            else
-                session.configure_sd({}, false);
-        });
-        storage_panel_->invalidate();
-        storage_panel_->set_sd_filename(
-            QString::fromStdU16String(backing_path.filename().u16string()));
-        note(mode == SdAction::eject
-                 ? ui("SD card ejected.")
-                 : ui("SD card inserted (%1).")
-                       .arg(QLocale(active_language())
-                                .formattedDataSize(qint64(size), 0, QLocale::DataSizeIecFormat)));
-        update_actions();
-        refresh();
+        const auto attach = [this, backing_path, mode] {
+            auto file = backing_path.empty()
+                            ? nullptr
+                            : FileSdImage::open(backing_path, mode != SdAction::readonly);
+            const auto size = file ? file->size() : 0;
+            runtime_.call([&](Session& session) {
+                if (file)
+                    session.configure_file_sd(std::move(file));
+                else
+                    session.configure_sd({}, false);
+            });
+            storage_panel_->invalidate();
+            storage_panel_->set_sd_filename(
+                QString::fromStdU16String(backing_path.filename().u16string()));
+            note(mode == SdAction::eject
+                     ? ui("SD card ejected.")
+                     : ui("SD card inserted (%1).")
+                           .arg(QLocale(active_language())
+                                    .formattedDataSize(qint64(size), 0,
+                                                       QLocale::DataSizeIecFormat)));
+            update_actions();
+            refresh();
+        };
+        if (mode == SdAction::create) {
+            const auto path = QString::fromStdU16String(backing_path.u16string());
+            output->validate();
+            storage_busy(true);
+            storage_panel_->set_available(false);
+            resume_after_storage_ = running;
+            try {
+                new BackgroundTask(
+                    statusBar(), ui("Creating SD image"), QDir::toNativeSeparators(path),
+                    [capacity, output](const auto& progress) {
+                        FileSdImage::create(output->temporary, capacity, progress);
+                    },
+                    [this, output, attach](bool cancelled, const QString& error) {
+                        QString issue = error;
+                        if (!cancelled && error.isEmpty()) {
+                            try {
+                                output->commit();
+                                attach();
+                            } catch (const std::exception& e) {
+                                issue = localized_error(e.what());
+                            }
+                        }
+                        storage_busy(false);
+                        if (!issue.isEmpty())
+                            QMessageBox::warning(this, ui("SD card"), issue);
+                    });
+            } catch (...) {
+                storage_busy(false);
+                throw;
+            }
+            return;
+        }
+        const WaitCursor busy;
+        attach();
     } catch (const std::exception& error) {
         QMessageBox::warning(this, ui("SD card"), localized_error(error.what()));
     }
@@ -3771,8 +4069,8 @@ bool CalculatorWindow::confirm_discard() {
         return true;
     const auto answer = QMessageBox::warning(
         this, ui("Unsaved virtual flash"),
-        ui("This calculator's virtual flash has changed. Export a new copy before closing "
-           "or replacing it? The original backup will not be written."),
+        ui("This calculator's virtual flash has changed. Export it before closing or replacing "
+           "it?"),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     if (answer == QMessageBox::Save)
         return save_flash();
@@ -3783,8 +4081,7 @@ bool CalculatorWindow::save_flash() {
     const bool running = observation().running;
     set_running(false);
     const auto path = QFileDialog::getSaveFileName(this, ui("Export a new flash copy"),
-                                                   file_dialog_directory(), ui("Flash (*.bin)"),
-                                                   nullptr, QFileDialog::DontConfirmOverwrite);
+                                                   file_dialog_directory(), ui("Flash (*.bin)"));
     bool ok = false;
     if (!path.isEmpty()) {
         try {
@@ -3795,7 +4092,7 @@ bool CalculatorWindow::save_flash() {
                 const auto image = machine.flash_image();
                 return std::vector<u8>(image.begin(), image.end());
             });
-            write_new(path, bytes);
+            write_export(path, bytes);
             runtime_.call([](Session& session) { session.mark_flash_saved(); });
             note(ui("Exported a new virtual flash copy."));
             ok = true;
@@ -3813,7 +4110,7 @@ void CalculatorWindow::save_state_file(const QString& path) {
         throw Fault("Disconnect the virtual cable before saving a state");
     if (observation().running)
         throw Fault(ui("Pause emulation before saving a state").toStdString());
-    write_new(path, runtime_.call([](Session& session) { return session.save_snapshot(); }));
+    write_export(path, runtime_.call([](Session& session) { return session.save_snapshot(); }));
 }
 
 void CalculatorWindow::load_state_file(const QString& path) {
@@ -3841,11 +4138,10 @@ void CalculatorWindow::restore_state(std::vector<u8> bytes) {
 void CalculatorWindow::save_state() {
     const bool running = observation().running;
     set_running(false);
-    QFileDialog dialog(this, ui("Save new calculator state"), file_dialog_directory());
+    QFileDialog dialog(this, ui("Save calculator state"), file_dialog_directory());
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setNameFilter(ui("Emu98 state (*.e98state)"));
     dialog.setDefaultSuffix(QStringLiteral("e98state"));
-    dialog.setOption(QFileDialog::DontConfirmOverwrite);
     if (dialog.exec() == QDialog::Accepted) {
         try {
             const WaitCursor busy;
@@ -3992,17 +4288,17 @@ void CalculatorWindow::dispatch_file_drop(QDropEvent& event, const QPoint& globa
 
 void CalculatorWindow::save_screen() {
     const auto screenshot = rendered().copy();
-    const auto path =
-        QFileDialog::getSaveFileName(this, ui("Save LCD screenshot"), file_dialog_directory(),
-                                     ui("PNG (*.png)"), nullptr, QFileDialog::DontConfirmOverwrite);
+    const auto path = QFileDialog::getSaveFileName(this, ui("Save LCD screenshot"),
+                                                   file_dialog_directory(), ui("PNG (*.png)"));
     if (!path.isEmpty()) {
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-            QMessageBox::critical(this, ui("Export refused"),
-                                  ui("Output already exists or cannot be opened."));
-        } else if (!screenshot.save(&file, "PNG") || !file.flush()) {
-            file.close();
-            file.remove();
+        try {
+            FileSdImage::check_export_target(std::filesystem::path(path.toStdU16String()));
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, ui("Export refused"), localized_error(error.what()));
+            return;
+        }
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || !screenshot.save(&file, "PNG") || !file.commit()) {
             QMessageBox::critical(this, ui("Export failed"), ui("Could not write PNG."));
         }
     }
@@ -4024,16 +4320,14 @@ void CalculatorWindow::toggle_gif() {
     if (!observation().loaded || storage_dialog_active_ || import_future_)
         return;
     const auto path = QFileDialog::getSaveFileName(
-        this, ui("Record LCD GIF…"), file_dialog_directory(), QStringLiteral("GIF (*.gif)"),
-        nullptr, QFileDialog::DontConfirmOverwrite);
+        this, ui("Record LCD GIF…"), file_dialog_directory(), QStringLiteral("GIF (*.gif)"));
     if (path.isEmpty())
         return;
-    if (QFileInfo::exists(path)) {
-        QMessageBox::critical(this, ui("Export refused"),
-                              ui("Output already exists or cannot be opened."));
-        return;
-    }
-    gif_path_ = path;
+    gif_path_ = QFileInfo(path);
+    // Remember what the user agreed to replace, even for a long recording.
+    (void)gif_path_.exists();
+    (void)gif_path_.size();
+    (void)gif_path_.lastModified();
     gif_.emplace(unsigned(gif_scale_));
     gif_delay_ = u16(100 / gif_fps_);
     gif_warned_ = false;
@@ -4097,10 +4391,14 @@ void CalculatorWindow::stop_gif(const QString& reason) {
     auto recording = std::move(*gif_);
     gif_.reset();
     update_gif_action();
-    auto target = gif_path_;
+    auto target = gif_path_.filePath();
     for (;;) {
         try {
-            write_new(target, recording.finish());
+            const QFileInfo current(target);
+            if (current.exists() && (!gif_path_.exists() || gif_path_.size() != current.size() ||
+                                     gif_path_.lastModified() != current.lastModified()))
+                throw Fault(ui("The file has changed. Reopen it or use Save as.").toStdString());
+            write_export(target, recording.finish());
             note((reason + QLatin1Char(' ') + ui("GIF saved.")).trimmed());
             break;
         } catch (const std::exception& error) {
@@ -4114,15 +4412,19 @@ void CalculatorWindow::stop_gif(const QString& reason) {
             if (response == QMessageBox::Discard)
                 break;
             if (response == QMessageBox::Save) {
-                const auto path = QFileDialog::getSaveFileName(
-                    this, ui("Save as…"), target, QStringLiteral("GIF (*.gif)"), nullptr,
-                    QFileDialog::DontConfirmOverwrite);
-                if (!path.isEmpty())
+                const auto path = QFileDialog::getSaveFileName(this, ui("Save as…"), target,
+                                                               QStringLiteral("GIF (*.gif)"));
+                if (!path.isEmpty()) {
                     target = path;
+                    gif_path_ = QFileInfo(path);
+                    (void)gif_path_.exists();
+                    (void)gif_path_.size();
+                    (void)gif_path_.lastModified();
+                }
             }
         }
     }
-    gif_path_.clear();
+    gif_path_ = QFileInfo{};
 }
 
 void CalculatorWindow::browse_storage() {
@@ -4284,7 +4586,9 @@ void CalculatorWindow::import_files(std::string directory, std::optional<bool> m
     set_running(false);
     const auto paths = QFileDialog::getOpenFileNames(
         this, ui("Import native calculator files"), file_dialog_directory(),
-        main_memory.value_or(false) ? QStringLiteral("G1M (*.g1m *.G1M)") : ui("All files (*)"));
+        main_memory.value_or(false)
+            ? QStringLiteral("G1M / G2M (*.g1m *.G1M *.g1r *.G1R *.g2m *.G2M *.g2r *.G2R)")
+            : ui("All files (*)"));
     set_running(running);
     if (!paths.isEmpty())
         import_paths(paths, std::move(directory), main_memory);
@@ -4299,17 +4603,13 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
     const auto target =
         directory.empty() ? ui("Storage memory") : QString::fromStdString(directory);
     try {
-        if (paths.size() > 16)
-            throw Fault(ui("Select at most 16 files").toStdString());
         std::vector<StorageFile> files;
         files.reserve(std::size_t(paths.size()));
-        const auto limit = observation().usb_mass_storage ? Session::export_byte_limit : 128 * 1024;
-        std::size_t total = 0;
+        const auto limit =
+            observation().usb_mass_storage ? Session::export_byte_limit : native_storage_capacity;
         for (const auto& path : paths) {
-            auto bytes = load_bytes(path, limit);
-            if (bytes.size() > Session::export_byte_limit - total)
-                throw Fault("Storage import exceeds transaction size limit");
-            total += bytes.size();
+            auto bytes =
+                load_bytes(path, is_main_archive(path) ? std::numeric_limits<u32>::max() : limit);
             files.push_back({QFileInfo(path).fileName().toStdString(), std::move(bytes)});
         }
         QDialog preview(this);
@@ -4323,11 +4623,9 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
             (observation().profile.id == gii_sh4a.id ||
              observation().profile.id == giii_sh4a_research.id) &&
             rom_identity_.board != BoardVariant::fd10_pro &&
-            std::ranges::all_of(paths, [](const auto& path) {
-                return path.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive);
-            });
+            std::ranges::all_of(paths, [](const auto& path) { return is_main_archive(path); });
         if (requested_main.value_or(false) && !offer_main)
-            throw Fault("Select G1M archives for main memory.");
+            throw Fault("Select G1M or G2M archives for main memory.");
         QComboBox* destination = nullptr;
         if (offer_main) {
             destination = new QComboBox(&preview);
@@ -4347,14 +4645,17 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         list->setSelectionMode(QAbstractItemView::NoSelection);
         list->setSpacing(5);
         list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        std::set<std::pair<u8, std::string>> names;
+        std::set<std::pair<std::string, std::string>> names;
         std::vector<StorageFile> current;
         if (offer_main) {
             current = runtime_.call(
                 [](Session& session) { return session.machine().main_memory_files(); });
+            names.emplace("$GLOBAL", "SETUP");
+            names.emplace("$GLOBAL", "ALPHAMEM");
             for (const auto& file : current)
                 if (editable_g1m_file(file))
-                    names.emplace(file.data[68], file.name.substr(0, file.name.size() - 4));
+                    for (const auto& record : inspect_g1m_records(file.data))
+                        names.emplace(record.folder, record.name);
         }
         for (const auto& file : files) {
             const auto filename = QString::fromStdString(file.name);
@@ -4404,34 +4705,34 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                 field(ui("Internal name"), metadata.internal_name);
                 field(ui("Build date"), metadata.date);
                 info->addLayout(details);
-            } else if (filename.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive)) {
+            } else if (is_main_archive(filename)) {
 
                 line->setAlignment(artwork, Qt::AlignTop);
                 try {
                     const auto records = inspect_g1m_records(file.data);
                     artwork->setObjectName(QStringLiteral("g1m-program-icon"));
                     QStringList categories;
-                    for (const auto type : {1, 5, 6, 7}) {
-                        const auto number = std::ranges::count(records, type, &G1mRecord::type);
-                        if (number)
-                            categories << (type == 1   ? ui("BASIC programs: %1")
-                                           : type == 5 ? QStringLiteral("LIST × %1")
-                                           : type == 6 ? QStringLiteral("MAT × %1")
-                                                       : QStringLiteral("PICTURE × %1"))
-                                              .arg(number);
-                    }
+                    std::map<QString, int> counts;
+                    for (const auto& record : records)
+                        ++counts[g1m_category(record)];
+                    for (const auto& [category, number] : counts)
+                        categories << (category == QStringLiteral("PROGRAM")
+                                           ? ui("BASIC programs: %1").arg(number)
+                                           : category + QStringLiteral(" × %1").arg(number));
                     auto* count = new QLabel(categories.join(QStringLiteral("   ")), row);
                     count->setObjectName(QStringLiteral("g1m-program-count"));
+                    count->setTextFormat(Qt::PlainText);
+                    count->setWordWrap(true);
                     info->addWidget(count);
                     auto* details = new QGridLayout;
                     details->setColumnStretch(0, 1);
                     details->setVerticalSpacing(2);
                     int index = 0;
                     for (const auto& record : records) {
-                        auto* label = new QLabel(g1m_label(record.type, record.name), row);
+                        auto* label = new QLabel(g1m_label(record), row);
                         label->setTextFormat(Qt::PlainText);
                         details->addWidget(label, index, 0);
-                        if (offer_main && !names.emplace(record.type, record.name).second) {
+                        if (offer_main && !names.emplace(record.folder, record.name).second) {
                             auto* warning = new QLabel(ui("Name conflict"), row);
                             details->addWidget(warning, index, 1);
                             warning->setVisible(destination->currentIndex() == 1);
@@ -4664,115 +4965,118 @@ class BatteryCurve final : public QWidget {
 };
 } // namespace
 
+std::function<void()> CalculatorWindow::battery_fields(QWidget* panel, QFormLayout* form) {
+    const auto profile = observation().profile;
+    const auto [pack, code] = runtime_.call([](Session& s) {
+        auto& m = s.machine();
+        return std::pair(m.battery(), m.adc_input(m.profile.battery_channel));
+    });
+
+    auto* kind = new QComboBox(panel);
+    kind->setObjectName(QStringLiteral("battery-type"));
+    constexpr int raw_input = 3;
+    kind->addItems({ui("Off (always full)"), ui("Alkaline"), ui("Nickel-metal hydride (NiMH)"),
+                    ui("Manual ADC input")});
+    kind->setCurrentIndex(pack.kind == Battery::manual && code != profile.battery_adc ? raw_input
+                                                                                      : pack.kind);
+    form->addRow(ui("Battery type"), kind);
+    auto* curve = new BatteryCurve(panel);
+    form->addRow(curve);
+    const auto field = [&](const QString& label, const QString& name, int low, int high, int value,
+                           const QString& suffix) {
+        auto* box = new QSpinBox(panel);
+        box->setObjectName(name);
+        box->setRange(low, high);
+        box->setValue(value);
+        box->setSuffix(suffix);
+        form->addRow(label, box);
+        return box;
+    };
+    const int percent = int((pack.charge_ppm + 5000) / 10000);
+    auto* charge = field(ui("Remaining charge"), QStringLiteral("battery-charge"), 0, 100, percent,
+                         QStringLiteral(" %"));
+    auto* capacity = field(ui("Rated capacity"), QStringLiteral("battery-capacity"), 1, 10000,
+                           pack.capacity_mah, QStringLiteral(" mAh"));
+    auto* load = field(ui("Average current"), QStringLiteral("battery-load"), 1, 1000, pack.load_ma,
+                       QStringLiteral(" mA"));
+    auto* voltage = new QLabel(panel);
+    form->addRow(ui("Voltage per cell"), voltage);
+    auto* input = field(ui("ADC channel %1").arg(profile.battery_channel),
+                        QStringLiteral("battery-adc"), 0, 1023, code, {});
+    curve->setToolTip(ui("Discharge follows emulated time. Voltage is an estimate. The "
+                         "OS checks the battery and may switch off at low voltage."));
+    const auto settings = [=] {
+        const int index = kind->currentIndex();
+        if (index == raw_input || index == 0)
+            return Battery{};
+        return Battery{u8(index),
+                       charge->value() == percent ? pack.charge_ppm : u32(charge->value()) * 10000u,
+                       u16(capacity->value()), u16(load->value())};
+    };
+    const auto update_curve = [=] {
+        const auto next = settings();
+        if (next.kind == Battery::manual)
+            return;
+        curve->show_pack(next);
+        voltage->setText(QLocale(active_language()).toString(next.millivolts() / 1000.0, 'f', 3) +
+                         QStringLiteral(" V"));
+        input->setValue(next.adc_code(profile.battery_adc));
+    };
+    const auto update_form = [=] {
+        const bool automatic = settings().kind != Battery::manual;
+        form->setRowVisible(curve, automatic);
+        for (auto* f : {charge, capacity, load})
+            form->setRowVisible(f, automatic);
+        form->setRowVisible(voltage, automatic);
+
+        form->setRowVisible(input, kind->currentIndex() != 0);
+        input->setReadOnly(automatic);
+        update_curve();
+        if (panel->isWindow())
+            panel->adjustSize();
+    };
+    connect(kind, &QComboBox::currentIndexChanged, panel, [=](int index) {
+        if (index == Battery::alkaline || index == Battery::nimh)
+            capacity->setValue(index == pack.kind       ? int(pack.capacity_mah)
+                               : index == Battery::nimh ? 800
+                                                        : 1200);
+        else
+            input->setValue(index == 0 ? profile.battery_adc : code);
+        update_form();
+    });
+    for (auto* field_box : {charge, capacity, load})
+        connect(field_box, &QSpinBox::valueChanged, panel, update_curve);
+    update_form();
+    return [this, settings, input, pack, code] {
+        if (!battery_action_->isEnabled())
+            return;
+        const auto next = settings();
+        if (next != pack || input->value() != code)
+            runtime_.call([next, raw = u16(input->value())](Session& s) {
+                auto& m = s.machine();
+                if (next.kind == Battery::manual)
+                    m.set_adc_input(m.profile.battery_channel, raw);
+                else
+                    m.set_battery(next);
+            });
+        refresh();
+    };
+}
 void CalculatorWindow::edit_battery() {
     if (!battery_action_->isEnabled())
         return;
     try {
-        const auto profile = observation().profile;
-        const auto [pack, code] = runtime_.call([](Session& s) {
-            auto& m = s.machine();
-            return std::pair(m.battery(), m.adc_input(m.profile.battery_channel));
-        });
         QDialog dialog(this);
         dialog.setWindowTitle(ui("Battery") + QStringLiteral(" - Emu98"));
         auto* form = new QFormLayout(&dialog);
-        auto* kind = new QComboBox(&dialog);
-        kind->setObjectName(QStringLiteral("battery-type"));
-        constexpr int raw_input = 3;
-        kind->addItems({ui("Off (always full)"), ui("Alkaline"), ui("Nickel-metal hydride (NiMH)"),
-                        ui("Manual ADC input")});
-        kind->setCurrentIndex(
-            pack.kind == Battery::manual && code != profile.battery_adc ? raw_input : pack.kind);
-        form->addRow(ui("Battery type"), kind);
-        auto* curve = new BatteryCurve(&dialog);
-        form->addRow(curve);
-        const auto field = [&](const QString& label, const QString& name, int low, int high,
-                               int value, const QString& suffix) {
-            auto* box = new QSpinBox(&dialog);
-            box->setObjectName(name);
-            box->setRange(low, high);
-            box->setValue(value);
-            box->setSuffix(suffix);
-            form->addRow(label, box);
-            return box;
-        };
-        const int percent = int((pack.charge_ppm + 5000) / 10000);
-        auto* charge = field(ui("Remaining charge"), QStringLiteral("battery-charge"), 0, 100,
-                             percent, QStringLiteral(" %"));
-        auto* capacity = field(ui("Rated capacity"), QStringLiteral("battery-capacity"), 1, 10000,
-                               pack.capacity_mah, QStringLiteral(" mAh"));
-        auto* load = field(ui("Average current"), QStringLiteral("battery-load"), 1, 1000,
-                           pack.load_ma, QStringLiteral(" mA"));
-        auto* voltage = new QLabel(&dialog);
-        form->addRow(ui("Voltage per cell"), voltage);
-        auto* input = field(ui("ADC channel %1").arg(profile.battery_channel),
-                            QStringLiteral("battery-adc"), 0, 1023, code, {});
-        auto* note = new QLabel(ui("Discharge follows emulated time. Voltage is an estimate. The "
-                                   "OS checks the battery and may switch off at low voltage."),
-                                &dialog);
-        note->setWordWrap(true);
-        note->setMinimumWidth(365);
-        form->addRow(note);
-        const auto settings = [&] {
-            const int index = kind->currentIndex();
-            if (index == raw_input || index == 0)
-                return Battery{};
-            return Battery{u8(index),
-                           charge->value() == percent ? pack.charge_ppm
-                                                      : u32(charge->value()) * 10000u,
-                           u16(capacity->value()), u16(load->value())};
-        };
-        const auto update_curve = [&] {
-            const auto next = settings();
-            if (next.kind == Battery::manual)
-                return;
-            curve->show_pack(next);
-            voltage->setText(
-                QLocale(active_language()).toString(next.millivolts() / 1000.0, 'f', 3) +
-                QStringLiteral(" V"));
-            input->setValue(next.adc_code(profile.battery_adc));
-        };
-        const auto update_form = [&] {
-            const bool automatic = settings().kind != Battery::manual;
-            form->setRowVisible(curve, automatic);
-            for (auto* f : {charge, capacity, load})
-                form->setRowVisible(f, automatic);
-            form->setRowVisible(voltage, automatic);
-            form->setRowVisible(note, automatic);
-            form->setRowVisible(input, kind->currentIndex() != 0);
-            input->setReadOnly(automatic);
-            update_curve();
-            dialog.adjustSize();
-        };
-        connect(kind, &QComboBox::currentIndexChanged, &dialog, [&](int index) {
-            if (index == Battery::alkaline || index == Battery::nimh)
-                capacity->setValue(index == pack.kind       ? int(pack.capacity_mah)
-                                   : index == Battery::nimh ? 800
-                                                            : 1200);
-            else
-                input->setValue(index == 0 ? profile.battery_adc : code);
-            update_form();
-        });
-        for (auto* field_box : {charge, capacity, load})
-            connect(field_box, &QSpinBox::valueChanged, &dialog, update_curve);
+        const auto apply = battery_fields(&dialog, form);
         auto* buttons =
             new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
         connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         form->addRow(buttons);
-        update_form();
-        if (dialog.exec() == QDialog::Accepted && battery_action_->isEnabled()) {
-            const auto next = settings();
-            if (next != pack || input->value() != code)
-                runtime_.call([next, raw = u16(input->value())](Session& s) {
-                    auto& m = s.machine();
-                    if (next.kind == Battery::manual)
-                        m.set_adc_input(m.profile.battery_channel, raw);
-                    else
-                        m.set_battery(next);
-                });
-            refresh();
-        }
+        if (dialog.exec() == QDialog::Accepted)
+            apply();
     } catch (const std::exception& error) {
         QMessageBox::warning(this, ui("Battery"), localized_error(error.what()));
     }
@@ -4857,6 +5161,7 @@ void CalculatorWindow::restore_preferences() {
         splitDockWidget(lcd_dock_, keypad_dock_, Qt::Vertical);
         split_layout_needs_sizing_ = true;
     }
+    follow_pc_->setChecked(settings.value("window/follow-pc", true).toBool());
     const auto index = speed_->findData(settings.value(QStringLiteral("window/speed"), 100));
     if (index >= 0)
         speed_->setCurrentIndex(index);
@@ -4924,7 +5229,7 @@ void CalculatorWindow::store_preferences() {
 }
 
 void CalculatorWindow::closeEvent(QCloseEvent* event) {
-    if (import_future_ || storage_dialog_active_) {
+    if (import_future_ || storage_dialog_active_ || findChild<QWidget*>("background-task")) {
         event->ignore();
         return;
     }

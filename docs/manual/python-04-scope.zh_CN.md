@@ -18,6 +18,8 @@ for i in [3, 7]:
 print(i)  # 7
 ```
 
+推导式和生成器表达式有自己的迭代变量。在 `i = 12` 之后执行 `a = [i*i for i in range(3)]`，得到 `[0, 1, 4]`，外围的 `i` 仍为 12。改用 `for i in range(3):` 逐项追加到列表，循环结束后外围的 `i` 就是 2。
+
 <a id="section-2"></a>
 
 ## 4.2. 名称的绑定
@@ -35,6 +37,8 @@ print(read(True))  # 12
 ```
 
 调用 `read(False)` 将读取未绑定的局部变量。即使模块已经将 `x` 绑定到 7，也不会再向模块查找。
+
+在 fx-9860GIII OS 3.50 上，`read(False)` 的异常类型为 `NameError`，消息为 `local variable referenced before assignment`。这里条件是一个形参，须到调用时才知道它的值。若直接在定义中把 `if flag:` 改为 `if False:`，该版本的编译器会略去这个常量假分支，其中的赋值不再建立局部名称，函数反而读到全局值 7。
 
 <a id="section-3"></a>
 
@@ -102,6 +106,24 @@ b = counter(9)
 print(a(), b(), a())  # 5 10 6
 ```
 
+同一次调用产生的多个函数还可以共享一个绑定。这里 `read` 和 `add` 都引用外层形参 `total`。只有 `add` 给它赋新值，因而只有这个函数需要 `nonlocal` 声明。
+
+```python
+def meter(total):
+    def read():
+        return total
+    def add(value):
+        nonlocal total
+        total += value
+    return read, add
+
+read, add = meter(10)
+add(4)
+print(read())  # 14
+```
+
+`meter` 返回时，`total` 的绑定由两个内层函数共同保留。把 `read` 或 `add` 赋给另一个名称也不会另建计数。再调用一次 `meter` 才会产生另一组独立的函数和计数。
+
 <a id="section-5"></a>
 
 ## 4.5. 自由变量
@@ -132,6 +154,8 @@ print([f() for f in b])  # [0, 1, 2]
 
 发生异常时，解释器从当前帧开始查找适用的异常处理器。当前帧没有处理器时，异常沿调用链向外传播。离开受保护的语句组时仍执行相应的 `finally` 子句。详细规则见[异常](python-09-errors.zh_CN.md)。
 
+帧在一次调用的执行期间才参与异常处理器的选择。闭包虽然能取得外围函数保存的名称，调用它时，控制仍沿当前的调用链转移。例如一个函数在 `try` 中创建并返回另一个函数，调用者稍后才执行返回的函数。此时创建者的 `try` 已经结束，无法接收这次调用引发的异常。
+
 <a id="section-7"></a>
 
 ## 4.7. 动态执行代码
@@ -151,3 +175,15 @@ print(base["scale"])             # 2
 第一条动态语句从局部字典 `row` 中读到 `x`，从全局字典 `base` 中读到 `scale`，把 `y` 写入 `row`。增加局部的 `scale` 后，第二次查找在局部字典中就能完成。如果只给出一个字典，则两种查找使用同一个命名空间。
 
 代码块中的 `global` 声明只作用于同一次编译的代码。包含动态语句的外层函数不会因此改变名称的绑定规则。关于文件、单条命令和求值表达式接受的输入形式，参见[顶层组件](python-toplevel.zh_CN.md)。
+
+在 fx-9860GIII OS 3.50 的普通函数中，不给 `eval` 传入命名空间时，字符串中的名称无法直接访问当前函数的形参。即使形参和模块全局变量同名，二者也可有不同的值。可将必要的名称作为字典条目明确传入。
+
+```python
+level = 3
+def levels(level):
+    return level, eval("level"), eval("level", {"level": level})
+
+print(levels(8))  # (8, 3, 8)
+```
+
+第一个表达式在 `levels` 的帧中求值，第二个表达式在动态代码中查到模块的绑定，第三个表达式读取传入的字典。`locals()` 同样不列出这个帧中的形参，见 [locals](python-11-builtins.zh_CN.md#api-locals)。

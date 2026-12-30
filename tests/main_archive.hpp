@@ -33,8 +33,29 @@ inline StorageFile mixed() {
     return select_program_archive(files, choices);
 }
 
+inline StorageFile extended() {
+    // G2 records in the same batch as G1 data. These are synthetic,
+    // independently populated type, folder, group and name fields.
+    auto vector = numeric(6, "MAT_A", 7);
+    vector.data[8] = u8(~0x62);
+    vector.data[21] = 1;
+    std::copy_n("VCT", 3, vector.data.begin() + 32);
+    std::copy_n("VCT", 3, vector.data.begin() + 60);
+    const std::array<u8, 12> text{'H', 'E', 'L', 'L', 'O'};
+    auto str = detail::program_archive("STR12", text);
+    str.data[8] = u8(~0x62);
+    str.data[21] = 1;
+    std::copy_n("STRING 12", 9, str.data.begin() + 32);
+    std::fill_n(str.data.begin() + 52, 8, u8{0});
+    std::copy_n("main", 4, str.data.begin() + 52);
+    str.data[68] = 4;
+    const std::array files{vector, str};
+    const std::array choices{ProgramSelection{0, 0, "VCT_A"}, ProgramSelection{1, 0, "STR12"}};
+    return select_program_archive(files, choices);
+}
+
 inline void transfer(Session session) {
-    const std::array files{mixed()};
+    const std::array files{mixed(), extended()};
     session.import_main_programs(files);
     const auto assert_value = [&](const std::string& id, const std::string& expected) {
         const auto array = session.machine().debug_basic_array(id);
@@ -77,7 +98,8 @@ inline void transfer(Session session) {
     const auto exists = [&](std::string_view name) {
         return std::ranges::find(live, name, &StorageFile::name) != live.end();
     };
-    if (exists("1LIST1.g1m") || exists("MAT_A.g1m") || !exists("MIX.g1m") || !exists("PICT1.g1m"))
+    if (exists("1LIST1.g1m") || exists("MAT_A.g1m") || !exists("MIX.g1m") || !exists("PICT1.g1m") ||
+        !exists("VCT_A.g2m") || !exists("STR12.g2m"))
         throw Fault("Mixed G1M replacement or deletion changed unrelated records");
 }
 } // namespace main_archive_tests

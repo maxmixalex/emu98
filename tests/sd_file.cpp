@@ -358,8 +358,33 @@ void convert_media(const std::filesystem::path& dir) {
     const auto [root, data] = insert_host_file(raw);
     const std::array<u8, 4> tail{1, 2, 3, 4};
     host_write(raw, size - tail.size(), tail);
+    {
+        const auto inserted = FileSdImage::open(raw, false);
+        rejects([&] { FileSdImage::check_export_target(raw); });
+        check(inserted->size() == size, "Checking an output path leaves the attachment usable");
+    }
+    FileSdImage::check_export_target(raw);
     const auto identity = FileSdImage::open(raw, false)->digest();
-    FileSdImage::convert(raw, vhd);
+    for (const u64 stop : {size / 2, size + size / 2, 2 * size + size / 2}) {
+        bool cancelled = false;
+        rejects([&] {
+            FileSdImage::convert(raw, vhd, [&](u64 done, u64 total) {
+                check(total == 3 * size, "Conversion progress total");
+                if (done >= stop) {
+                    cancelled = true;
+                    throw Fault("Cancelled");
+                }
+            });
+        });
+        check(cancelled && !std::filesystem::exists(vhd),
+              "Cancelled conversion cleans partial output");
+    }
+    u64 progress = 0;
+    FileSdImage::convert(raw, vhd, [&](u64 done, u64 total) {
+        check(done >= progress && total == 3 * size && done <= total, "Conversion progress");
+        progress = done;
+    });
+    check(progress == 3 * size, "Conversion verifies output before completion");
     FileSdImage::convert(vhd, restored);
     auto a = FileSdImage::open(raw, false);
     auto b = FileSdImage::open(vhd, false);

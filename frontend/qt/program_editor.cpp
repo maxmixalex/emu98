@@ -207,7 +207,16 @@ bool confirm_project(QWidget& parent, const QString& entry, const python_project
 Bytes as_bytes(QString text, const Bytes& original) {
     const auto raw =
         QByteArrayView(reinterpret_cast<const char*>(original.data()), qsizetype(original.size()));
-    if (raw.contains("\r\n"))
+    // Match VS Code's text buffer builder: each CRLF is one line break,
+    // bare CR counts with CRLF, and LF wins ties.
+    const auto cr = raw.count('\r');
+    const auto lf = raw.count('\n') - raw.count("\r\n");
+    bool windows_eol = cr > lf;
+#ifdef Q_OS_WIN
+    if (!cr && !lf)
+        windows_eol = true;
+#endif
+    if (windows_eol)
         text.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
     if (raw.startsWith("\xef\xbb\xbf"))
         text.prepend(QChar::ByteOrderMark);
@@ -393,6 +402,12 @@ class ProgramEditor final : public QMainWindow {
         observe();
         if (!path.isEmpty())
             guard([&] { load(path, source, line); });
+        else if (!source.isEmpty() && !busy_ && discard()) {
+            modules_.reset();
+            assign(true, Place::untitled, {}, {}, "example.py", {}, 0);
+            editor_->setPlainText(source);
+            update_title();
+        }
         editor_->setFocus();
     }
 
@@ -886,16 +901,32 @@ class ProgramEditor final : public QMainWindow {
         if (!editor_->sync_external())
             return false;
         QString path = path_;
-        as = as || place_ == Place::untitled;
+        const bool renamed =
+            place_ == Place::local && is_text(path_) && name_->text() != saved_name_;
+        as = as || place_ == Place::untitled || renamed;
         if (as) {
             auto initial = place_ == Place::local
                                ? path_
                                : QDir(file_dialog_directory())
                                      .filePath(name_->text() + (python_ ? "" : ".g1m"));
+            if (renamed) {
+                auto filename = QFileInfo(name_->text()).fileName();
+                if (filename.isEmpty() || filename == "." || filename == "..")
+                    throw Fault(ui("Choose a matching program file extension.").toStdString());
+                if (python_ && !is_script(filename))
+                    filename += ".py";
+                if (!python_ && !filename.endsWith(".bas", Qt::CaseInsensitive))
+                    filename += ".bas";
+                initial = QFileInfo(path_).dir().filePath(filename);
+            }
             QFileDialog dialog(this, ui("Save as…"), initial,
                                python_ ? "Python (*.py)" : "CASIO BASIC (*.g1m);;BASIC (*.bas)");
             dialog.setAcceptMode(QFileDialog::AcceptSave);
-            dialog.setDefaultSuffix(python_ ? "py" : "g1m");
+            if (!python_ && initial.endsWith(".bas", Qt::CaseInsensitive))
+                dialog.selectNameFilter("BASIC (*.bas)");
+            dialog.setDefaultSuffix(python_                                         ? "py"
+                                    : initial.endsWith(".bas", Qt::CaseInsensitive) ? "bas"
+                                                                                    : "g1m");
             connect(&dialog, &QFileDialog::filterSelected, this, [&dialog](const QString& filter) {
                 dialog.setDefaultSuffix(filter.contains("*.bas")  ? "bas"
                                         : filter.contains("*.py") ? "py"
@@ -939,9 +970,11 @@ class ProgramEditor final : public QMainWindow {
         path_ = path;
         place_ = target;
         original_ = std::move(file);
-        if (python_ && as) {
-            name_->setText(base(path));
-            editor_->set_source_path(language_path());
+        if (is_text(path) && as) {
+            name_->setText(python_ ? base(path)
+                                   : QFileInfo(path).completeBaseName().left(8).toUpper());
+            if (python_)
+                editor_->set_source_path(language_path());
         }
         saved_name_ = name_->text();
         saved_text_ = editor_->toPlainText();
@@ -1455,13 +1488,13 @@ class ProgramEditor final : public QMainWindow {
         if (python_ ? graph_modules_ != graph_modules_available() : glyph_rom_ != glyph_rom())
             configure_language();
         new_python_->setVisible(allow_python);
-        if (allow_python && mode_->count() == 1)
+        if ((allow_python || python_) && mode_->count() == 1)
             mode_->addItem("CASIO Python");
-        else if (!allow_python && mode_->count() == 2)
+        else if (!allow_python && !python_ && mode_->count() == 2)
             mode_->removeItem(1);
         // Preserve unsaved local source across ROM switches. An incompatible
         // machine must never silently relabel Python as BASIC or receive it.
-        mode_->setCurrentIndex(python_ ? (allow_python ? 1 : -1) : 0);
+        mode_->setCurrentIndex(python_ ? 1 : 0);
         const bool ok =
             obs.loaded && (!python_ || allow_python) && !blocked() && !obs.examination_mode;
         if (armed_ && (!obs.loaded || rom_ != owner_.source_)) {

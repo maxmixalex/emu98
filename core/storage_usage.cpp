@@ -181,7 +181,7 @@ std::optional<StorageContents> storage_contents(std::span<const u8> flash,
             continue;
         }
         const auto name = decode_storage_component(entry.name, 12);
-        if (!name || !entry.size || entry.size > 768u * 1024u ||
+        if (!name || !entry.size || entry.size > native_storage_capacity ||
             !expected
                  .emplace(Path{dir, *name},
                           CatalogFile{entry.directory.empty() ? entry.name

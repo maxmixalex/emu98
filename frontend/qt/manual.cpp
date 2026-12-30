@@ -1,4 +1,9 @@
 #include "manual.hpp"
+#include "workbench.hpp"
+#include <QMouseEvent>
+#include <QHelpEvent>
+#include <QTextFrame>
+#include <QToolButton>
 #include "signature_help.hpp"
 #include <QClipboard>
 #include <QToolTip>
@@ -143,7 +148,7 @@ QList<Topic> pages(const QString& language) {
 // Render a clean copy at print resolution. A live screenshot could show held keys,
 // a rotated or detached keyboard, or private information on the display.
 using KeyImages = QHash<QString, QImage>;
-KeyImages illustrate(QWidget* window, const QString& html) {
+KeyImages illustrate(QWidget* window) {
     KeyImages result;
     QImage artwork;
     auto* body = window->findChild<QWidget*>(QStringLiteral("calculator-body"));
@@ -159,13 +164,10 @@ KeyImages illustrate(QWidget* window, const QString& html) {
         print->render(&artwork, QPoint(), QRegion(), QWidget::DrawChildren);
         body = print.get();
     }
-    const QRegularExpression key(QStringLiteral("<code>([^<]+)</code>"));
-    auto matches = key.globalMatch(html);
-    while (matches.hasNext()) {
-        const auto id = matches.next().captured(1);
-        auto* button = body->findChild<QPushButton*>(QStringLiteral("key-") + id);
-        if (!button || result.contains(id) || button->size().isEmpty())
+    for (auto* button : body->findChildren<QPushButton*>()) {
+        if (!button->objectName().startsWith("key-") || button->size().isEmpty())
             continue;
+        const auto id = button->objectName().mid(4);
         if (!print) {
             result.insert(id, button->grab().toImage());
             continue;
@@ -176,8 +178,10 @@ KeyImages illustrate(QWidget* window, const QString& html) {
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
         painter.setBrush(Qt::white);
-        const auto radius = cap.height() * 0.22;
-        painter.drawRoundedRect(QRectF(cap.rect()), radius, radius);
+        const auto mask = print->key_outline(button);
+        if (mask.isEmpty())
+            continue;
+        painter.drawPath(mask);
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
         painter.drawImage(cap.rect(), artwork, button->geometry());
         painter.end();
@@ -351,19 +355,40 @@ class Manual final : public QDialog {
         reader = new QTextBrowser(splitter);
         reader->setObjectName(QStringLiteral("manual-page"));
         reader->setOpenLinks(false);
+        auto* surface = reader->viewport();
+        surface->setMouseTracking(true);
+        surface->installEventFilter(this);
+        snippet_actions = new QWidget(surface);
+        snippet_actions->setObjectName("manual-code-actions");
+        auto* actions = new QHBoxLayout(snippet_actions);
+        actions->setContentsMargins(1, 1, 1, 1);
+        actions->setSpacing(2);
+        const auto code_tool = [&](const char* name, ToolIcon icon) {
+            auto* button = new QToolButton(snippet_actions);
+            button->setObjectName(QString::fromLatin1(name));
+            button->setIcon(editor_icon(palette(), icon));
+            button->setAutoRaise(true);
+            actions->addWidget(button);
+            return button;
+        };
+        copy_snippet = code_tool("manual-copy-code", ToolIcon::copy);
+        open_snippet = code_tool("manual-open-code", ToolIcon::program);
+        connect(copy_snippet, &QToolButton::clicked, this, [this] {
+            QApplication::clipboard()->setText(current_snippet);
+            QToolTip::showText(QCursor::pos(), ui("Copied"), copy_snippet);
+        });
+        connect(open_snippet, &QToolButton::clicked, this, [this] {
+            if (auto* owner = calculator())
+                owner->open_program_editor({}, current_snippet);
+        });
+        snippet_actions->hide();
+        connect(reader->verticalScrollBar(), &QScrollBar::valueChanged, snippet_actions,
+                &QWidget::hide);
+        connect(reader->horizontalScrollBar(), &QScrollBar::valueChanged, snippet_actions,
+                &QWidget::hide);
         // Only generated topic links can navigate this browser. Keep the
         // native tree, history and search selection on the same page.
         connect(reader, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
-            if (url.scheme() == "copy-code") {
-                bool valid = false;
-                const int example_index = url.path().toInt(&valid);
-                const auto& snippets = std::as_const(examples)[reader->document()];
-                if (valid && example_index >= 0 && example_index < snippets.size()) {
-                    QApplication::clipboard()->setText(snippets.at(example_index));
-                    QToolTip::showText(QCursor::pos(), ui("Copied"), reader);
-                }
-                return;
-            }
             if (!url.isRelative() || url.path() != url.fileName())
                 return;
             for (int i = 0; i < topics.size(); ++i) {
@@ -490,17 +515,12 @@ class Manual final : public QDialog {
         }
     }
     void refresh_skin(bool preserve = true) {
-        auto* host = parentWidget();
-        while (host && host->parentWidget())
-            host = host->parentWidget();
-        auto labels = topics.value(0).html;
-        static const QRegularExpression key("<kbd>([^<]+)</kbd>");
-        for (const auto& topic : std::as_const(topics)) {
-            auto matches = key.globalMatch(topic.html);
-            while (matches.hasNext())
-                labels += QStringLiteral("<code>%1</code>").arg(matches.next().captured(1));
-        }
-        keys = illustrate(host, labels);
+        keys = skin_key_images(parentWidget());
+        tips.clear();
+        if (auto* owner = calculator())
+            for (const auto* button : owner->findChildren<QPushButton*>())
+                if (button->objectName().startsWith("key-"))
+                    tips.insert(button->objectName().mid(4), button->toolTip());
         render_page(preserve);
     }
 
@@ -509,7 +529,84 @@ class Manual final : public QDialog {
     }
 
   private:
-    QHash<QTextDocument*, QStringList> examples;
+    CalculatorWindow* calculator() const {
+        for (auto* w = parentWidget(); w; w = w->parentWidget())
+            if (auto* owner = dynamic_cast<CalculatorWindow*>(w))
+                return owner;
+        return nullptr;
+    }
+    struct Example {
+        QString source;
+        bool runnable;
+    };
+    QHash<QTextDocument*, QList<Example>> examples;
+    QHash<QString, QString> tips;
+    QWidget* snippet_actions = nullptr;
+    QToolButton *copy_snippet = nullptr, *open_snippet = nullptr;
+    QString current_snippet;
+    QPoint scroll_offset() const {
+        return {reader->horizontalScrollBar()->value(), reader->verticalScrollBar()->value()};
+    }
+    void hover_code(QPoint point) {
+        auto* doc = reader->document();
+        const auto it = examples.constFind(doc);
+        if (it != examples.cend()) {
+            qsizetype i = 0;
+            for (auto* frame : doc->rootFrame()->childFrames()) {
+                const auto* table = qobject_cast<const QTextTable*>(frame);
+                if (!table || table->rows() != 1 || table->columns() != 2 ||
+                    table->format().cellPadding() != 6)
+                    continue;
+                if (i >= it.value().size())
+                    break;
+                const auto& entry = it.value().at(i++);
+                const auto rect = doc->documentLayout()
+                                      ->frameBoundingRect(frame)
+                                      .translated(-scroll_offset())
+                                      .toAlignedRect();
+                if (!rect.contains(point))
+                    continue;
+                current_snippet = entry.source;
+                open_snippet->setVisible(entry.runnable);
+                snippet_actions->adjustSize();
+                snippet_actions->move(
+                    std::max(0, std::min(rect.right(), reader->viewport()->width()) -
+                                    snippet_actions->width() - 4),
+                    std::max(0, std::min(std::max(0, rect.top() + 3),
+                                         rect.bottom() - snippet_actions->height())));
+                snippet_actions->show();
+                snippet_actions->raise();
+                return;
+            }
+        }
+        snippet_actions->hide();
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (reader && watched == reader->viewport() && snippet_actions) {
+            if (event->type() == QEvent::ToolTip) {
+                auto* help = static_cast<QHelpEvent*>(event);
+                auto* doc = reader->document();
+                const int pos =
+                    doc->documentLayout()->hitTest(help->pos() + scroll_offset(), Qt::ExactHit);
+                if (pos >= 0 && doc->characterAt(pos) == QChar::ObjectReplacementCharacter) {
+                    QTextCursor c(doc);
+                    c.setPosition(pos);
+                    c.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+                    const auto id = c.charFormat().toImageFormat().name().mid(4);
+                    auto tip = tips.value(id);
+                    if (tip.isEmpty())
+                        tip = id;
+                    QToolTip::showText(help->globalPos(), tip, reader->viewport());
+                    return true;
+                }
+            }
+            if (event->type() == QEvent::MouseMove)
+                hover_code(static_cast<QMouseEvent*>(event)->position().toPoint());
+            else if (event->type() == QEvent::Leave || event->type() == QEvent::Resize)
+                snippet_actions->hide();
+        }
+        return QDialog::eventFilter(watched, event);
+    }
     QString python_examples(QTextDocument* doc, const QString& html) {
         static const QRegularExpression sample(
             R"re(<div class="highlight-(python|text)"><pre>(.*?)</pre>\s*</div>)re",
@@ -537,14 +634,12 @@ class Manual final : public QDialog {
             result +=
                 QStringLiteral(
                     "<table width=\"100%\" cellpadding=\"6\" cellspacing=\"0\" bgcolor=\"%1\"><tr>"
-                    "<td style=\"border:none;border-left:3px solid %6\"><pre "
-                    "style=\"margin:0;color:%2;background-color:%1;%7\">%5</pre></td>"
-                    "<td width=\"44\" valign=\"top\" align=\"right\" style=\"border:none\">"
-                    "<a style=\"color:%2\" href=\"copy-code:%3\">%4</a></td></tr></table>")
-                    .arg(color(Ink::background), color(Ink::text), QString::number(list.size()),
-                         ui("Copy").toHtmlEscaped(), syntax, color(Ink::inlay_background),
-                         ink_style(Ink::text, language).css());
-            list.append(raw);
+                    "<td style=\"border:none;border-left:3px solid %4\"><pre "
+                    "style=\"margin:0;color:%2;background-color:%1;%5\">%3</pre></td>"
+                    "<td width=\"58\" style=\"border:none\"></td></tr></table>")
+                    .arg(color(Ink::background), color(Ink::text), syntax,
+                         color(Ink::inlay_background), ink_style(Ink::text, language).css());
+            list.append(Example{raw, match.captured(1) == "python"});
         }
         return result + html.mid(last_end);
     }
@@ -596,6 +691,7 @@ class Manual final : public QDialog {
         for (int i = 0; i < documents.size(); ++i) {
             if (documents[i] != heading.document())
                 continue;
+            snippet_actions->hide();
             if (reader->document() != documents[i])
                 reader->setDocument(documents[i]);
             for (auto* parent = items.at(i)->parent(); parent; parent = parent->parent())
@@ -876,6 +972,7 @@ class Manual final : public QDialog {
         for (int i = 0; i < items.size(); ++i)
             if (items.at(i)->isExpanded())
                 expanded.insert(i);
+        snippet_actions->hide();
         examples.clear();
         contents->clear();
         items.clear();
@@ -1002,6 +1099,10 @@ class Manual final : public QDialog {
         options->setText(ui("Options"));
         find_on_page->setText(ui("Search"));
         copy->setText(ui("Copy"));
+        copy_snippet->setToolTip(ui("Copy"));
+        open_snippet->setToolTip(ui("Open in program editor"));
+        for (auto* b : {copy_snippet, open_snippet})
+            b->setAccessibleName(b->toolTip());
         larger->setText(ui("Zoom in"));
         smaller->setText(ui("Zoom out"));
         tabs->setTabText(0, ui("Contents"));
@@ -1038,6 +1139,11 @@ class Manual final : public QDialog {
 };
 } // namespace
 
+QHash<QString, QImage> skin_key_images(QWidget* window) {
+    while (window && !dynamic_cast<CalculatorWindow*>(window))
+        window = window->parentWidget();
+    return window ? illustrate(window) : KeyImages{};
+}
 void update_manual_colors() {
     for (auto* widget : QApplication::topLevelWidgets())
         if (auto* manual = dynamic_cast<Manual*>(widget))

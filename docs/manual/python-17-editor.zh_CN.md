@@ -21,7 +21,7 @@
 | 调整字号 | Ctrl+滚轮 |
 | 还原默认字号 | Ctrl+0 |
 
-保存下列脚本，以 `draw_string` 为例检查一次完整的函数调用。在第二行 `cp.` 后请求补全，选择 `draw_string`。在括号内移动光标，逐个越过逗号，对照高亮的形参与各个实参。
+导入语句决定了成员补全的起点。下例中的 `cp` 是 `casioplot` 的别名。在第二行输入 `cp.` 后，可以从成员中选择 `draw_string`。光标在调用的圆括号内时，签名提示会标出当前实参所对应的形参。
 
 ```python
 import casioplot as cp
@@ -50,7 +50,7 @@ def read_label(code):
 print(read_label(1), read_label(3))
 ```
 
-字典查找可能没有对应值。提前返回会在调用字符串方法之前处理这一情形。可以对照赋值处和调用处的悬停信息。要查看两次调用的实际结果，在条件判断处设置断点，每次暂停时查看 `label`。最终输出为 `a ?`。
+`labels.get(code)` 可能得到字符串，也可能因为缺少这个键而得到 `None`。鼠标悬停在赋值行的 `label` 上可以查看这两种可能。在 `return label.lower()` 处，前面的分支已经排除了 `None`，可以直接调用字符串的 `lower` 方法。程序的两次调用分别得到 `"a"` 和 `"?"`。
 
 <a id="section-3"></a>
 
@@ -64,6 +64,8 @@ print(read_label(1), read_label(3))
 
 在 **设置 → 编辑器 → Python** 中启用行内类型提示。在 **配色方案** 中打开当前 CASIO Python 方案，设置类型提示的前景、背景和字形。提示随分析结果更新，不参与复制、查找或程序发送。
 
+行内提示用于说明推断结果。例如 `count = 3` 中的 `count` 属于整数，`avg = total / count` 中的 `avg` 通常为浮点数，即使输入的两个整数恰好整除也是如此。把显示的类型抄成 `count: int = 3` 会改变源文件的语法，机内解释器对变量注解的限制见[运行时限制](python-16-types.zh_CN.md#section-3)。
+
 <a id="section-5"></a>
 
 ## 模块名补全
@@ -73,6 +75,8 @@ print(read_label(1), read_label(3))
 模块别名决定调用时的写法。执行 `import math as m` 后，在 `m.` 后请求成员补全。执行 `from math import sqrt` 后，可直接键入 `sqrt(`。新模块与入口脚本存入同一目录后，编辑器才能按目录查找相邻文件。若名称在编辑器内可解析而在机内运行失败，对照类型声明和[传输范围](python-10-modules.zh_CN.md#section-4)检查实现文件。
 
 选用 Graph 35+E II 的 ROM 时，输入 `forw` 可得到来自海龟绘图模块的 `forward` 候选。接受自动导入项后，编辑器加入 `from turtle import forward`，并在插入点补全函数名。未加载 ROM 时也提供这些机型专用模块。加载 fx-9750GIII 或 fx-9860GIII 的 ROM 后，候选范围随相应机型的库调整。
+
+同一个名称还可以有多种来源。`from math import sqrt as root` 在当前位置绑定 `root`，它是可以直接调用的函数。`import math as root` 则绑定模块，须写 `root.sqrt(9)`。改变导入方法以后，用 F12 查项目内的定义，或用 F1 查内置函数的参数，可以区分当前名称代表的对象。
 
 <a id="section-6"></a>
 

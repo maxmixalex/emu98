@@ -16,31 +16,69 @@
 
 [Python 教程](python-tutorial.zh_CN.md)
 
-[准备测量数据](python-tutorial.zh_CN.md#section-1)
-
 [1. 首次运行](python-intro.zh_CN.md)
 
-[1.1. 计算一个时间间隔](python-intro.zh_CN.md#section-1) · [1.2. 改变输入](python-intro.zh_CN.md#section-2) · [1.3. 练习](python-intro.zh_CN.md#section-3)
+[1.1. 分钟和秒](python-intro.zh_CN.md#section-1) · [1.2. 名称与赋值](python-intro.zh_CN.md#section-2) · [1.3. 依次处理若干个数](python-intro.zh_CN.md#section-3) · [1.4. 保存中间结果](python-intro.zh_CN.md#section-4)
 
-[2. 数值和字符串](python-arithmetic.zh_CN.md)
+[2. 使用解释器](python-interpreter.zh_CN.md)
 
-[2.1. 测量周期](python-arithmetic.zh_CN.md#section-1) · [2.2. 由数值构造标签](python-arithmetic.zh_CN.md#section-2) · [2.3. 练习](python-arithmetic.zh_CN.md#section-3)
+[2.1. 在提示符后输入命令](python-interpreter.zh_CN.md#section-1) · [2.2. 从文件读入程序](python-interpreter.zh_CN.md#section-2) · [2.3. 程序结束以后](python-interpreter.zh_CN.md#section-3) · [2.4. 文件的表示](python-interpreter.zh_CN.md#section-4)
 
-[3. 条件、循环和输入检查](python-decisions.zh_CN.md)
+[3. 数、字符串和列表](python-arithmetic.zh_CN.md)
 
-[3.1. 筛选数据](python-decisions.zh_CN.md#section-1) · [3.2. 输入检查](python-decisions.zh_CN.md#section-2) · [3.3. 练习](python-decisions.zh_CN.md#section-3)
+[3.1. 整数与浮点数](python-arithmetic.zh_CN.md#section-1) · [3.2. 用字符表示数据](python-arithmetic.zh_CN.md#section-2) · [3.3. 可以改变的序列](python-arithmetic.zh_CN.md#section-3) · [3.4. 两个名称和一个列表](python-arithmetic.zh_CN.md#section-4)
 
-[4. 组织数据](python-data.zh_CN.md)
+[4. 控制流程](python-decisions.zh_CN.md)
 
-[4.1. 列表与元组](python-data.zh_CN.md#section-1) · [4.2. 用字典统计各组频数](python-data.zh_CN.md#section-2) · [4.3. 练习](python-data.zh_CN.md#section-3)
+[4.1. if 语句](python-decisions.zh_CN.md#section-1) · [4.2. for 和 range](python-decisions.zh_CN.md#section-2) · [4.3. while 语句](python-decisions.zh_CN.md#section-3) · [4.4. 提前结束循环](python-decisions.zh_CN.md#section-4) · [4.5. 条件如何组合](python-decisions.zh_CN.md#section-5)
 
-[5. 函数和模块](python-functions.zh_CN.md)
+[5. 定义函数](python-functions.zh_CN.md)
 
-[5.1. 给一段计算命名](python-functions.zh_CN.md#section-1) · [5.2. 导入计算模块](python-functions.zh_CN.md#section-2) · [5.3. 练习](python-functions.zh_CN.md#section-3)
+[5.1. 形参、实参和返回值](python-functions.zh_CN.md#section-1) · [5.2. 默认值和关键字实参](python-functions.zh_CN.md#section-2) · [5.3. 修改传入的对象](python-functions.zh_CN.md#section-3) · [5.4. 函数也可以作实参](python-functions.zh_CN.md#section-4) · [5.5. 传递一组参数](python-functions.zh_CN.md#section-5)
 
-[6. 绘制测量结果](python-draw.zh_CN.md)
+[6. 数据结构](python-data.zh_CN.md)
 
-[6.1. 选择比例尺](python-draw.zh_CN.md#section-1) · [6.2. 检查显示范围](python-draw.zh_CN.md#section-2) · [6.3. 练习](python-draw.zh_CN.md#section-3)
+[6.1. 把列表用作栈](python-data.zh_CN.md#section-1) · [6.2. 元组、解包和推导式](python-data.zh_CN.md#section-2) · [6.3. 用字典组织数据](python-data.zh_CN.md#section-3) · [6.4. 集合和成员关系](python-data.zh_CN.md#section-4) · [6.5. 嵌套列表](python-data.zh_CN.md#section-5)
+
+[7. 模块](python-tmodules.zh_CN.md)
+
+[7.1. 第一个模块](python-tmodules.zh_CN.md#section-1) · [7.2. 名称从何而来](python-tmodules.zh_CN.md#section-2) · [7.3. 第一次导入时](python-tmodules.zh_CN.md#section-3) · [7.4. 文件名和模块名](python-tmodules.zh_CN.md#section-4)
+
+[8. 输入和输出](python-tio.zh_CN.md)
+
+[8.1. 字符串的两种表示](python-tio.zh_CN.md#section-1) · [8.2. 排列输出](python-tio.zh_CN.md#section-2) · [8.3. 从键盘读入数值](python-tio.zh_CN.md#section-3) · [8.4. 从文件取得一组数据](python-tio.zh_CN.md#section-4)
+
+[9. 错误和异常](python-terrors.zh_CN.md)
+
+[9.1. 语法错误](python-terrors.zh_CN.md#section-1) · [9.2. 执行中的异常](python-terrors.zh_CN.md#section-2) · [9.3. 引发和处理异常](python-terrors.zh_CN.md#section-3) · [9.4. 清理工作](python-terrors.zh_CN.md#section-4)
+
+[10. 类](python-tclasses.zh_CN.md)
+
+[10.1. 类和实例](python-tclasses.zh_CN.md#section-1) · [10.2. 方法怎样取得实例](python-tclasses.zh_CN.md#section-2) · [10.3. 类变量和实例变量](python-tclasses.zh_CN.md#section-3) · [10.4. 继承](python-tclasses.zh_CN.md#section-4) · [10.5. 使新类型适用于已有的操作](python-tclasses.zh_CN.md#section-5)
+
+[11. 迭代器和生成器](python-titer.zh_CN.md)
+
+[11.1. 迭代器所记住的位置](python-titer.zh_CN.md#section-1) · [11.2. 用 yield 逐次产生值](python-titer.zh_CN.md#section-2) · [11.3. 生成器表达式](python-titer.zh_CN.md#section-3) · [11.4. 把几个迭代过程连起来](python-titer.zh_CN.md#section-4)
+
+[12. 浏览标准库](python-tstdlib.zh_CN.md)
+
+[12.1. 数学函数](python-tstdlib.zh_CN.md#section-1) · [12.2. 随机选择](python-tstdlib.zh_CN.md#section-2) · [12.3. 复数](python-tstdlib.zh_CN.md#section-3) · [12.4. 查找可用的模块](python-tstdlib.zh_CN.md#section-4)
+
+[13. 在屏幕上绘图](python-draw.zh_CN.md)
+
+[13.1. 画点和显示画面](python-draw.zh_CN.md#section-1) · [13.2. 为读数选择比例尺](python-draw.zh_CN.md#section-2) · [13.3. 图像的边界](python-draw.zh_CN.md#section-3) · [13.4. 标注与间距](python-draw.zh_CN.md#section-4) · [13.5. 按照图形的含义选工具](python-draw.zh_CN.md#section-5)
+
+[14. 在电脑和计算器之间共享程序](python-tportable.zh_CN.md)
+
+[14.1. 先分开计算和显示](python-tportable.zh_CN.md#section-1) · [14.2. 语法和模块是两回事](python-tportable.zh_CN.md#section-2) · [14.3. 分清入口和公用代码](python-tportable.zh_CN.md#section-3) · [14.4. 让文件保持可编辑](python-tportable.zh_CN.md#section-4)
+
+[15. 浮点运算的误差](python-tfloats.zh_CN.md)
+
+[15.1. 哪些小数能精确表示](python-tfloats.zh_CN.md#section-1) · [15.2. 从何处开始舍入](python-tfloats.zh_CN.md#section-2) · [15.3. 比较两个近似值](python-tfloats.zh_CN.md#section-3) · [15.4. 算式的写法也会影响精度](python-tfloats.zh_CN.md#section-4)
+
+[16. 从一张潮位表到一幅图](python-tide.zh_CN.md)
+
+[16.1. 选择数据表示](python-tide.zh_CN.md#section-1) · [16.2. 在两次观测之间](python-tide.zh_CN.md#section-2) · [16.3. 留出坐标和标题的位置](python-tide.zh_CN.md#section-3) · [16.4. 绘制曲线](python-tide.zh_CN.md#section-4) · [16.5. 从图回到数据](python-tide.zh_CN.md#section-5)
 
 <a id="section-3"></a>
 
@@ -122,7 +160,7 @@
 
 [像素绘图 casioplot](python-14-plot.zh_CN.md)
 
-[坐标与颜色](python-14-plot.zh_CN.md#section-1) · [绘图函数](python-14-plot.zh_CN.md#section-2) · [绘制矩形并检查裁切结果](python-14-plot.zh_CN.md#section-3) · [常见问题](python-14-plot.zh_CN.md#section-4)
+[坐标与颜色](python-14-plot.zh_CN.md#section-1) · [绘图函数](python-14-plot.zh_CN.md#section-2) · [矩形的可见面积](python-14-plot.zh_CN.md#section-3) · [常见问题](python-14-plot.zh_CN.md#section-4)
 
 [海龟绘图 turtle](python-15-graph.zh_CN.md)
 
@@ -236,7 +274,7 @@
 
 [逐项计算均值和方差](python-sample.zh_CN.md)
 
-[要保存的量](python-sample.zh_CN.md#section-1) · [检验程序](python-sample.zh_CN.md#section-2) · [接收一次性输入](python-sample.zh_CN.md#section-3)
+[要保存的量](python-sample.zh_CN.md#section-1) · [从一组观测到两组观测](python-sample.zh_CN.md#section-2) · [接收一次性输入](python-sample.zh_CN.md#section-3)
 
 [把函数图像映射到像素](python-transform.zh_CN.md)
 
@@ -252,7 +290,7 @@
 
 [常见问题](python-faq.zh_CN.md)
 
-[辨认出错的操作](python-faq.zh_CN.md#section-1) · [从哪里开始排查](python-faq.zh_CN.md#section-2)
+[怎样读懂一句错误信息？](python-faq.zh_CN.md#section-1) · [从哪里开始排查](python-faq.zh_CN.md#section-2)
 
 [文件和运行问题](python-faq-files.zh_CN.md)
 

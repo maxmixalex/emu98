@@ -26,7 +26,7 @@ print(math.sqrt(9), m.sqrt(9), sqrt(9))
 print("sqrt" in dir(m))
 ```
 
-The three calls yield 3.0 and the membership test yields `True`. If a name does not appear under an expected alias, check the binding created by the import before testing the arguments. Importing only a function with `from math import sqrt` does not itself bind the name `math`.
+The three calls yield 3.0 and the membership test yields `True`. An alias changes the name used to look up the function. The function itself and its accepted arguments remain the same. Importing only a function with `from math import sqrt` does not itself bind the name `math`.
 
 <a id="section-2"></a>
 

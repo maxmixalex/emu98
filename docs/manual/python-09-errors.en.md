@@ -47,6 +47,8 @@ except ValueError as err:
 
 The arguments to the new exception supply the message. To log a failure while retaining the original exception type, use a bare `raise` as in [Exception propagation](python-09-errors.en.md#section-3).
 
+On fx-9860GIII OS 3.50 the syntax `raise ... from ...` is accepted. The new exception's `args` contains its constructor arguments. Its object lacks the `__cause__` and `__context__` attributes provided by desktop Python. Include the field name in the new exception's arguments when the caller needs to know which field was missing. A bare `raise` with no active exception raises `RuntimeError`.
+
 <a id="section-2"></a>
 
 ## 8.8.2. try statement
@@ -146,6 +148,8 @@ When `try`, `except`, `else` and `finally` occur together, the handlers protect 
 | Raises another exception | Skipped | Skipped | Propagate the exception |
 | `return` | Skipped | Skipped | Return the saved value |
 | `break` or `continue` | Skipped | Skipped | Finish transferring control in the loop |
+
+A name bound by `except ... as err` belongs to the current handling of the exception. At normal completion of the handler the interpreter deletes the binding. If subsequent statements need the data, assign `err.args` to another name inside the handler. If the handler never runs, that assignment never establishes the name.
 
 <a id="section-5"></a>
 

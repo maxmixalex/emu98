@@ -31,7 +31,6 @@ namespace emu98::desktop {
 namespace {
 constexpr qint64 archive_limit = 96 * 1024 * 1024;
 constexpr qint64 file_limit = 8 * 1024 * 1024;
-constexpr int entry_limit = 512;
 void check(bool valid, const char* message) {
     if (!valid)
         throw Fault(message);
@@ -216,7 +215,6 @@ Personalization parse_archive(const QByteArray& bytes) {
         result.settings.insert(key, decode_value(it.value().toObject()));
     }
     const auto files = root.value(QStringLiteral("files")).toArray();
-    check(files.size() <= entry_limit, "Too many personalization files");
     QStringList folded;
     qint64 total = 0;
     for (const auto& item : files) {
@@ -418,7 +416,7 @@ QByteArray export_personalization() {
         const auto bytes = file.read(file_limit + 1);
         total += bytes.size();
         check(bytes.size() <= file_limit && file.atEnd() && file.error() == QFileDevice::NoError &&
-                  files.size() < entry_limit && total <= 64 * 1024 * 1024,
+                  total <= 64 * 1024 * 1024,
               "Personalization library exceeds export limit");
         files.append(QJsonObject{
             {QStringLiteral("path"), relative},
