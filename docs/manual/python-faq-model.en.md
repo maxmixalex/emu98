@@ -31,7 +31,7 @@ The first read picks up a black point `(0, 0, 0)` on the nine-pixel horizontal l
 
 ## Why does reversal work on a list but fail on a string?
 
-Only some sequence types support non-unit slice steps on the listed versions. The expression `"".join(list(text)[::-1])` constructs a list and rejoins its characters in reverse. It allocates several objects. To process one character at a time, generate indices with `range(len(text)-1, -1, -1)`.
+On the calculator, only some sequence types support non-unit slice steps. The expression `"".join(list(text)[::-1])` constructs a list and rejoins its characters in reverse. It allocates several objects. To process one character at a time, generate indices with `range(len(text)-1, -1, -1)`.
 
 ```python
 text = "CASIO"

@@ -304,13 +304,13 @@ class ManualReader final : public QTextBrowser {
 
   protected:
     QMimeData* createMimeDataFromSelection() const override {
-        auto* data = QTextBrowser::createMimeDataFromSelection();
-        if (!data)
+        auto* selection_mime = QTextBrowser::createMimeDataFromSelection();
+        if (!selection_mime)
             return nullptr;
         const auto selection = textCursor();
-        auto text = data->text();
+        auto text = selection_mime->text();
         if (!text.contains(QChar::ObjectReplacementCharacter))
-            return data;
+            return selection_mime;
         qsizetype offset = 0;
         const int end = selection.selectionEnd();
         for (auto block = document()->findBlock(selection.selectionStart());
@@ -331,14 +331,14 @@ class ManualReader final : public QTextBrowser {
                 for (int pos = first; pos < last; ++pos) {
                     offset = text.indexOf(QChar::ObjectReplacementCharacter, offset);
                     if (offset < 0)
-                        return data;
+                        return selection_mime;
                     text.replace(offset, 1, alt);
                     offset += alt.size();
                 }
             }
         }
-        data->setText(text);
-        return data;
+        selection_mime->setText(text);
+        return selection_mime;
     }
 };
 

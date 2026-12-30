@@ -12,7 +12,7 @@ Though a bit surprising at first, a moment's consideration explains this. On one
 
 ## Why do lambdas defined in a loop with different values all return the same result?
 
-Assume you use a for loop to define a few different lambdas (or even plain functions), for example.
+Suppose you use a loop to define a few different lambdas (or even plain functions).
 
 ```pycon
 >>> squares = []
@@ -62,32 +62,41 @@ Note that this behaviour is not peculiar to lambdas, but applies to regular func
 
 This type of bug commonly bites neophyte programmers. Consider this function.
 
-```text
-def foo(mydict={}):  # All calls share the same dictionary!
-    ... perform some computation ...
+```python
+def foo(mydict={}):
+    key, value = len(mydict), 1
     mydict[key] = value
     return mydict
+
+print(foo())
+print(foo())
 ```
 
 The first time you call this function, `mydict` contains a single item. The second time, `mydict` contains two items because when `foo()` begins executing, `mydict` starts out with an item already in it.
 
 It is often expected that a function call creates new objects for default values. This is not what happens. Default values are created exactly once, when the function is defined. If that object is changed, like the dictionary in this example, subsequent calls to the function will refer to this changed object.
 
-By definition, immutable objects such as numbers, strings, tuples, and `None`, are safe from change. Changes to mutable objects such as dictionaries, lists, and class instances can lead to confusion.
+By definition, immutable objects such as numbers, strings, tuples, and [`None`](python-12-constants.en.md#api-None), are safe from change. Changes to mutable objects such as dictionaries, lists, and class instances can lead to confusion.
 
-Because of this feature, it is good programming practice to not use mutable objects as default values. Instead, use `None` as the default value and inside the function, check if the parameter is `None` and create a new list/dictionary/whatever if it is. For example, don't write.
+Because of this feature, it is good programming practice to not use mutable objects as default values. Instead, use [`None`](python-12-constants.en.md#api-None) as the default value and inside the function, check if the parameter is [`None`](python-12-constants.en.md#api-None) and create a new list/dictionary/whatever if it is. The following definition shares one dictionary among calls that omit the argument.
 
 ```text
 def foo(mydict={}):
     ...
 ```
 
-but.
+This version creates a fresh dictionary on each such call.
 
-```text
+```python
 def foo(mydict=None):
     if mydict is None:
-        mydict = {}  # Create a new local dictionary
+        mydict = {}
+    key, value = len(mydict), 1
+    mydict[key] = value
+    return mydict
+
+print(foo())
+print(foo())
 ```
 
 <a id="section-4"></a>
@@ -108,26 +117,26 @@ def f(x, *args, **kwargs):
 
 ## What is the difference between arguments and parameters?
 
-`Parameters` are defined by the names that appear in a function definition, whereas `arguments` are the values actually passed to a function when calling it. Parameters define what `kind of arguments` a function can accept. For example, given the function definition.
+*Parameters* are defined by the names that appear in a function definition, whereas *arguments* are the values actually passed to a function when calling it. Parameters define what kinds of arguments a function can accept. Consider this definition.
 
 ```text
 def func(foo, bar=None, **kwargs):
     pass
 ```
 
-*foo*, *bar* and *kwargs* are parameters of `func`. However, when calling `func`, for example.
+*foo*, *bar* and *kwargs* are parameters of `func`. Now consider a call to `func`.
 
 ```text
 func(42, bar=314, extra=somevar)
 ```
 
-the values `42`, `314`, and `somevar` are arguments.
+The values `42`, `314`, and `somevar` are arguments.
 
 <a id="section-6"></a>
 
 ## How do you make a higher order function in Python?
 
-You have two choices: you can use nested scopes or you can use callable objects. For example, suppose you wanted to define `linear(a,b)` which returns a function `f(x)` that computes the value `a*x+b`. Using nested scopes.
+You have two choices: you can use nested scopes or you can use callable objects. For example, suppose you wanted to define `linear(a,b)` which returns a function `f(x)` that computes the value `a*x+b`. Here is one implementation using nested scopes.
 
 ```text
 def linear(a, b):
@@ -136,7 +145,7 @@ def linear(a, b):
     return result
 ```
 
-Or using a callable object.
+Another implementation uses a callable object.
 
 ```text
 class linear:
@@ -148,13 +157,13 @@ class linear:
         return self.a * x + self.b
 ```
 
-In both cases, .
+With either definition, call `linear` to construct a function with the desired coefficients.
 
 ```text
 taxes = linear(0.3, 2)
 ```
 
-gives a callable object where `taxes(10e6) == 0.3 * 10e6 + 2`.
+The result is a callable object for which `taxes(10e6) == 0.3 * 10e6 + 2`.
 
 <a id="section-7"></a>
 
@@ -167,13 +176,13 @@ Comma is not an operator in Python. Consider this session.
 (False, 'a')
 ```
 
-Since the comma is not an operator, but a separator between expressions the above is evaluated as if you had entered.
+The comma separates two expressions. Python evaluates the line as if you had supplied these parentheses.
 
 ```text
 ("a" in "b"), "a"
 ```
 
-not.
+To test membership in a tuple, group the expressions on the right instead.
 
 ```text
 "a" in ("b", "a")
@@ -206,7 +215,7 @@ However, this idiom is unsafe, as it can give wrong results when *on_true* has a
 
 ## How do I specify hexadecimal and octal integers?
 
-To specify an octal digit, precede the octal value with a zero, and then a lower or uppercase "o". For example, to set the variable "a" to the octal value "10" (8 in decimal), type.
+To specify an octal digit, precede the octal value with a zero, and then a lower or uppercase "o". The following assignment sets `a` to the octal value 10 (8 in decimal).
 
 ```pycon
 >>> a = 0o10
@@ -214,7 +223,7 @@ To specify an octal digit, precede the octal value with a zero, and then a lower
 8
 ```
 
-Hexadecimal is just as easy. Simply precede the hexadecimal number with a zero, and then a lower or uppercase "x". Hexadecimal digits can be specified in lower or uppercase. For example, in the Python interpreter.
+Hexadecimal is just as easy. Simply precede the hexadecimal number with a zero, and then a lower or uppercase "x". Hexadecimal digits can be specified in lower or uppercase. Try both in the interpreter.
 
 ```pycon
 >>> a = 0xa5
@@ -229,13 +238,13 @@ Hexadecimal is just as easy. Simply precede the hexadecimal number with a zero, 
 
 ## Why does -22 // 10 return -3?
 
-It's primarily driven by the desire that `i % j` have the same sign as `j`. If you want that, and also want.
+It's primarily driven by the desire that `i % j` have the same sign as `j`. Division and remainder must also satisfy the following identity.
 
 ```text
 i == (i // j) * j + (i % j)
 ```
 
-then integer division has to return the floor. C also requires that identity to hold, and then compilers that truncate `i // j` need to make `i % j` have the same sign as `i`.
+To meet both requirements, integer division has to return the floor. C also requires that identity to hold, and then compilers that truncate `i // j` need to make `i % j` have the same sign as `i`.
 
 There are few real use cases for `i % j` when `j` is negative. When `j` is positive, there are many, and in virtually all of them it's more useful for `i % j` to be `>= 0`. If the clock says 10 now, what did it say 200 hours ago? `-190 % 12 == 2` is useful; `-190 % 12 == -10` is a bug waiting to bite.
 
@@ -243,9 +252,9 @@ There are few real use cases for `i % j` when `j` is negative. When `j` is posit
 
 ## How do I convert a string to a number?
 
-For integers, use the built-in `int` type constructor, for example, `int('144') == 144`. Similarly, `float` converts to a floating-point number, for example, `float('144') == 144.0`.
+For integers, use the built-in [`int`](python-11-builtins.en.md#api-int) type constructor, for example, `int('144') == 144`. Similarly, [`float`](python-11-builtins.en.md#api-float) converts to a floating-point number, for example, `float('144') == 144.0`.
 
-By default, these interpret the number as decimal, so that `int('0144') == 144` holds true, and `int('0x144')` raises `ValueError`. `int(string, base)` takes the base to convert from as a second optional argument, so `int( '0x144', 16) == 324`. If the base is specified as 0, the number is interpreted using Python's rules: a leading '0o' indicates octal, and '0x' indicates a hex number.
+By default, these interpret the number as decimal, so that `int('0144') == 144` holds true, and `int('0x144')` raises [`ValueError`](python-12-types-exceptions.en.md#api-ValueError). `int(string, base)` takes the base to convert from as a second optional argument, so `int( '0x144', 16) == 324`. If the base is specified as 0, the number is interpreted using Python's rules: a leading '0o' indicates octal, and '0x' indicates a hex number.
 
 <a id="section-12"></a>
 
@@ -253,7 +262,7 @@ By default, these interpret the number as decimal, so that `int('0144') == 144` 
 
 The type constructor `tuple(seq)` converts any sequence (actually, any iterable) into a tuple with the same items in the same order.
 
-For example, `tuple([1, 2, 3])` yields `(1, 2, 3)` and `tuple('abc')` yields `('a', 'b', 'c')`. If the argument is a tuple, it does not make a copy but returns the same object, so it is cheap to call `tuple` when you aren't sure that an object is already a tuple.
+For example, `tuple([1, 2, 3])` yields `(1, 2, 3)` and `tuple('abc')` yields `('a', 'b', 'c')`. If the argument is a tuple, it does not make a copy but returns the same object, so it is cheap to call [`tuple`](python-11-builtins.en.md#api-tuple) when you aren't sure that an object is already a tuple.
 
 The type constructor `list(seq)` converts any sequence or iterable into a list with the same items in the same order. For example, `list((1, 2, 3))` yields `[1, 2, 3]` and `list('abc')` yields `['a', 'b', 'c']`. If the argument is a list, it makes a copy just like `seq[:]` would.
 

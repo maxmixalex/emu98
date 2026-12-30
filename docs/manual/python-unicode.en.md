@@ -44,6 +44,8 @@ A character is represented on a screen or on paper by a set of graphical element
 
 To summarize the previous section: a Unicode string is a sequence of code points, which are numbers from 0 through `0x10FFFF` (1,114,111 decimal). This sequence of code points needs to be represented in memory as a set of **code units**, and **code units** are then mapped to 8-bit bytes. The rules for translating a Unicode string into a sequence of bytes are called a **character encoding**, or just an **encoding**.
 
+The first encoding you might think of is using 32-bit integers as the code unit, and then using the CPU’s representation of 32-bit integers. Each code point would take four bytes and the string `"Python"` would take 24 bytes. Different processors can order the bytes differently.
+
 Therefore this encoding isn't used very much, and people instead choose other encodings that are more efficient and convenient, such as UTF-8.
 
 UTF-8 is one of the most commonly used encodings, and Python often defaults to using it. UTF stands for "Unicode Transformation Format", and the '8' means that 8-bit values are used in the encoding. (There are also UTF-16 and UTF-32 encodings, but they are less frequently used than UTF-8.) UTF-8 uses the following rules:
@@ -58,7 +60,7 @@ Since Python 3.0, the language's `str` type contains Unicode characters, meaning
 
 The default encoding for Python source code is UTF-8, so you can simply include a Unicode character in a string literal.
 
-```text
+```pycon
 >>> s = "é"
 >>> len(s)
 1
@@ -69,6 +71,13 @@ b'\xc3\xa9'
 ```
 
 One-character Unicode strings can also be created with the `chr` built-in function, which takes integers and returns a Unicode string of length 1 that contains the corresponding code point. The reverse operation is the built-in `ord` function that takes a one-character Unicode string and returns the code point value.
+
+```pycon
+>>> chr(233)
+'é'
+>>> ord("é")
+233
+```
 
 <a id="section-4"></a>
 

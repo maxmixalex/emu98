@@ -34,7 +34,7 @@
   - [为什么 lambda 表达式不能包含语句？](python-faq-design.zh_CN.md#section-5)
   - [为什么有单独的元组和列表数据类型？](python-faq-design.zh_CN.md#section-6)
   - [为什么 list.sort() 没有返回排序列表？](python-faq-design.zh_CN.md#section-7)
-  - [为什么 if/while/def/class语句需要冒号？](python-faq-design.zh_CN.md#section-8)
+  - [为什么 if/while/def/class 语句需要冒号？](python-faq-design.zh_CN.md#section-8)
   - [为什么 Python 在列表和元组的末尾允许使用逗号？](python-faq-design.zh_CN.md#section-9)
 
 - [文件和运行问题](python-faq-files.zh_CN.md)

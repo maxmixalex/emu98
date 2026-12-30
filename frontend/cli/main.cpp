@@ -162,7 +162,9 @@ std::vector<u8> png_frame(std::span<const u8> pixels) {
     };
     chunk("IHDR", {0, 0, 0, 128, 0, 0, 0, 64, 1, 0, 0, 0, 0});
     constexpr u16 size = 64 * 17;
-    std::vector<u8> block{0x78, 0x01, 1, u8(size), u8(size >> 8), u8(~size), u8(~(size >> 8))};
+    constexpr u16 inverse = 0xffffu - size;
+    std::vector<u8> block{
+        0x78, 0x01, 1, u8(size & 0xff), u8(size >> 8), u8(inverse & 0xff), u8(inverse >> 8)};
     u32 a = 1, b = 0;
     const auto emit_byte = [&](u8 value) {
         block.push_back(value);

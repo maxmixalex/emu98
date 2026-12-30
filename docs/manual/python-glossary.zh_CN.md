@@ -4,7 +4,7 @@
 
 ## A - C
 
-**argument（实参）**　在调用函数时传给函数（或方法）的值。可以按位置传入，也可以写成 `name=value` 的形式传入关键字参数。 参见[函数定义与调用](python-08-functions.zh_CN.md#section-2)。
+**argument（实参）**　在调用函数时传给函数（或方法）的值。可以按位置传入，也可以写成 `name=value` 的形式传入关键字参数。参见[函数定义与调用](python-08-functions.zh_CN.md#section-2)。
 
 **attribute（属性）**　关联到一个对象的值，通常使用点号表达式按名称来引用。举例来说，如果对象 *o* 具有属性 *a* 则可以用 *o.a* 来引用它。
 
@@ -26,7 +26,7 @@
 
 ## D - F
 
-**decorator（装饰器）**　返回值为另一个函数的函数，通常使用 `@wrapper` 语法来应用函数变换。 参见[函数定义与调用](python-08-functions.zh_CN.md#section-7)。
+**decorator（装饰器）**　返回值为另一个函数的函数，通常使用 `@wrapper` 语法来应用函数变换。参见[函数定义与调用](python-08-functions.zh_CN.md#section-7)。
 
 **dictionary（字典）**　一个关联数组，其中的任意键都映射到相应的值。键可以是任何具有 `__hash__()` 和 `__eq__()` 方法的对象。
 
@@ -48,7 +48,7 @@
 
 **floor division（向下取整除法）**　向下舍入到最接近的整数的数学除法。
 
-**free variable（自由变量）**　自由变量是指在某个命名空间中被使用，但不属于该命名空间中局部变量的任何变量。 参见[执行模型](python-04-scope.zh_CN.md)。
+**free variable（自由变量）**　自由变量是指在某个命名空间中被使用，但不属于该命名空间中局部变量的任何变量。参见[执行模型](python-04-scope.zh_CN.md)。
 
 **function（函数）**　可以向调用者返回某个值的一组语句。还可以向其传入零个或多个参数并在函数体执行中被使用。
 
@@ -62,7 +62,7 @@
 
 **generator expression（生成器表达式）**　返回一个迭代器的表达式。
 
-**generator function（生成器函数）**　返回生成器迭代器的函数。它和普通函数的区别在于包含 `yield` 表达式，可以在 `for` 循环中依次产生一系列值，也可以用 [`next()`](python-11-builtins.zh_CN.md#api-next) 逐个取得这些值。 参见[函数定义与调用](python-08-functions.zh_CN.md#section-6)。
+**generator function（生成器函数）**　返回生成器迭代器的函数。它和普通函数的区别在于包含 `yield` 表达式，可以在 `for` 循环中依次产生一系列值，也可以用 [`next()`](python-11-builtins.zh_CN.md#api-next) 逐个取得这些值。参见[函数定义与调用](python-08-functions.zh_CN.md#section-6)。
 
 **generator iterator（生成器迭代器）**　由生成器函数或生成器表达式创建的迭代器。
 
@@ -76,15 +76,15 @@
 
 **iterable（可迭代对象）**　一种能够逐个返回其成员项的对象。
 
-**iterator（迭代器）**　用于代表一个数据流的对象。将它反复传给内置函数 [`next()`](python-11-builtins.zh_CN.md#api-next) 会逐个返回数据流中的项。没有更多数据时会引发 [`StopIteration`](python-12-types-exceptions.zh_CN.md#api-StopIteration)。 参见[函数式编程指南](python-functional.zh_CN.md#section-5)。
+**iterator（迭代器）**　用于代表一个数据流的对象。将它反复传给内置函数 [`next()`](python-11-builtins.zh_CN.md#api-next) 会逐个返回数据流中的项。没有更多数据时会引发 [`StopIteration`](python-12-types-exceptions.zh_CN.md#api-StopIteration)。参见[函数式编程指南](python-functional.zh_CN.md#section-5)。
 
 <a id="section-4"></a>
 
 ## K - M
 
-**key function（键函数）**　键函数或称整理函数，是能够返回用于排序或排位的值的可调用对象。 参见[排序技巧](python-sorting.zh_CN.md#section-2)。
+**key function（键函数）**　键函数或称整理函数，是能够返回用于排序或排位的值的可调用对象。参见[排序技巧](python-sorting.zh_CN.md#section-2)。
 
-**lambda**　由一个单独表达式构成的匿名内联函数，表达式会在调用时被求值。 参见[函数定义与调用](python-08-functions.zh_CN.md#section-4)。
+**lambda**　由一个单独表达式构成的匿名内联函数，表达式会在调用时被求值。参见[函数定义与调用](python-08-functions.zh_CN.md#section-4)。
 
 **lexical analyzer（词法分析器）**　*分词器*的正式名称。参见词元。
 
@@ -94,7 +94,7 @@
 
 **mapping（映射）**　一种支持按键查找的容器对象。内置的 [`dict`](python-11-builtins.zh_CN.md#api-dict) 类型是一种映射。
 
-**method（方法）**　在类内部定义的函数。如果作为该类的实例的一个属性来调用，方法将会获取实例对象作为其第一个参数 (通常命名为 `self`)。 参见[类](python-tclasses.zh_CN.md)。
+**method（方法）**　在类内部定义的函数。如果作为该类的实例的一个属性来调用，方法将会获取实例对象作为其第一个参数 (通常命名为 `self`)。参见[类](python-tclasses.zh_CN.md)。
 
 **module（模块）**　此对象是 Python 代码的一种组织单位。各模块具有独立的命名空间，可包含任意 Python 对象。
 
@@ -114,7 +114,7 @@
 
 **Pythonic**　指一个思路或一段代码紧密遵循了 Python 语言最常用的风格和理念，而不是使用其他语言中通用的概念来实现代码。
 
-**REPL**　“读取、求值、打印循环”（read-eval-print loop）的缩写，交互式解释器的另一个名字。在计算器上称为 SHELL。 参见[使用 Python 的解释器](python-interpreter.zh_CN.md)。
+**REPL**　“读取、求值、打印循环”（read-eval-print loop）的缩写，交互式解释器的另一个名字。在计算器上称为 SHELL。参见[使用 Python 的解释器](python-interpreter.zh_CN.md)。
 
 <a id="section-6"></a>
 
@@ -128,18 +128,18 @@
 
 **special method（特殊方法）**　一种由 Python 隐式调用的方法，用来对某个类型执行特定操作例如相加等等。
 
-**standard library（标准库）**　作为官方 Python 解释器软件包的组成部分一同发布的包、模块和扩展模块的集合。 参见[Python 标准库](python-library.zh_CN.md)。
+**standard library（标准库）**　作为官方 Python 解释器软件包的组成部分一同发布的包、模块和扩展模块的集合。参见[Python 标准库](python-library.zh_CN.md)。
 
 **statement（语句）**　语句是程序段（一个代码“块”）的组成单位。一条语句可以是一个表达式或某个带有关键字的结构，例如 `if`、`while` 或 `for`。
 
-**static type checker（静态类型检查器）**　读取并分析 Python 代码以查找类型错误等问题的外部工具。 参见[类型标注](python-16-types.zh_CN.md)。
+**static type checker（静态类型检查器）**　读取并分析 Python 代码以查找类型错误等问题的外部工具。参见[类型标注](python-16-types.zh_CN.md)。
 
 **subscript（下标）**　下标表达式中方括号内的表达式，例如 `items[3]` 中的 `3`。
 
-**token（词元）**　一个源代码小单元，由词法分析器 (或称 *分词器*) 生成。名称、数字、字符串、运算符、换行符等均由词元来表示。 参见[词法分析](python-02-lexical.zh_CN.md)。
+**token（词元）**　一个源代码小单元，由词法分析器 (或称 *分词器*) 生成。名称、数字、字符串、运算符、换行符等均由词元来表示。参见[词法分析](python-02-lexical.zh_CN.md)。
 
 **triple-quoted string（三引号字符串）**　首尾各带三个连续双引号（"）或者单引号（'）的字符串。
 
 **type（类型）**　Python 对象的类型决定它属于什么种类。每个对象都具有特定的类型。
 
-**type hint（类型提示）**　为变量、类属性、函数形参或返回值指定预期类型的标注。 参见[类型标注](python-16-types.zh_CN.md)。
+**type hint（类型提示）**　为变量、类属性、函数形参或返回值指定预期类型的标注。参见[类型标注](python-16-types.zh_CN.md)。

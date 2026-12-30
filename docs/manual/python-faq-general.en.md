@@ -22,7 +22,7 @@ Python is a high-level general-purpose programming language that can be applied 
 
 The language comes with a large standard library that covers areas such as string processing (regular expressions, Unicode, calculating differences between files), internet protocols (HTTP, FTP, SMTP, XML-RPC, POP, IMAP), software engineering (unit testing, logging, profiling, parsing Python code), and operating system interfaces (system calls, filesystems, TCP/IP sockets). Look at the table of contents for `library-index` to get an idea of what's available. A wide variety of third-party extensions are also available. Consult the Python Package Index to find packages of interest to you.
 
-The calculator provides a subset of this functionality. See [Versions and Compatibility](python-versions.en.md) for differences between models.
+The calculator provides a subset of this functionality, described in [The Python Standard Library](python-library.en.md). See [Versions and Compatibility](python-versions.en.md) for differences between models.
 
 <a id="section-4"></a>
 

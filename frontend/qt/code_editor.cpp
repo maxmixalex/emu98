@@ -1291,9 +1291,9 @@ void CodeEditor::edit_breakpoint(int line) {
             } else
                 CodeEditor::keyPressEvent(event);
         }
-        void insertFromMimeData(const QMimeData* data) override {
+        void insertFromMimeData(const QMimeData* clipboard) override {
             QMimeData line;
-            line.setText(data->text().replace('\n', ' ').replace('\r', ' '));
+            line.setText(clipboard->text().replace('\n', ' ').replace('\r', ' '));
             CodeEditor::insertFromMimeData(&line);
         }
     };

@@ -1231,6 +1231,13 @@ void auto_skin_test() {
                                     has_step(ui("End condition"));
                         inspected = inspected && group &&
                                     group->child(1)->data(0, Qt::UserRole).toInt() == 4;
+                        if (group) {
+                            group->setExpanded(false);
+                            list->setCurrentRow(2);
+                            list->setCurrentRow(1);
+                            group = preview->topLevelItem(1);
+                            inspected = inspected && group && !group->isExpanded();
+                        }
                     }
                 }
             }

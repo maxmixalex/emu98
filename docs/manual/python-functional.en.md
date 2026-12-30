@@ -10,7 +10,7 @@ The designers of some computer languages choose to emphasize one particular appr
 
 In a functional program, input flows through a set of functions. Each function operates on its input and produces some output. Functional style discourages functions with side effects that modify internal state or make other changes that aren't visible in the function's return value. Functions that have no side effects at all are called **purely functional**. Avoiding side effects means not using data structures that get updated as a program runs; every function's output must only depend on its input.
 
-Some languages are very strict about purity and don't even have assignment statements such as `a=3` or `c = a + b`, but it's difficult to avoid all side effects, such as printing to the screen or writing to a disk file. Another example is a call to the `print` or `time.sleep` function, neither of which returns a useful value. Both are called only for their side effects of sending some text to the screen or pausing execution for a second.
+Some languages are very strict about purity and don't even have assignment statements such as `a=3` or `c = a + b`, but it's difficult to avoid all side effects, such as printing to the screen or writing to a disk file. Another example in desktop Python is a call to the [`print`](python-11-builtins.en.md#api-print) or `time.sleep` function, neither of which returns a useful value. Both are called only for their side effects of sending some text to the screen or pausing execution for a second.
 
 Python programs written in functional style usually won't go to the extreme of avoiding all I/O or all assignments; instead, they'll provide a functional-appearing interface but will use non-functional features internally. For example, the implementation of a function will still use assignments to local variables, but won't modify global variables or have other side effects.
 
@@ -46,9 +46,9 @@ Over time you'll form a personal library of utilities. Often you'll assemble new
 
 I'll start by looking at a Python language feature that's an important foundation for writing functional-style programs: iterators.
 
-An iterator is an object representing a stream of data; this object returns the data one element at a time. A Python iterator must support a method called `iterator.__next__` that takes no arguments and always returns the next element of the stream. If there are no more elements in the stream, `iterator.__next__` must raise the `StopIteration` exception. Iterators don't have to be finite, though; it's perfectly reasonable to write an iterator that produces an infinite stream of data.
+An iterator is an object representing a stream of data; this object returns the data one element at a time. A Python iterator must support a method called `iterator.__next__` that takes no arguments and always returns the next element of the stream. If there are no more elements in the stream, `iterator.__next__` must raise the [`StopIteration`](python-12-types-exceptions.en.md#api-StopIteration) exception. Iterators don't have to be finite, though; it's perfectly reasonable to write an iterator that produces an infinite stream of data.
 
-The built-in `iter` function takes an arbitrary object and tries to return an iterator that will return the object's contents or elements, raising `TypeError` if the object doesn't support iteration. Several of Python's built-in data types support iteration, the most common being lists and dictionaries. An object is called `iterable` if you can get an iterator for it.
+The built-in [`iter`](python-11-builtins.en.md#api-iter) function takes an arbitrary object and tries to return an iterator that will return the object's contents or elements, raising [`TypeError`](python-12-types-exceptions.en.md#api-TypeError) if the object doesn't support iteration. Several of Python's built-in data types support iteration, the most common being lists and dictionaries. An object is called `iterable` if you can get an iterator for it.
 
 You can experiment with the iteration interface manually:
 
@@ -65,7 +65,7 @@ You can experiment with the iteration interface manually:
 StopIteration
 ```
 
-Python expects iterable objects in several different contexts, the most important being the `for` statement. In the statement `for X in Y`, Y must be an iterator or some object for which `iter` can create an iterator. These two statements are equivalent.
+Python expects iterable objects in several different contexts, the most important being the `for` statement. In the statement `for X in Y`, Y must be an iterator or some object for which [`iter`](python-11-builtins.en.md#api-iter) can create an iterator. These two statements are equivalent.
 
 ```text
 for i in iter(obj):
@@ -75,7 +75,7 @@ for i in obj:
     print(i)
 ```
 
-Iterators can be materialized as lists or tuples by using the `list` or `tuple` constructor functions:
+Iterators can be materialized as lists or tuples by using the [`list`](python-11-builtins.en.md#api-list) or [`tuple`](python-11-builtins.en.md#api-tuple) constructor functions:
 
 ```pycon
 >>> L = [1, 2, 3]
@@ -95,7 +95,7 @@ Sequence unpacking also supports iterators: if you know an iterator will return 
 (1, 2, 3)
 ```
 
-Built-in functions such as `max` and `min` can take a single iterator argument and will return the largest or smallest element. The `"in"` and `"not in"` operators also support iterators: `X in iterator` is true if X is found in the stream returned by the iterator. You'll run into obvious problems if the iterator is infinite; `max`, `min` will never return, and if the element X never appears in the stream, the `"in"` and `"not in"` operators won't return either.
+Built-in functions such as [`max`](python-11-builtins.en.md#api-max) and [`min`](python-11-builtins.en.md#api-min) can take a single iterator argument and will return the largest or smallest element. The `"in"` and `"not in"` operators also support iterators: `X in iterator` is true if X is found in the stream returned by the iterator. You'll run into obvious problems if the iterator is infinite; [`max`](python-11-builtins.en.md#api-max), [`min`](python-11-builtins.en.md#api-min) will never return, and if the element X never appears in the stream, the `"in"` and `"not in"` operators won't return either.
 
 Note that you can only go forward in an iterator; there's no way to get the previous element, reset the iterator, or make a copy of it. Iterator objects can optionally provide these additional capabilities, but the iterator protocol only specifies the `iterator.__next__` method. Functions may therefore consume all of the iterator's output, and if you need to do something different with the same stream, you'll have to create a new iterator.
 
@@ -105,7 +105,7 @@ Note that you can only go forward in an iterator; there's no way to get the prev
 
 Two common operations on an iterator's output are 1) performing some operation for every element, 2) selecting a subset of elements that meet some condition. For example, given a list of strings, you might want to strip off trailing whitespace from each line or extract all the strings containing a given substring.
 
-List comprehensions and generator expressions (short form: "listcomps" and "genexps") are a concise notation for such operations, borrowed from the functional programming language Haskell. You can strip all the whitespace from a stream of strings with the following code.
+List comprehensions and generator expressions (short form: "listcomps" and "genexps") are a concise notation for such operations, borrowed from the functional programming language Haskell. You can strip leading and trailing whitespace from each string in a stream with the following code.
 
 ```pycon
 >>> line_list = ['  line 1\n', 'line 2  \n', ' \n', '']
@@ -126,7 +126,7 @@ You can select only certain elements by adding an `"if"` condition.
 
 With a list comprehension, you get back a Python list; `stripped_list` is a list containing the resulting lines, not an iterator. Generator expressions return an iterator that computes the values as necessary, not needing to materialize all the values at once. This means that list comprehensions aren't useful if you're working with iterators that return an infinite stream or a very large amount of data. Generator expressions are preferable in these situations.
 
-Generator expressions are surrounded by parentheses ("()") and list comprehensions are surrounded by square brackets ("[]"). Generator expressions have the form.
+Generator expressions are surrounded by parentheses ("()") and list comprehensions are surrounded by square brackets ("[]"). A generator expression has the following general form.
 
 ```text
 ( expression for expr in sequence1
@@ -144,7 +144,7 @@ Again, for a list comprehension only the outside brackets are different (square 
 
 The elements of the generated output will be the successive values of `expression`. The `if` clauses are all optional; if present, `expression` is only evaluated and added to the result when `condition` is true.
 
-Generator expressions always have to be written inside parentheses, but the parentheses signalling a function call also count. If you want to create an iterator that will be immediately passed to a function you can write.
+Generator expressions always have to be written inside parentheses, but the parentheses signalling a function call also count. When a generator expression is the only argument to a function, the parentheses of the call suffice.
 
 ```text
 obj_total = sum(obj.count for obj in list_all_objects())
@@ -254,11 +254,11 @@ You can of course achieve the same effect with a list comprehension.
 ['SENTENCE', 'FRAGMENT']
 ```
 
-`sorted(iterable, key=None, reverse=False)` collects all the elements of the iterable into a list, sorts the list, and returns the sorted result. The *key* and *reverse* arguments are passed through to the constructed list's `list.sort` method.
+`sorted(iterable, key=None, reverse=False)` collects all the elements of the iterable into a list, sorts the list, and returns the sorted result. The *key* and *reverse* arguments are passed through to the constructed list's [`list.sort`](python-12-methods.en.md#api-list.sort) method.
 
 For a more detailed discussion of sorting, see [Sorting Techniques](python-sorting.en.md).
 
-The `any(iter)` and `all(iter)` built-ins look at the truth values of an iterable's contents. `any` returns `True` if any element in the iterable is a true value, and `all` returns `True` if all of the elements are true values:
+The `any(iter)` and `all(iter)` built-ins look at the truth values of an iterable's contents. [`any`](python-11-builtins.en.md#api-any) returns [`True`](python-12-constants.en.md#api-True) if any element in the iterable is a true value, and [`all`](python-11-builtins.en.md#api-all) returns [`True`](python-12-constants.en.md#api-True) if all of the elements are true values:
 
 ```pycon
 >>> any([0, 1, 0])

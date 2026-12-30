@@ -1033,10 +1033,22 @@ void CalculatorWindow::manage_macros(bool play) {
     QString source;
     int edit_line = 0;
     bool new_script = false;
+    constexpr int fold_role = Qt::UserRole + 1;
+    connect(preview, &QTreeWidget::itemCollapsed, &dialog, [&](QTreeWidgetItem* row) {
+        if (row->childCount())
+            folded_macro_rows_[path].insert(row->data(0, fold_role).toString());
+    });
+    connect(preview, &QTreeWidget::itemExpanded, &dialog, [&](QTreeWidgetItem* row) {
+        auto it = folded_macro_rows_.find(path);
+        if (it != folded_macro_rows_.end() && it->remove(row->data(0, fold_role).toString()) &&
+            it->isEmpty())
+            folded_macro_rows_.erase(it);
+    });
     const auto load = [&] {
         const bool user = path.startsWith(QStringLiteral("data:user/"));
         rename->setEnabled(user);
         remove->setEnabled(user);
+        const QSignalBlocker blockPreview(preview);
         preview->clear();
         run->setEnabled(false);
         copy->setEnabled(false);
@@ -1052,7 +1064,7 @@ void CalculatorWindow::manage_macros(bool play) {
             const auto parts = source.split('\n');
             std::vector<QTreeWidgetItem*> rows(lines.size());
             for (std::size_t i = 0; i < lines.size(); ++i) {
-                if (parts.at(i).trimmed().isEmpty())
+                if (parts.at(qsizetype(i)).trimmed().isEmpty())
                     continue;
                 const int parent = program.code[i].parent;
                 auto* row = parent < 0 ? new QTreeWidgetItem(preview)
@@ -1060,9 +1072,20 @@ void CalculatorWindow::manage_macros(bool play) {
                 rows[i] = row;
                 if (preview->row_height())
                     row->setSizeHint(2, QSize(0, preview->row_height()));
-                preview_line(row, int(i) + 1, parts.at(i), lines[i]);
+                preview_line(row, int(i) + 1, parts.at(qsizetype(i)), lines[i]);
             }
-            preview->expandAll();
+            // Keep folds across edits that move blocks to different source lines.
+            const auto folded = folded_macro_rows_.value(path);
+            QHash<QString, int> occurrences;
+            for (auto* row : rows) {
+                if (!row || !row->childCount())
+                    continue;
+                const int line = row->data(0, Qt::UserRole).toInt() - 1;
+                const auto header = macros::code_part(parts.at(line)).toUpper();
+                const auto id = header + QLatin1Char('\n') + QString::number(++occurrences[header]);
+                row->setData(0, fold_role, id);
+                row->setExpanded(!folded.contains(id));
+            }
             u64 elapsed = 0;
             int taps = 0;
             const auto bindings = key_bindings(
@@ -1189,6 +1212,9 @@ void CalculatorWindow::manage_macros(bool play) {
             recent.removeDuplicates();
             settings.setValue(recent_key, recent);
         }
+        auto folded = folded_macro_rows_.take(path);
+        if (!target.isEmpty() && !folded.isEmpty())
+            folded_macro_rows_.insert(target, std::move(folded));
         if (last_macro_ == path)
             last_macro_ = target;
     };
@@ -1228,6 +1254,8 @@ void CalculatorWindow::manage_macros(bool play) {
     if (dialog.exec() != QDialog::Accepted)
         return;
     if (edit_line) {
+        if (!new_script)
+            last_macro_ = path;
         edit_script(new_script ? QString{} : path, {}, edit_line,
                     !new_script && macros::is_test(source));
     } else if (macros::is_test(source))

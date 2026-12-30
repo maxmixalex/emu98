@@ -7,6 +7,8 @@
 #include "lcd_gif.hpp"
 
 #include <QElapsedTimer>
+#include <QHash>
+#include <QSet>
 #include <QImage>
 #include <QDateTime>
 #include <QFileInfo>
@@ -388,6 +390,7 @@ class CalculatorWindow final : public QMainWindow {
     MacroRecipe read_macro(const QString& path, const QString& source = {}) const;
     void start_macro(const QString& path, const QString& source = {});
     QString last_macro_;
+    QHash<QString, QSet<QString>> folded_macro_rows_;
     void build_keyboard_menu(QMenu* menu);
     void record_key(const std::string& key, bool down);
     void toggle_record_keys();

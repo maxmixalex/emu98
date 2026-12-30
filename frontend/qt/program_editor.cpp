@@ -1110,7 +1110,7 @@ class ProgramEditor final : public QMainWindow {
             if (!as && read_local(path).data != original_.data)
                 throw Fault(ui("The file has changed. Reopen it or use Save as.").toStdString());
             if (script_) {
-                if (file.data.size() > macros::max_bytes)
+                if (file.data.size() > std::size_t(macros::max_bytes))
                     throw Fault(ui("Program file is too large.").toStdString());
                 write_resource(path, QByteArray(reinterpret_cast<const char*>(file.data.data()),
                                                 qsizetype(file.data.size())));
