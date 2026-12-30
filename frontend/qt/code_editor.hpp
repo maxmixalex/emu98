@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 
+class QToolBar;
 class QTextBrowser;
 class QLabel;
 namespace emu98::desktop {
@@ -54,6 +55,8 @@ class CodeEditor : public QPlainTextEdit {
     void configure(CodeLanguage language);
     void refresh_colors();
     void set_type_hints(bool enabled);
+    void install_wrap_action(QToolBar* toolbar);
+    void set_word_wrap(bool enabled);
     struct TypeHint {
         int column;
         QString label;
@@ -105,7 +108,10 @@ class CodeEditor : public QPlainTextEdit {
     void fold_all(bool collapse);
     void toggle_fold(int header);
     void toggle_comment();
-    void open_external(const QString& suffix);
+    void open_external(const QString& suffix, const QString& name = {});
+    QString external_path() const {
+        return external_path_;
+    }
     void watch_external(const QString& path, const QString& initial);
     bool read_external();
     bool sync_external(bool allow_discard = false);
@@ -134,6 +140,8 @@ class CodeEditor : public QPlainTextEdit {
     QJsonArray issues_;
     QHash<int, QList<Semantic>> semantic_;
     bool show_types_ = false;
+    bool condition_editor_ = false;
+    QAction* wrap_ = nullptr;
     QHash<int, QList<TypeHint>> type_hints_;
     QList<QPair<int, int>> search_matches_;
     bool highlighting_ = false;

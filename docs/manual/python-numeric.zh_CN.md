@@ -1,8 +1,22 @@
-# 数值与随机数
+# 数字和数学模块
 
-本章介绍的模块提供与数字和数学相关的函数和数据类型。
+本章介绍的模块提供与数字和数学相关的函数和数据类型。`math` 模块包含浮点数的各种数学函数。`random` 模块提供生成伪随机数和从序列中抽样的函数。
 
-`math` 提供实数的数学函数与常量，`random` 提供整数、序列元素和浮点数的随机抽样。
+- [math - 数学函数](python-13-math.zh_CN.md)
+  - [浮点算术](python-13-math.zh_CN.md#section-1)
+  - [幂函数与对数函数](python-13-math.zh_CN.md#section-2)
+  - [三角函数](python-13-math.zh_CN.md#section-3)
+  - [双曲函数](python-13-math.zh_CN.md#section-4)
+  - [常量](python-13-math.zh_CN.md#section-5)
+  - [定义域和错误](python-13-math.zh_CN.md#section-6)
+  - [由角度计算分量](python-13-math.zh_CN.md#section-7)
+- [random - 生成伪随机数](python-13-random.zh_CN.md)
+  - [生成器状态](python-13-random.zh_CN.md#section-1)
+  - [整数和序列](python-13-random.zh_CN.md#section-2)
+  - [实值分布](python-13-random.zh_CN.md#section-3)
+  - [常见区间](python-13-random.zh_CN.md#section-4)
+  - [不放回抽样](python-13-random.zh_CN.md#section-5)
+  - [统计多次试验的结果](python-13-random.zh_CN.md#section-6)
 
 <a id="section-1"></a>
 
@@ -69,11 +83,3 @@ print(estimate(500))
 ```
 
 这个估计量的平均误差尺度随样本量的平方根倒数变化。将样本数从 500 增至 2000，典型的波动约减半。单次运行的误差仍可能增大。程序中实际需要圆周率时，直接用 [math.pi](python-13-math.zh_CN.md#api-math.pi)。
-
-<a id="section-2"></a>
-
-## 模块
-
-- [数学函数 math](python-13-math.zh_CN.md)
-
-- [伪随机数 random](python-13-random.zh_CN.md)

@@ -1,4 +1,22 @@
-# Mathematics and random numbers
+# Numeric and Mathematical Modules
+
+The modules described in this chapter provide numeric and math-related functions and data types. The `math` module contains various mathematical functions for floating-point numbers. The `random` module provides functions for generating pseudo-random numbers and sampling from sequences.
+
+- [math - Mathematical functions](python-13-math.en.md)
+  - [Floating-point arithmetic](python-13-math.en.md#section-1)
+  - [Power and logarithmic functions](python-13-math.en.md#section-2)
+  - [Trigonometric functions](python-13-math.en.md#section-3)
+  - [Hyperbolic functions](python-13-math.en.md#section-4)
+  - [Constants](python-13-math.en.md#section-5)
+  - [Domains and errors](python-13-math.en.md#section-6)
+  - [Resolving a vector into components](python-13-math.en.md#section-7)
+- [random - Generate pseudo-random numbers](python-13-random.en.md)
+  - [Generator state](python-13-random.en.md#section-1)
+  - [Integers and sequences](python-13-random.en.md#section-2)
+  - [Real-valued distributions](python-13-random.en.md#section-3)
+  - [Common intervals](python-13-random.en.md#section-4)
+  - [Sampling without replacement](python-13-random.en.md#section-5)
+  - [Counting outcomes](python-13-random.en.md#section-6)
 
 <a id="section-1"></a>
 
@@ -65,11 +83,3 @@ print(estimate(500))
 ```
 
 The typical error of this estimator scales as the reciprocal of the square root of the sample size. Increasing the count from 500 to 2000 roughly halves the typical fluctuation. The error of an individual run can still increase. A program needing the value of π can use [math.pi](python-13-math.en.md#api-math.pi) directly.
-
-<a id="section-2"></a>
-
-## Modules
-
-- [Mathematical functions (math)](python-13-math.en.md)
-
-- [Pseudo-random numbers (random)](python-13-random.en.md)

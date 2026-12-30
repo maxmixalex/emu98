@@ -2,6 +2,20 @@
 
 三个绘图模块分别在像素、海龟和数据坐标系中工作。若用它们各画一个边长为 16 的正方形，屏幕上得到的图形并不总是一样大。像素绘图的每条边跨过 16 个像素间隔，海龟向前移动 16 个单位，数据图上 16 个单位的长度则取决于当前坐标轴的刻度。
 
+- [像素绘图 casioplot](python-14-plot.zh_CN.md)
+  - [坐标与颜色](python-14-plot.zh_CN.md#section-1)
+  - [绘图函数](python-14-plot.zh_CN.md#section-2)
+  - [矩形的可见面积](python-14-plot.zh_CN.md#section-3)
+  - [常见问题](python-14-plot.zh_CN.md#section-4)
+- [turtle - 海龟绘图](python-15-graph.zh_CN.md)
+  - [教程](python-15-graph.zh_CN.md#section-1)
+  - [移动和方向](python-15-graph.zh_CN.md#section-2)
+  - [画笔与外观](python-15-graph.zh_CN.md#section-3)
+  - [绘制不连续的路径](python-15-graph.zh_CN.md#section-4)
+- [统计绘图 matplotlib.pyplot](python-15-pyplot.zh_CN.md)
+  - [数据系列](python-15-pyplot.zh_CN.md#section-1)
+  - [坐标轴、标注与显示](python-15-pyplot.zh_CN.md#section-2)
+
 <a id="section-1"></a>
 
 ## 坐标和状态
@@ -43,13 +57,3 @@ cp.show_screen()
 ```
 
 `(64, 32)` 位于两笔的交点，读回的是黑色。`(65, 33)` 在交点右下一格，不属于任何一笔，读回的是白色。坐标超出绘图范围时，函数返回 `None`。白色与越界的区别在沿一条直线寻找黑点时很有用。遇到白色，搜索还可以继续。若已越过右边界，再向右走就不会遇到可见的点了。
-
-<a id="section-3"></a>
-
-## 模块
-
-- [像素绘图 casioplot](python-14-plot.zh_CN.md)
-
-- [海龟绘图 turtle](python-15-graph.zh_CN.md)
-
-- [统计绘图 matplotlib.pyplot](python-15-pyplot.zh_CN.md)

@@ -2,6 +2,20 @@
 
 The three modules work in pixel, turtle and data coordinates, respectively. A square with side length 16 need not look the same in all three. A pixel drawing spans 16 pixel intervals per side. The turtle advances 16 units. In a data plot the length of one unit depends on the current axis scale.
 
+- [Pixel graphics (casioplot)](python-14-plot.en.md)
+  - [Coordinates and colors](python-14-plot.en.md#section-1)
+  - [Drawing functions](python-14-plot.en.md#section-2)
+  - [Visible area of a rectangle](python-14-plot.en.md#section-3)
+  - [Common questions](python-14-plot.en.md#section-4)
+- [turtle - Turtle graphics](python-15-graph.en.md)
+  - [Tutorial](python-15-graph.en.md#section-1)
+  - [Motion and heading](python-15-graph.en.md#section-2)
+  - [Pen and appearance](python-15-graph.en.md#section-3)
+  - [Drawing separate paths](python-15-graph.en.md#section-4)
+- [Plotting data (matplotlib.pyplot)](python-15-pyplot.en.md)
+  - [Data series](python-15-pyplot.en.md#section-1)
+  - [Axes, annotations and display](python-15-pyplot.en.md#section-2)
+
 <a id="section-1"></a>
 
 ## Coordinates and state
@@ -43,13 +57,3 @@ cp.show_screen()
 ```
 
 The intersection `(64, 32)` reads back as black. The position `(65, 33)` is diagonally adjacent and belongs to neither stroke, so it reads as white. Coordinates outside the buffer give `None`. The distinction matters when scanning a line for a black point. A white pixel allows the search to continue. Once past the right edge, continuing to the right cannot reach a visible point.
-
-<a id="section-3"></a>
-
-## Modules
-
-- [Pixel graphics (casioplot)](python-14-plot.en.md)
-
-- [Turtle graphics (turtle)](python-15-graph.en.md)
-
-- [Plotting data (matplotlib.pyplot)](python-15-pyplot.en.md)

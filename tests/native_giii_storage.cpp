@@ -201,13 +201,25 @@ void exercise(const char* path, std::string_view stage_name) {
         std::cout << "PASS create directory" << '\n';
         auto initial = files;
         initial.front().data = {0xff, 0x00};
+        unsigned polls = 0;
+        refused(session, [&] {
+            session.import_storage(initial, "Projects", {}, {}, [&] { return ++polls >= 12; });
+        });
+        check(polls >= 12, "Batch import did not reach the cancellation hook");
+        // Leave the native disconnect notice on screen. The next transaction
+        // must reconnect without asking the user to dismiss it first.
         session.import_storage(initial, "Projects");
-        acknowledge();
+        const auto unchanged = session.save_snapshot();
+        const std::array<std::string, 2> all{initial.front().name, initial.back().name};
+        session.import_storage(initial, "Projects", {}, all);
+        check(session.save_snapshot() == unchanged,
+              "Identical replacement should not eject or commit");
         const std::array<std::string, 1> approved{files.front().name};
         refused(session, [&] { session.import_storage(files, "Projects", {}, approved); });
         session.import_storage(std::span(files).first(1), "Projects", {}, approved);
         acknowledge();
-        std::cout << "PASS nested batch import across clusters" << '\n';
+        std::cout << "PASS cancelled import and consecutive native batch imports across clusters"
+                  << '\n';
         refused(session, [&] { session.import_storage(files, "Projects"); });
         refused(session, [&] { edit(delete_empty_directory, {"Projects"}); });
         refused(session, [&] { edit(rename_directory, {"Projects", "@MainMem"}); });

@@ -1,10 +1,42 @@
-# 海龟绘图 turtle
+# turtle - 海龟绘图
 
 使用海龟绘图可以编写重复执行简单动作的程序画出精细复杂的形状。
 
 请想象绘图区有一只机器海龟位于 x-y 平面中的起始位置 (0, 0)。在 `import turtle` 之后，向它发出命令 `turtle.forward(15)`，它将朝它所面对的方向移动 15 个像素，随着它的移动画一条线段。再向它发出命令 `turtle.right(25)`，它将原地顺时针旋转 25 度。
 
-`turtle` 是[可选模块](python-versions.zh_CN.md)。以下示例用 `import turtle as t` 导入。要直接访问单个像素，参见 [casioplot](python-14-plot.zh_CN.md)。
+海龟绘图是对 1967 年在 Logo 中引入的绘图工具的实现。它作为一种教育工具被创建，以即时、直观的反馈成为学习者接触编程概念的有效途径。
+
+`turtle` 是[可选模块](python-versions.zh_CN.md)。要直接访问单个像素，参见 [casioplot](python-14-plot.zh_CN.md)。
+
+<a id="section-1"></a>
+
+## 教程
+
+在 Python SHELL 中导入 `turtle` 模块的所有对象。让海龟向前走 24 步。
+
+```pycon
+>>> from turtle import *
+>>> reset()
+>>> forward(24)
+```
+
+你应该会看到一条由海龟绘制的线，朝向为东。改变海龟的朝向，使其向左旋转 120 度（逆时针）。
+
+```pycon
+>>> left(120)
+```
+
+让我们继续画一个三角形。
+
+```pycon
+>>> forward(24)
+>>> left(120)
+>>> forward(24)
+```
+
+注意海龟是如何随着你的操纵指向不同方向的。试试这些命令，也可以尝试 `backward()` 和 `right()`。许多命令还具有较短的别名，例如 [forward()](python-15-graph.zh_CN.md#api-turtle.forward) 的别名为 [fd()](python-15-graph.zh_CN.md#api-turtle.fd)。
+
+利用循环可以更简洁地写出重复的动作。下面的程序以 90 度为转角，画出一个正方形。以下示例使用 `import turtle as t`。
 
 ```python
 import turtle as t
@@ -18,7 +50,7 @@ print(t.position(), t.heading())
 
 正方形有四条等长的边，每个外角为 90 度。第四次转向后，海龟正好转过一周，位置和朝向都回到起始状态。下列命令的简写和全名操作同一只海龟。
 
-<a id="section-1"></a>
+<a id="section-2"></a>
 
 ## 移动和方向
 
@@ -209,7 +241,7 @@ if d:
 print(t.position(), t.heading())  # (3, 9) 90
 ```
 
-<a id="section-2"></a>
+<a id="section-3"></a>
 
 ## 画笔与外观
 
@@ -347,7 +379,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 | `home()` | 保留，落笔时另画返回路径 | 返回原点，朝右 |
 | `reset()` | 擦除 | 返回原点，朝右 |
 
-<a id="section-3"></a>
+<a id="section-4"></a>
 
 ## 绘制不连续的路径
 

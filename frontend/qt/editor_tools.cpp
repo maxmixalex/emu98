@@ -115,6 +115,15 @@ QIcon editor_icon(const QPalette& palette, ToolIcon kind) {
         color();
         p.drawPolygon(QPolygonF{{2, 16}, {5, 9}, {19, 9}, {16, 16}});
         break;
+    case ToolIcon::wrap:
+        p.drawLine(3, 4, 17, 4);
+        p.drawLine(3, 10, 14, 10);
+        p.drawLine(3, 16, 7, 16);
+        color();
+        p.drawArc(QRectF(11, 10, 6, 6), -90 * 16, 180 * 16);
+        p.drawLine(14, 16, 10, 16);
+        p.drawPolyline(QPolygonF{{12.5, 13.5}, {10, 16}, {12.5, 18.5}});
+        break;
     case ToolIcon::find:
         p.drawEllipse(QRectF(2, 2, 11, 11));
         p.drawLine(12, 12, 17, 17);

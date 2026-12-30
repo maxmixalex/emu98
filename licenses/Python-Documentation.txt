@@ -9,7 +9,8 @@ Parts of the Emu98 MicroPython manual are adapted from the Python 3.15.3
 documentation, including the Simplified Chinese translation by the Python
 documentation translators. Sources include The Python Tutorial, The Python
 Language Reference, built-ins, the standard library, the glossary,
-the Programming FAQ, Sorting Techniques and the Functional Programming HOWTO.
+the General, Programming and Design FAQs, Sorting Techniques, the Functional
+Programming HOWTO and the Unicode HOWTO.
 https://docs.python.org/zh-cn/3.15/
 https://docs.python.org/3.15/license.html
 

@@ -45,9 +45,18 @@ void test(const char* path) {
     require(session.machine().usb() && !session.machine().usb()->attached(),
             "Ordinary session has a disconnected USB controller from reset");
     session.run(40'000'000);
+    const auto alpha = [](const Session& current) {
+        const auto files = current.current_main_records();
+        const auto it = std::ranges::find(files, "ALPHAMEM.g1m", &StorageFile::name);
+        require(it != files.end(), "Missing RAM variable table");
+        return it->data;
+    };
+    const auto original_variables = alpha(session);
     for (const auto* k : {"EXE", "4", "2", "STORE", "ALPHA", "XTT", "EXE"})
         key(session, k);
     const auto checkpoint = session.save_snapshot();
+    require(alpha(session) != original_variables && checkpoint == session.save_snapshot(),
+            "RAM-only change detection sees variable writes without advancing the CPU");
     auto control = session.fork();
     recall(control);
     const auto expected = control.machine().lcd;
@@ -61,6 +70,13 @@ void test(const char* path) {
                 "Native transfer preserves execution timeline, NOR mode and detached USB");
         cycles = m.cpu.cycles;
     };
+    bool cancelled = false;
+    refuse([&] {
+        session.import_storage(
+            files, {}, [&](std::size_t) { cancelled = true; }, {}, [&] { return cancelled; });
+    });
+    require(cancelled && session.save_snapshot() == checkpoint,
+            "Cancelling before publication rolls back a completed file");
     session.import_storage(files);
     continued();
     require(session.export_storage("E98HOT.G1L") == data, "Native hot import readback");

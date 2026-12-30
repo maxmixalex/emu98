@@ -83,6 +83,8 @@ class Session {
     // Recheck media identity before applying a validated sector delta.
     bool apply_sd_mount(const std::filesystem::path& path, u64 generation,
                         const std::string& digest);
+    bool apply_sd_mount(const std::filesystem::path& path, u64 generation,
+                        const std::string& digest, const SdSectorChanges& mount_labels);
     void edit_sd(std::span<const SdEditRequest> requests,
                  const std::function<bool()>& cancelled = {},
                  const std::function<void(std::size_t)>& staged = {});
@@ -129,14 +131,32 @@ class Session {
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {},
                         const std::function<void(std::size_t)>& progress = {},
                         std::span<const std::string> replace_existing = {});
+    void import_storage(std::span<const StorageFile> files, std::string_view directory,
+                        const std::function<void(std::size_t)>& progress,
+                        std::span<const std::string> replace_existing,
+                        const std::function<bool()>& cancelled);
     // Read the live RAM directory. On GII also ask the OS on an isolated
     // copy for the SETUP descriptor of the current firmware.
     std::vector<StorageFile> main_memory_files() const;
+    // Read RAM and the cached SETUP location only, never run guest code.
+    std::vector<StorageFile> current_main_records() const {
+        return main_records(true, false);
+    }
     // Transfer validated G1M/G2M archives, including mixed groups, to live main memory.
     // Progress counts selected records, including records packed into one archive.
     void import_main_programs(std::span<const StorageFile> files,
                               const std::function<void(std::size_t)>& progress = {},
                               ProgramConflict conflict = ProgramConflict::reject);
+    void import_main_programs(std::span<const StorageFile> files,
+                              const std::function<void(std::size_t)>& progress,
+                              ProgramConflict conflict, const std::function<bool()>& cancelled) {
+        edit_main_programs(files, false, conflict, progress, cancelled);
+    }
+    // Rename and optional source changes commit in one verified transfer.
+    void rename_main_program(const StorageFile& original, const StorageFile& replacement) {
+        edit_main_programs(std::span(&replacement, 1), false, ProgramConflict::reject, {}, {},
+                           &original);
+    }
     void delete_main_programs(std::span<const StorageFile> confirmed,
                               const std::function<bool()>& cancelled = {});
     // Paste validated main memory archives, including fixed slots.
@@ -174,7 +194,7 @@ class Session {
     const FatReader& projected_storage() const;
     StorageCatalog read_msc_catalog() const;
     std::optional<std::vector<StorageFile>> direct_msc_records() const;
-    std::vector<StorageFile> main_records(bool include_usb_setup) const;
+    std::vector<StorageFile> main_records(bool include_usb_setup, bool probe = true) const;
     std::vector<StorageFile> export_msc_files(std::span<const std::string> paths,
                                               const std::function<bool()>& cancelled) const;
     std::unique_ptr<Machine> apply_msc_archives(std::span<const SdEditRequest> edits,
@@ -193,7 +213,8 @@ class Session {
     void edit_main_programs(std::span<const StorageFile> files, bool deleting,
                             ProgramConflict conflict,
                             const std::function<void(std::size_t)>& progress,
-                            const std::function<bool()>& cancelled);
+                            const std::function<bool()>& cancelled,
+                            const StorageFile* original = nullptr);
     void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                               const std::function<void(std::size_t)>& progress,
                               const std::function<bool()>& cancelled = {},

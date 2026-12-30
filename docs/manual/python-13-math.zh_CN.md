@@ -1,10 +1,22 @@
-# 数学函数 math
+# math - 数学函数
 
-本模块提供实数数学函数和常量。执行 `import math` 后即可使用。所有函数都按位置接收实参。超出实数定义域的运算，如 `math.sqrt(-1)` 和 `math.log(0)`，会引发 `ValueError`。复数的模可用内置函数 [abs](python-11-builtins.zh_CN.md#api-abs) 计算。
+该模块提供了对通用数学函数和常量的访问，包括由 C 标准所定义的。
+
+这些函数不适用于复数。收到异常而非复数结果可以更早地检测出意外用作参数的复数，从而让程序员能够确定它是如何产生的。要计算复数的模，使用内置函数 [abs](python-11-builtins.zh_CN.md#api-abs)。
+
+该模块提供了以下函数。除非另有明确说明，否则返回值均为浮点数。计算器上的 `math` 按位置接收实参。
+
+| 类别 | 函数和常量 |
+| --- | --- |
+| 浮点算术 | [`ceil`](python-13-math.zh_CN.md#api-math.ceil)　[`floor`](python-13-math.zh_CN.md#api-math.floor)　[`fabs`](python-13-math.zh_CN.md#api-math.fabs)　[`fmod`](python-13-math.zh_CN.md#api-math.fmod)　[`frexp`](python-13-math.zh_CN.md#api-math.frexp)　[`ldexp`](python-13-math.zh_CN.md#api-math.ldexp)　[`modf`](python-13-math.zh_CN.md#api-math.modf) |
+| 幂函数与对数函数 | [`exp`](python-13-math.zh_CN.md#api-math.exp)　[`log`](python-13-math.zh_CN.md#api-math.log)　[`log10`](python-13-math.zh_CN.md#api-math.log10)　[`pow`](python-13-math.zh_CN.md#api-math.pow)　[`sqrt`](python-13-math.zh_CN.md#api-math.sqrt) |
+| 三角函数 | [`sin`](python-13-math.zh_CN.md#api-math.sin)　[`cos`](python-13-math.zh_CN.md#api-math.cos)　[`tan`](python-13-math.zh_CN.md#api-math.tan)　[`asin`](python-13-math.zh_CN.md#api-math.asin)　[`acos`](python-13-math.zh_CN.md#api-math.acos)　[`atan`](python-13-math.zh_CN.md#api-math.atan)　[`atan2`](python-13-math.zh_CN.md#api-math.atan2) |
+| 双曲函数 | [`sinh`](python-13-math.zh_CN.md#api-math.sinh)　[`cosh`](python-13-math.zh_CN.md#api-math.cosh)　[`tanh`](python-13-math.zh_CN.md#api-math.tanh) |
+| 常量 | [`pi`](python-13-math.zh_CN.md#api-math.pi)　[`e`](python-13-math.zh_CN.md#api-math.e) |
 
 <a id="section-1"></a>
 
-## 数论与表示
+## 浮点算术
 
 <a id="api-math.ceil"></a>
 

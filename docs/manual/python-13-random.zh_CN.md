@@ -1,6 +1,16 @@
-# 伪随机数 random
+# random - 生成伪随机数
 
-本模块实现了各种分布的伪随机数生成器。对于整数，可从一个范围内均匀选取。对于序列，可随机选取一个元素。对于实数，可从给定区间内均匀取样。以下函数通过 `import random` 导入模块后使用，均按位置接收实参，并共享同一个生成器状态。
+该模块实现了各种分布的伪随机数生成器。
+
+对于整数，可从一个范围中进行均匀选择。对于序列，可均匀选择一个随机元素。对于实数，可以在给定区间内按均匀分布取样。
+
+基本函数 `random()` 在半开区间 `0.0 <= X < 1.0` 内均匀生成随机浮点数。计算器上的这些函数按位置接收实参，并共享同一个生成器状态。
+
+| 类别 | 函数和常量 |
+| --- | --- |
+| 生成器状态 | [`seed`](python-13-random.zh_CN.md#api-random.seed)　[`getrandbits`](python-13-random.zh_CN.md#api-random.getrandbits) |
+| 整数和序列 | [`randrange`](python-13-random.zh_CN.md#api-random.randrange)　[`randint`](python-13-random.zh_CN.md#api-random.randint)　[`choice`](python-13-random.zh_CN.md#api-random.choice) |
+| 实值分布 | [`random`](python-13-random.zh_CN.md#api-random.random)　[`uniform`](python-13-random.zh_CN.md#api-random.uniform) |
 
 <a id="section-1"></a>
 

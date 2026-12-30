@@ -1,57 +1,52 @@
-# 4. Statements and evaluation order
+# 3. Simple statements
+
+## Statement sequences
 
 ```text
+suite ::= statement (sep statement)*
 sep   ::= newline | ":" | "◢"
-suite     ::= statement (sep statement)*
 ```
 
-## Statement boundaries
-
-A line can contain several statements. A separator inside a quoted string is text, as in `"A:B"`. A command spelled with several letters can occupy one [token](basic-02-tokens.en.md) in main memory.
-
-| Form | Evaluation and control |
-| --- | --- |
-| `expr→target` | Evaluate expr before storing. `A+1→A` reads the old value. |
-| `first:second` | Execute in order. The separator does not wait for input. |
-| `expr◢` | Display the result and pause. [[key:EXE]] resumes. |
-| `"prompt"?→target` | Prompt, read input and store the value. |
-| `condition⇒statement` | Execute just the next statement for a nonzero condition. |
-
-## Execution trace
+Statements execute in source order unless a statement transfers control. Newlines and colons separate statements. The separator `◢` also displays the preceding result and waits for [[key:EXE]]. Characters inside quotes belong to the string.
 
 ```basic
-0→A:0→B
-A=1⇒9→B:A+1→A
-A=1⇒B+2→B
-10×A+B◢
+3→A:A+1→A
+A◢
+A²◢
 ```
 
-| Position | A | B | Reason |
-| --- | --- | --- | --- |
-| After line 1 | 0 | 0 | Both assignments run |
-| After line 2 | 1 | 0 | The false test skips `9→B` |
-| After line 3 | 1 | 2 | The true test performs the addition |
+The first line contains two statements. The first pause shows 4. Continuing displays 16.
 
-The result is 12. Breakpoints refer to execution positions. Several statements on a line can cause several stops on that line.
+## Assignment
 
-## Common mistakes
+```text
+assignment ::= expression "→" target
+target     ::= variable | range | list | matrix | element | string_variable
+```
 
-`A=3` compares without storing. Use `3→A` for assignment. Initialise shared variables explicitly. Use [If](basic-05-tests.en.md#if) to guard several statements.
+The left expression is evaluated before the result is stored in a compatible target. `A+1→A` reads the old value of A. `0→A~D` assigns 0 to each variable from A through D. The comparison `A=1` leaves A unchanged.
 
-## Continuing after a display
+To exchange two values, save the one that the first assignment would overwrite.
 
 ```basic
-"RADIUS"?→R
-π×R²◢
-2×π×R◢
+A→T
+B→A
+T→B
 ```
 
-The first pause displays the area of the circle. Press [[key:EXE]] to resume at the statement after `◢` and calculate the circumference from the same radius. Replacing the first `◢` with a newline leaves the area calculation in place but lets execution proceed directly to the circumference.
+## Conditional execution
 
-## Statements and source lines
+```text
+guard ::= expression "⇒" statement
+```
+
+When the condition is true, the statement following the arrow executes. Otherwise control passes beyond the next separator. In the example B always increases by 1. To guard both assignments with the same condition use [If](basic-05-tests.en.md).
 
 ```basic
-A+1→A:A²→B
+-2→A:0→B
+A<0⇒0→A:B+1→B
+A<0⇒9→A:B+1→B
+B◢
 ```
 
-With an initial value of 3, the first statement writes 4 to A and the second stores 16 in B. To inspect A between the two writes, replace the colon with a newline and set a [breakpoint](basic-15-debug.en.md) on the second line. This substitution only applies to colons outside strings.
+The first test succeeds and sets A to 0. The second fails, leaving A at 0. The final display is 2.

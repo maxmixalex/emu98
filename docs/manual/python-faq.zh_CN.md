@@ -1,20 +1,41 @@
 # 常见问题
 
-<a id="section-1"></a>
+- [一般常见问题](python-faq-general.zh_CN.md)
+  - [什么是 Python？](python-faq-general.zh_CN.md#section-1)
+  - [什么是 Python 软件基金会？](python-faq-general.zh_CN.md#section-2)
+  - [Python 适合做什么？](python-faq-general.zh_CN.md#section-3)
+  - [为何命名为 Python？](python-faq-general.zh_CN.md#section-4)
+  - [我必须喜欢 "Monty Python 的飞行马戏团" 吗？](python-faq-general.zh_CN.md#section-5)
 
-## 怎样读懂一句错误信息？
+- [编程常见问题](python-faq-code.zh_CN.md)
+  - [Python 的局部变量和全局变量有哪些规则？](python-faq-code.zh_CN.md#section-1)
+  - [为什么在循环中定义的参数各异的 lambda 都返回相同的结果？](python-faq-code.zh_CN.md#section-2)
+  - [为什么对象之间会共享默认值？](python-faq-code.zh_CN.md#section-3)
+  - [如何将可选参数或关键字参数从一个函数传递到另一个函数？](python-faq-code.zh_CN.md#section-4)
+  - [形参和实参之间有什么区别？](python-faq-code.zh_CN.md#section-5)
+  - [如何在 Python 中创建高阶函数？](python-faq-code.zh_CN.md#section-6)
+  - [逗号运算符的优先级是什么？](python-faq-code.zh_CN.md#section-7)
+  - [是否提供等价于 C 语言 "?:" 三目运算符的东西？](python-faq-code.zh_CN.md#section-8)
+  - [如何给出十六进制和八进制整数？](python-faq-code.zh_CN.md#section-9)
+  - [为什么 -22 // 10 会返回 -3？](python-faq-code.zh_CN.md#section-10)
+  - [如何将字符串转换为数字？](python-faq-code.zh_CN.md#section-11)
+  - [如何在元组和列表之间进行转换？](python-faq-code.zh_CN.md#section-12)
+  - [什么是负数索引？](python-faq-code.zh_CN.md#section-13)
+  - [如何创建多维列表？](python-faq-code.zh_CN.md#section-14)
+  - [什么是类？](python-faq-code.zh_CN.md#section-15)
+  - [什么是方法？](python-faq-code.zh_CN.md#section-16)
+  - [什么是 self？](python-faq-code.zh_CN.md#section-17)
 
-一条导入语句也会执行程序。假定 `main.py` 先执行 `import table`，而 `table.py` 中的第一张表由 `int("1.5")` 计算得来。SHELL 报告的调用经过两个文件，最后一行的异常类型是 `ValueError`。计算器已经找到了 `table.py`，问题出在把带小数的字符串当成整数读入。改变目录或文件名无济于事。
-
-同一句 `import table` 还可能引发 `ImportError`。如果最后列出的源码位置在 `main.py` 的导入行，缺失的可能就是 `table`。如果位置在 `table.py` 中的 `import units`，程序找不到的则是 `units`。`from table import rate` 又多出一步。在模块初始化完成之后，还要从中取出 `rate`。模块中只定义了 `RATE` 也会使这一步失败。
-
-`SyntaxError` 另有含义。解释器还在读程序时就无法继续，指出的常常是第一个无法接在前文之后的符号。前一行末尾遗漏的右括号可能使下一行的赋值看起来像函数实参。详见[语法错误](python-terrors.zh_CN.md#section-1)和[异常传播](python-09-errors.zh_CN.md#section-3)。
-
-<a id="section-2"></a>
-
-## 从哪里开始排查
-
-文件和运行问题涉及机内文件列表、编辑器与 SHELL。编程问题涉及数据表示、名称、返回值和迭代。某个程序在另一台计算器或电脑上运行得好好的，换到本机却导入失败或画不出图时，可查阅机型和工具一组。
+- [设计和历史常见问题](python-faq-design.zh_CN.md)
+  - [为什么 Python 使用缩进来分组语句？](python-faq-design.zh_CN.md#section-1)
+  - [为什么 Python 字符串是不可变的？](python-faq-design.zh_CN.md#section-2)
+  - [为什么必须在方法定义和调用中显式使用“self”？](python-faq-design.zh_CN.md#section-3)
+  - [为什么 join() 是一个字符串方法而不是列表或元组方法？](python-faq-design.zh_CN.md#section-4)
+  - [为什么 lambda 表达式不能包含语句？](python-faq-design.zh_CN.md#section-5)
+  - [为什么有单独的元组和列表数据类型？](python-faq-design.zh_CN.md#section-6)
+  - [为什么 list.sort() 没有返回排序列表？](python-faq-design.zh_CN.md#section-7)
+  - [为什么 if/while/def/class语句需要冒号？](python-faq-design.zh_CN.md#section-8)
+  - [为什么 Python 在列表和元组的末尾允许使用逗号？](python-faq-design.zh_CN.md#section-9)
 
 - [文件和运行问题](python-faq-files.zh_CN.md)
   - [为什么能在存储管理中看到文件，PYTHON 列表却没有？](python-faq-files.zh_CN.md#section-1)
@@ -22,17 +43,7 @@
   - [为什么在电脑上能运行，发送到计算器后缩进出错？](python-faq-files.zh_CN.md#section-3)
   - [为什么修改过的模块仍返回旧值？](python-faq-files.zh_CN.md#section-4)
   - [为什么有函数定义却没有输出？](python-faq-files.zh_CN.md#section-5)
-
-- [编程问题](python-faq-code.zh_CN.md)
-  - [为什么 input 得到的 12 加 3 会出错？](python-faq-code.zh_CN.md#section-1)
-  - [为什么改一个单元格会改动整列？](python-faq-code.zh_CN.md#section-2)
-  - [为什么排序后变量变成 None？](python-faq-code.zh_CN.md#section-3)
-  - [为什么同一个迭代器第二次没有值？](python-faq-code.zh_CN.md#section-4)
-  - [为什么默认参数会保留上一次调用的内容？](python-faq-code.zh_CN.md#section-5)
-  - [为什么小数计算结果与预期稍有差异？](python-faq-code.zh_CN.md#section-6)
-  - [为什么在循环中定义的参数各异的 lambda 都返回相同的结果？](python-faq-code.zh_CN.md#section-7)
-  - [什么是负数索引？](python-faq-code.zh_CN.md#section-8)
-  - [为什么 -22 // 10 会返回 -3？](python-faq-code.zh_CN.md#section-9)
+  - [怎样读懂一句错误信息？](python-faq-files.zh_CN.md#section-6)
 
 - [机型、图形和工具问题](python-faq-model.zh_CN.md)
   - [为什么导入 turtle 或 pyplot 失败？](python-faq-model.zh_CN.md#section-1)

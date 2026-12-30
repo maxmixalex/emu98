@@ -41,7 +41,7 @@ QString suffix(const QString& category) {
     if (category == QStringLiteral("editor"))
         return QStringLiteral(".e98editor");
     if (category == QStringLiteral("macro"))
-        return QStringLiteral(".e98macro");
+        return QStringLiteral(".e98bas");
     if (category == QStringLiteral("lcds"))
         return QStringLiteral(".e98lcd");
     if (category == QStringLiteral("skins"))

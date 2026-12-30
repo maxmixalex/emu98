@@ -714,6 +714,12 @@ void sd_mount(const std::filesystem::path& dir) {
     const auto generation = session.media_generation();
     stage_sd_mount(*card, staged);
     check(!session.apply_sd_mount(staged, generation, digest), "Unchanged mount");
+    constexpr std::array<u8, 11> label{'S', 'D', '-', '9', '8', '6', '0', 'G', '(', '2', ')'};
+    const auto mount_labels = sd_mount_label_changes(*card, label);
+    FileSdImage::open(staged, true)->apply_sector_changes(mount_labels);
+    check(!session.apply_sd_mount(staged, generation, digest, mount_labels) &&
+              card->media_digest() == digest && generation == session.media_generation(),
+          "A staging volume label alone does not modify the card");
     {
         SdController host(FileSdImage::open(staged, true));
         const std::array<SdEditRequest, 1> request{
@@ -723,7 +729,14 @@ void sd_mount(const std::filesystem::path& dir) {
     rejects([&] { session.apply_sd_mount(staged, generation + 1, digest); });
     rejects([&] { session.apply_sd_mount(staged, generation, "wrong"); });
     check(card->media_digest() == digest, "Staged writes leave the card untouched");
-    check(session.apply_sd_mount(staged, generation, digest), "Apply staged SD mount");
+    check(session.apply_sd_mount(staged, generation, digest, mount_labels),
+          "Apply staged SD mount");
+    for (const auto& [lba, bytes] : mount_labels) {
+        (void)bytes;
+        SdSector sector{};
+        card->read_media(lba * 512, sector);
+        check(std::ranges::search(sector, label).empty(), "Temporary volume name leaked to SD");
+    }
     session.configure_sd({}, false);
     session.configure_file_sd(FileSdImage::open(source, false));
     check(extract(*session.machine().sd(), {u"NEW.TXT"}, 3) == std::vector<u8>({1, 2, 3}),

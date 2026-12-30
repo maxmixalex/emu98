@@ -1,43 +1,26 @@
 # 主题指南
 
-以下各篇分别讨论一个编程问题。函数的参数和返回值可在[内置对象参考](python-builtins.zh_CN.md)和[标准库](python-library.zh_CN.md)中查阅。
+Python 主题指南是深入介绍某个特定主题的文档。它们以 Linux 文档计划的 HOWTO 集合为蓝本，力求提供比 [Python 标准库](python-library.zh_CN.md)更为详细的说明。
+
+- [函数式编程指南](python-functional.zh_CN.md)
+  - [概述](python-functional.zh_CN.md#section-1)
+  - [模块化](python-functional.zh_CN.md#section-2)
+  - [易于调试和测试](python-functional.zh_CN.md#section-3)
+  - [组合性](python-functional.zh_CN.md#section-4)
+  - [迭代器](python-functional.zh_CN.md#section-5)
+  - [生成器表达式和列表推导式](python-functional.zh_CN.md#section-6)
+  - [生成器](python-functional.zh_CN.md#section-7)
+  - [内置函数](python-functional.zh_CN.md#section-8)
+  - [小函数和 lambda 表达式](python-functional.zh_CN.md#section-9)
 
 - [排序技巧](python-sorting.zh_CN.md)
+  - [排序的基础知识](python-sorting.zh_CN.md#section-1)
+  - [键函数](python-sorting.zh_CN.md#section-2)
+  - [升序与降序](python-sorting.zh_CN.md#section-3)
+  - [排序键相同时保留原有顺序](python-sorting.zh_CN.md#section-4)
 
-- [用二分法求方程的实根](python-roots.zh_CN.md)
-  - [选取区间](python-roots.zh_CN.md#section-1)
-  - [实现](python-roots.zh_CN.md#section-2)
-  - [解释停止条件](python-roots.zh_CN.md#section-3)
-
-- [逐项计算均值和方差](python-sample.zh_CN.md)
-  - [要保存的量](python-sample.zh_CN.md#section-1)
-  - [从一组观测到两组观测](python-sample.zh_CN.md#section-2)
-  - [接收一次性输入](python-sample.zh_CN.md#section-3)
-
-- [把函数图像映射到像素](python-transform.zh_CN.md)
-  - [端点和原点](python-transform.zh_CN.md#section-1)
-  - [绘制一个周期](python-transform.zh_CN.md#section-2)
-  - [裁切和采样](python-transform.zh_CN.md#section-3)
-
-- [减少峰值内存](python-memory.zh_CN.md)
-  - [分清存储空间和工作空间](python-memory.zh_CN.md#section-1)
-  - [按需生成数值](python-memory.zh_CN.md#section-2)
-  - [保持固定长度的窗口](python-memory.zh_CN.md#section-3)
-  - [查找分配高峰](python-memory.zh_CN.md#section-4)
-
-<a id="section-1"></a>
-
-## 选择算法
-
-测量程序往往既要计算数值，又要显示图形。选择数据结构之前，先确定每次迭代之后必须保留哪些信息。下面几类任务对状态的要求不同。
-
-| 所求结果 | 计算过程中保留的状态 | 决定精度或存储量的因素 |
-| --- | --- | --- |
-| 连续函数的一个零点 | 两个端点和左端点的函数值 | 区间半宽、浮点数能表示的间距 |
-| 全部样本的方差 | 计数、均值、离差平方和 | 读数的精度、减法引入的舍入误差 |
-| 每一列对应的函数值 | 列号和坐标范围 | 相邻两列间的取样间隔、一行像素代表的高度 |
-| 最近若干次读数的均值 | 循环缓冲区、当前总和、替换位置 | 窗口宽度、反复加减引入的误差 |
-
-计算全部样本的累计均值无须保留旧读数。移动均值要减去即将移出窗口的值，因此必须保留足够的历史记录来找回它。同样，边界已知的图可以只读取一次数据流。若绘图边界由观测值的最大值和最小值决定，则要再次遍历数据，或保留一份副本。
-
-测量周期逐渐缩短时，整组读数的平均值描述整段观测，最近三次读数的平均值却能更快反映当前周期。以 `[8, 6, 4, 2]` 为例，前者为 5，后者依次为 6 和 4。如果还要在屏幕上画出这两个移动均值，横坐标可选择窗口的中心或最后一次读数的时刻。中心对应量的测量时间，末端则对应实际取得结果的时间。
+- [Unicode 指南](python-unicode.zh_CN.md)
+  - [定义](python-unicode.zh_CN.md#section-1)
+  - [编码](python-unicode.zh_CN.md#section-2)
+  - [桌面 Python 中的字符串](python-unicode.zh_CN.md#section-3)
+  - [计算器上的字符串和字节](python-unicode.zh_CN.md#section-4)

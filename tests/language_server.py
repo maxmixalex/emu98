@@ -96,7 +96,7 @@ def exchange(exe: str) -> dict[str, Any]:
     t.send("before", "textDocument/documentSymbol")
     t.send("init", "initialize", processId=None, capabilities={})
     t.send("", "initialized")
-    sources = {"casio-python": PYTHON, "e98macro": MACRO, "casio-basic": BASIC}
+    sources = {"casio-python": PYTHON, "e98-basic": MACRO, "casio-basic": BASIC}
     for language, source in sources.items():
         doc = {"uri": "untitled:" + language}
         t.send(
@@ -128,12 +128,12 @@ def exchange(exe: str) -> dict[str, Any]:
     request("scale-def", "casio-python", "definition", "result = sc")
     request("param-def", "casio-python", "definition", "    return value * fac")
     request("py-signature", "casio-python", "signatureHelp", "result = scale(1.5, ")
-    request("macro-tokens", "e98macro", "semanticTokens/full", "")
-    request("query", "e98macro", "completion", "IF Calc.")
-    request("arch", "e98macro", "hover", "IF Calc.Rom.Ser")
-    request("strike", "e98macro", "hover", "    CALL Str")
-    request("macro-def", "e98macro", "definition", "    CALL Str")
-    request("macro-signature", "e98macro", "signatureHelp", "    HOLD OPTN, EXP FOR ")
+    request("macro-tokens", "e98-basic", "semanticTokens/full", "")
+    request("query", "e98-basic", "completion", "IF Calc.")
+    request("arch", "e98-basic", "hover", "IF Calc.Rom.Ser")
+    request("strike", "e98-basic", "hover", "    CALL Str")
+    request("macro-def", "e98-basic", "definition", "    CALL Str")
+    request("macro-signature", "e98-basic", "signatureHelp", "    HOLD OPTN, EXP FOR ")
     request("locate", "casio-basic", "completion", "Loc")
     request("locate-tip", "casio-basic", "hover", "Loc")
     request("basic-def", "casio-basic", "definition", "Locate 1,2,A")
@@ -184,7 +184,7 @@ def check(replies: dict[str, Any]) -> None:
         "numbers",
         "result",
     }
-    for language in ("casio-python", "e98macro", "casio-basic"):
+    for language in ("casio-python", "e98-basic", "casio-basic"):
         symbols = {i["name"].lower() for i in replies[language + "documentSymbol"]}
         assert not symbols.intersection({"phantom", "ignored", "z", "y"}), symbols
     assert "sqrt" in labels("alias") and "append" in labels("member")
@@ -200,7 +200,7 @@ def check(replies: dict[str, Any]) -> None:
     assert "Calc.Rom.Series : String" in hover("arch")
     assert "SUB Strike" in hover("strike")
     assert replies["macro-def"]["range"]["start"] == point(2, 4)
-    assert diagnostics("e98macro") == {9}, replies["e98macrodiagnostic"]
+    assert diagnostics("e98-basic") == {9}, replies["e98-basicdiagnostic"]
 
     assert "Locate" in labels("locate") and "Locate x,y,value" in hover("locate-tip")
     assert replies["basic-def"]["range"]["start"] == point(2, 2)
@@ -704,12 +704,65 @@ def custom():
     assert tokens[10, 4][1] == 0 and tokens[14, 11] == (1, 0), tokens
 
 
+def check_editor_bindings(exe: str) -> None:
+    t = Transcript()
+    t.send("init", "initialize")
+    source = """a = 0
+while a < 100:
+    a += 1
+print(a)
+decimal = -0.25
+mask = 0xFE
+words = "Hello"
+annotated: int = 0
+expression = 1 / 2
+text = \"\"\"
+fake = 4
+\"\"\"
+"""
+    script = """DOWN SHIFT
+RUN 1000
+UP SHIFT
+ASSERT REG PC = A0000000
+ASSERT MEM 88000000 = 1234
+TAP UP
+"""
+    py = {"uri": "untitled:python-loop"}
+    macro = {"uri": "untitled:script"}
+    for doc, language, text in ((py, "casio-python", source), (macro, "e98-basic", script)):
+        t.send(
+            "",
+            "textDocument/didOpen",
+            textDocument={**doc, "version": 1, "languageId": language, "text": text},
+        )
+    t.send("hover", "textDocument/hover", textDocument=py, position=point(0, 0))
+    t.send("inlays", "textDocument/inlayHint", textDocument=py)
+    t.send("diagnostics", "textDocument/diagnostic", textDocument=macro)
+    t.send("registers", "textDocument/completion", textDocument=macro, position=point(3, 11))
+    t.send("cycles", "textDocument/signatureHelp", textDocument=macro, position=point(1, 4))
+    t.send("address", "textDocument/hover", textDocument=macro, position=point(4, 13))
+    t.send("", "exit")
+    actual = t.run(exe)
+    assert actual["hover"]["contents"][0]["value"] == "a : int", actual["hover"]
+    labels = {
+        hint["position"]["line"]: hint["label"]
+        for hint in actual["inlays"]
+        if hint["kind"] == 1 and isinstance(hint["label"], str)
+    }
+    assert {0: ": int", 4: ": float", 5: ": int", 6: ": str"}.items() <= labels.items(), labels
+    assert not {7, 8, 10}.intersection(labels), labels
+    assert not actual["diagnostics"]["items"], actual["diagnostics"]
+    assert {"PC", "R15", "MACH"} <= {item["label"] for item in actual["registers"]}
+    assert actual["cycles"]["signatures"][0]["label"] == "RUN cycles"
+    assert "Wait" not in str(actual["address"])
+
+
 def check_manual(exe: str) -> None:
     """Validate the published code blocks using the same parsers as the editor."""
     t = Transcript()
     t.send("init", "initialize")
     folder = Path(__file__).resolve().parents[1] / "docs" / "manual"
-    for prefix, lang in (("basic", "casio-basic"), ("macro", "e98macro")):
+    for prefix, lang in (("basic", "casio-basic"), ("macro", "e98-basic")):
         for path in sorted(folder.glob(f"{prefix}*.md")):
             for index, text in enumerate(
                 re.findall(
@@ -744,4 +797,5 @@ if __name__ == "__main__":
     check_calculator_apis(sys.argv[1])
     check_builtin_members(sys.argv[1])
     check_builtin_context(sys.argv[1])
+    check_editor_bindings(sys.argv[1])
     check_manual(sys.argv[1])

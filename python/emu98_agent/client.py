@@ -299,11 +299,13 @@ class Calculator:
         return png_frame(frame)
 
     def screenshot(self, path: str | Path, *, replace: bool = False) -> None:
-        data = self.capture()
+        """Save a PNG, PBM or raw LCD frame according to the filename extension."""
         target = Path(path_arg(path))
+        suffix = target.suffix.lower().lstrip(".")
+        data = self.capture("raw" if suffix == "bin" else suffix or "png")
         if replace:
             with tempfile.TemporaryDirectory(dir=target.parent) as directory:
-                stage = Path(directory) / "image.png"
+                stage = Path(directory) / "image"
                 stage.write_bytes(data)
                 stage.replace(target)
         else:

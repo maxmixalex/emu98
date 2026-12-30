@@ -1,60 +1,26 @@
-# 15. Source locations and breakpoints
+# Debugging at source level
 
-## Link commands
+## Reaching a breakpoint
 
-`Send(` and `Receive(` use device protocols. For the 38k family, both endpoints must agree on protocol and data type and coordinate sends and receives. A receive operation can wait for its peer.
-
-| Stage | Command |
-| --- | --- |
-| Open port | `OpenComport38k` |
-| Send a value | `Send38k A` |
-| Receive into variable or list | `Receive38k B` |
-| Close port | `CloseComport38k` |
-
-## Program editor shortcuts
-
-These built-in shortcuts apply while the source editor has focus.
-
-| Task | Key |
-| --- | --- |
-| Request parameter hints | Ctrl+Shift+Space |
-| Cycle through available overloads | Alt+↑ / Alt+↓ |
-| Adjust font size | Ctrl+wheel |
-| Restore default font size | Ctrl+0 |
-| Complete, go to definition | Ctrl+Space, F12 |
-| Toggle breakpoint | F9 or click the gutter |
-| Edit expression or hit count | Shift+F9 or right-click a breakpoint |
-| Send and start via PRGM, resume when paused | F5 |
-| Step over, into, out | F10, F11, Shift+F11 |
-| Stop debugging | Shift+F5 |
-
-Without breakpoints, execution pauses at the first executable statement. Split compound lines to set independent breakpoints.
-
-## Error lookup
-
-| OS message | Check first |
-| --- | --- |
-| **Syntax ERROR** | Command spelling, separators, quotes, brackets and block endings |
-| **Go ERROR** | Local labels, stored [subprograms](basic-08-calls.en.md) and name encoding |
-| **Dim ERROR** | [List and matrix](basic-10-arrays.en.md) sizes and indices |
-| **Ma ERROR** | Divisors, function domains and numeric ranges |
-
-## Conditional breakpoints
-
-Click the margin next to a line number to set a breakpoint. Right-click the marker to edit its expression or hit count. To inspect the third term of a sum, set a breakpoint on `S+I→S` and enter `I=3`.
+This program sums the first five odd numbers. Place the cursor on line four and press F9 or click beside the line number, then press F5. The editor sends the program to the calculator and starts it in PRGM. At a breakpoint the highlighted statement is about to run. Starting without breakpoints stops at the first executable statement.
 
 ```basic
 0→S
 For 1→I To 5
-S+I→S
+2×I-1→A
+S+A→S
 Next
 S◢
 ```
 
-The program stops before executing that line. I is 3 and S is still the sum of the first two terms, 3. Step once and S becomes 6. When the starting value or step varies, choose a hit count of 3 to stop on the third visit regardless of I.
+At the first stop A is 1 and S is 0. Press F10 to execute the statement and S becomes 1. Press F5 to continue. At the next stop A is 3. To inspect several statements separated by colons on a single line, put them on separate lines first.
 
-The debugger evaluates conditions using scalar variables, literals, arithmetic, comparisons and logical operations, for example `I≥3 And S<10`. Conditions cannot assign values, call functions or use subscripts. To inspect a list element, read it into a variable in the program and test that variable on the following line.
+## Conditions and hit counts
 
-## Finding and replacing text
+Right-click the breakpoint or press Shift+F9 to edit it. Set the condition to `A≥5 And S<9`. On the third visit to line four A is 5 and S is 4, satisfying the condition. On the fourth visit S is already 9 and execution continues. To stop on a particular visit regardless of the values, select a hit count and enter `3`.
 
-`Ctrl+F` opens Find and `Ctrl+H` expands Replace. Use `F3` and `Shift+F3` to move between matches. Replace individual occurrences when reviewing a change to a program name or variable. Check the match count before Replace All. One `Ctrl+Z` undoes the entire replacement.
+The debugger evaluates conditions. Scalars, constants, arithmetic, comparisons and logical operations are available. Assignment, function calls and subscripts are excluded. To inspect a list item, assign it to a variable in the program and test the variable on the following line.
+
+## Stepping into and out of a program
+
+At a `Prog` statement, press F11 to enter the called program and Shift+F11 to run until it returns. If only the result is of interest, use F10 to step over the call. Shift+F5 stops debugging. For errors reported by the calculator see [Error messages](basic-errors.en.md).

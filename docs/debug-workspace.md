@@ -44,25 +44,25 @@ flash and MMIO are never written by the array editor.
 
 ## Isolated autotester
 
-Open Autotester, load or type a plain-text script, then Run. The current session
-is paused and independently forked. The script never commits its modified RAM,
-flash, CPU or LCD back to the source session. Disconnect USB/serial and eject
-file-backed SD media before starting an isolated run. In-memory SD is forked.
+Choose New or Open in Autotester to edit an e98 BASIC file (`.e98bas`) in
+the program editor. Run starts a private copy of the current session. RAM,
+flash, CPU, LCD and in-memory SD changes stay in that copy. Disconnect
+USB or serial devices and eject file-backed SD media before starting.
 
-Example (addresses and expected values depend on the loaded program):
+For example, the following test runs 100000 cycles and compares R0 and four
+bytes of RAM with hexadecimal values chosen for the program under test.
 
+```basic
+RUN 100000
+ASSERT REG R0 = 0000002A
+ASSERT MEM 88001000 = 0000002A
 ```
-# Run 100000 simulated cycles and check R0 and four bytes of RAM.
-run 100000
-assert-reg R0 0000002A
-assert-mem 88001000 0000002A
-```
 
-Commands: `run <decimal cycles>`, `tap <key>`, `down <key>`, `up <key>`,
-`assert-reg <register> <hex>`, `assert-mem <hex address> <hex bytes>`,
-`assert-lcd <lowercase SHA-256>`. Key commands use the emulator's normal key
-names. At least one assertion is required. Limits: 64 KiB script, 1024 commands,
-200 million cycles; cancellation is checked between 100000-cycle batches.
+Use `DOWN SHIFT` and `UP SHIFT` to hold a key across instructions, or use
+`TAP`, `HOLD` and `WAIT` as in a keyboard macro. `ASSERT LCD = digest`
+compares the frame with a 64-digit hexadecimal SHA-256 value. A test needs
+at least one assertion. Cancellation is checked between 100000-cycle batches.
+CLI replay files remain separate from e98 BASIC programs.
 
 Regression tests cover actual CPU instruction and MMIO tracing, bounded trace
 buffers, side-effect-free observation, search and RAM editing, isolated test

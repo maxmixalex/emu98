@@ -1,3 +1,4 @@
+#include <QToolButton>
 #include "validated_input.hpp"
 #include "background_task.hpp"
 #include <QTemporaryDir>
@@ -44,7 +45,7 @@
 #include <QFontMetrics>
 #include <QFrame>
 #include <QGridLayout>
-#include <QGroupBox>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QHelpEvent>
@@ -212,7 +213,7 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, bool sd_available, QS
                   suffix == QStringLiteral("e98rom")))
             next = DropKind::flash;
         else if (suffix == QStringLiteral("e98skin") || suffix == QStringLiteral("e98layout") ||
-                 suffix == QStringLiteral("e98macro") || suffix == QStringLiteral("e98lcd") ||
+                 suffix == QStringLiteral("e98bas") || suffix == QStringLiteral("e98lcd") ||
                  suffix == QStringLiteral("e98hotkey") || suffix == QStringLiteral("e98editor"))
             next = DropKind::resource;
         else if (loaded && suffix == QStringLiteral("e98state") && urls.size() == 1)
@@ -1165,7 +1166,7 @@ void CalculatorWindow::select_manual_skin(const QString& path) {
     install_skin(path);
     automatic_skin_ = false;
     update_skin_checks();
-    if (!test_mode_ && primary_window_) {
+    if (!test_mode_) {
         QSettings settings;
         settings.setValue(QStringLiteral("window/auto-skin"), false);
         settings.setValue(QStringLiteral("window/skin"), path);
@@ -1187,7 +1188,7 @@ void CalculatorWindow::use_automatic_skin() {
     apply_rom_skin();
     automatic_skin_ = true;
     update_skin_checks();
-    if (!test_mode_ && primary_window_) {
+    if (!test_mode_) {
         QSettings settings;
         settings.setValue(QStringLiteral("window/auto-skin"), true);
         if (!rom_identity_.sha256.empty())
@@ -1740,7 +1741,7 @@ void CalculatorWindow::build_docks() {
     log_dock_ = caption(new QDockWidget(this), "Session log");
     log_dock_->setObjectName(QStringLiteral("log-dock"));
     log_ = readout(log_dock_, QStringLiteral("session-log"));
-    log_->document()->setMaximumBlockCount(250);
+    // log_records_ owns the retention limit, including multiline entries.
     log_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     log_->setMinimumWidth(0);
     log_dock_->setWidget(log_);
@@ -1957,6 +1958,13 @@ void CalculatorWindow::update_actions() {
          {state_save_action_, state_load_action_, state_fork_action_, import_action_})
         action->setEnabled(loaded && !linked);
     state_fork_action_->setEnabled(loaded && !linked && !observed.sd_file_backed);
+    const auto clone_hint =
+        linked ? ui("Disconnect the link before cloning.")
+        : observed.sd_file_backed
+            ? ui("Eject the external SD image before cloning.")
+            : ui("Open an independent copy including RAM, CPU and virtual flash.");
+    state_fork_action_->setStatusTip(clone_hint);
+    state_fork_action_->setToolTip(clone_hint);
     for (auto* action : {reset_action_, step_action_})
         action->setEnabled(loaded && !linked);
     storage_action_->setEnabled(storage_available);
@@ -2087,6 +2095,24 @@ void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
     peer.set_running(false);
     std::shared_ptr<SerialRuntimeLink> cable;
     try {
+        for (auto* side : {this, &peer}) {
+            const auto cause = side->runtime_.call([](Session& session) {
+                const auto& m = session.machine();
+                if (!m.debug_freezes().empty())
+                    return ui("Frozen values");
+                if (!m.watchpoints().empty())
+                    return ui("Watchpoints");
+                if (!m.breakpoints().empty() || !m.conditional_breakpoints().empty())
+                    return ui("Breakpoints");
+                return m.has_debug_stops() ? ui("Debugger") : QString{};
+            });
+            if (!cause.isEmpty())
+                throw Fault(QStringLiteral("%1 [%2] - %3")
+                                .arg(side->windowTitle())
+                                .arg(side->serial_window_id_)
+                                .arg(cause)
+                                .toStdString());
+        }
         cable = std::make_shared<SerialRuntimeLink>(runtime_, peer.runtime_);
     } catch (...) {
         set_running(running);
@@ -2194,6 +2220,11 @@ void CalculatorWindow::update_serial_status() {
     if (serial_link_) {
         const auto link = serial_link_->observation();
         const auto& stats = link.stats;
+        serial_status_->setText(
+            ui("3Pin connected") +
+            QStringLiteral(" (TX %1 / RX %2)")
+                .arg(qulonglong(serial_left_ ? stats.left_to_right : stats.right_to_left))
+                .arg(qulonglong(serial_left_ ? stats.right_to_left : stats.left_to_right)));
         serial_status_->setToolTip(
             ui("Sent: %1 (dropped: %2)\nReceived: %3 (dropped: %4)")
                 .arg(qulonglong(serial_left_ ? stats.left_to_right : stats.right_to_left))
@@ -2885,6 +2916,16 @@ bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
         return true;
     }
     if (type == QEvent::ToolTip) {
+        if (auto* menu = qobject_cast<QMenu*>(watched); menu && state_fork_action_ &&
+                                                        !state_fork_action_->isEnabled() &&
+                                                        observation().loaded) {
+            const auto* help = static_cast<QHelpEvent*>(event);
+            if (menu->actionAt(help->pos()) == state_fork_action_) {
+                QToolTip::showText(help->globalPos(), state_fork_action_->toolTip(), menu,
+                                   menu->actionGeometry(state_fork_action_));
+                return true;
+            }
+        }
         auto* dock = qobject_cast<QDockWidget*>(watched);
         if (dock && dock->parentWidget() == this && !dock->isFloating() && dock->widget()) {
             const auto* help = static_cast<QHelpEvent*>(event);
@@ -2903,6 +2944,16 @@ bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
     }
     if (storage_panel_ && (type == QEvent::DragEnter || type == QEvent::DragMove ||
                            type == QEvent::Drop || type == QEvent::DragLeave)) {
+        // QWindow gets the native drag before Qt forwards it to a child.
+        // The forwarded event may no longer have the spontaneous flag.
+        if (auto* native = qobject_cast<QWindow*>(watched);
+            native && (native == windowHandle() ||
+                       (storage_dock_ && native == storage_dock_->windowHandle()))) {
+            if (type == QEvent::DragLeave || type == QEvent::Drop)
+                storage_panel_->end_file_drag();
+            else if (!QApplication::activeModalWidget())
+                storage_panel_->track_file_drag(*static_cast<QDropEvent*>(event));
+        }
         auto* widget = qobject_cast<QWidget*>(watched);
         // Ignore other top-level windows and all dialog controls. A floating
         // dock belongs to this workbench even though it has a native window.
@@ -2910,10 +2961,14 @@ bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
         const bool owned = top == this || (qobject_cast<QDockWidget*>(top) && isAncestorOf(top));
         if (owned && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()) {
             if (type == QEvent::DragLeave) {
-                storage_panel_->clear_file_drop_target();
+                storage_panel_->end_file_drag();
             } else {
                 auto* drop = static_cast<QDropEvent*>(event);
+                if (type == QEvent::Drop)
+                    storage_panel_->end_file_drag();
                 if (drop->mimeData()->hasUrls()) {
+                    if (type != QEvent::Drop)
+                        storage_panel_->track_file_drag(*drop);
                     const auto global = widget->mapToGlobal(drop->position().toPoint());
                     if (widget == storage_panel_ || storage_panel_->isAncestorOf(widget))
                         storage_panel_->handle_file_drop(*drop, global, type == QEvent::Drop);
@@ -3019,29 +3074,8 @@ void CalculatorWindow::retranslate() {
     }
 }
 
-// Keep the shortest distinguishing suffix of the parent path only for names
-// that would otherwise appear more than once.
-static QString recent_label(const QStringList& recent, const QString& path) {
-    const QFileInfo file(path);
-    auto name = file.fileName();
-    const auto parent = file.absolutePath();
-    int depth = 0;
-    for (const auto& other : recent) {
-        const QFileInfo candidate(other);
-        if (other == path || name.compare(candidate.fileName(), Qt::CaseInsensitive) != 0)
-            continue;
-        depth = std::max(depth, 1);
-        const auto directory = candidate.absolutePath();
-        while (depth <= parent.count('/') &&
-               parent.section('/', -depth) == directory.section('/', -depth))
-            ++depth;
-    }
-    if (!depth)
-        return name;
-    auto suffix = parent.section('/', -depth);
-    if (suffix.isEmpty())
-        suffix = parent;
-    return name + QStringLiteral("  —  ") + QDir::toNativeSeparators(suffix);
+static QString recent_label(const QString& path) {
+    return QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
 }
 
 void CalculatorWindow::refresh_recent_list() {
@@ -3052,7 +3086,7 @@ void CalculatorWindow::refresh_recent_list() {
         const auto recent = QSettings().value(QStringLiteral("recentBackups")).toStringList();
         for (const auto& path : recent) {
             auto* item = new QListWidgetItem(style()->standardIcon(QStyle::SP_FileIcon),
-                                             recent_label(recent, path), recent_list_);
+                                             recent_label(path), recent_list_);
             item->setData(Qt::UserRole, path);
             item->setToolTip(path);
             if (!QFileInfo(path).isFile())
@@ -3085,8 +3119,15 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* content = new QHBoxLayout;
     auto* nav = new QListWidget(&dialog);
     nav->setObjectName(QStringLiteral("preferences-navigation"));
-    nav->setSpacing(4);
-    nav->setIconSize(QSize(20, 20));
+    auto panel = dialog.palette();
+    panel.setColor(QPalette::Window, panel.color(QPalette::Base));
+    panel.setColor(QPalette::WindowText, panel.color(QPalette::Text));
+    dialog.setPalette(panel);
+    nav->setStyleSheet(QStringLiteral(
+        "QListWidget::item { border-bottom: 1px solid palette(midlight); }"
+        "QListWidget::item:hover { background: palette(alternate-base); }"
+        "QListWidget::item:selected { background: palette(mid); color: palette(text); }"));
+    nav->setSpacing(0);
     nav->setUniformItemSizes(true);
     nav->setFrameShape(QFrame::NoFrame);
     nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -3094,10 +3135,11 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     content->addWidget(nav);
     content->addWidget(stack, 1);
     layout->addLayout(content, 1);
-    const auto page = [&](const QString& title, const QIcon& icon) {
-        auto* item = new QListWidgetItem(icon, title, nav);
+    const auto page = [&](const QString& title) {
+        auto* item = new QListWidgetItem(title, nav);
+        item->setTextAlignment(Qt::AlignCenter);
         item->setSizeHint(QSize(nav->fontMetrics().horizontalAdvance(title) + 44,
-                                std::max(36, nav->fontMetrics().height() + 12)));
+                                std::max(32, nav->fontMetrics().height() + 10)));
         auto* scroll = new QScrollArea(stack);
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
@@ -3110,12 +3152,31 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         stack->addWidget(scroll);
         return outer;
     };
-    const auto section = [](QVBoxLayout* parent, const QString& name) {
-        auto* box = new QGroupBox(name, parent->parentWidget());
+    QList<QFormLayout*> forms;
+    const auto section = [&](QVBoxLayout* parent, const QString& name) {
+        auto* heading = new QHBoxLayout;
+        auto* caption = new QLabel(name, parent->parentWidget());
+        auto font = caption->font();
+        font.setBold(true);
+        caption->setFont(font);
+        const auto rule = [&] {
+            auto* line = new QFrame(parent->parentWidget());
+            line->setFrameShape(QFrame::HLine);
+            line->setForegroundRole(QPalette::Mid);
+            return line;
+        };
+        auto* lead = rule();
+        lead->setFixedWidth(18);
+        heading->addWidget(lead);
+        heading->addWidget(caption);
+        heading->addWidget(rule(), 1);
+        parent->addLayout(heading);
+        auto* box = new QWidget(parent->parentWidget());
         box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         auto* inner = new QFormLayout(box);
-        inner->setContentsMargins(10, 8, 10, 10);
-        inner->setVerticalSpacing(7);
+        forms.append(inner);
+        inner->setContentsMargins(26, 0, 0, 3);
+        inner->setVerticalSpacing(6);
         inner->setHorizontalSpacing(12);
         inner->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         inner->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -3132,7 +3193,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     const int field_width = 28 * dialog.fontMetrics().horizontalAdvance(QLatin1Char('0'));
     QSettings settings;
-    auto* general = page(ui("General"), style()->standardIcon(QStyle::SP_FileDialogDetailedView));
+    auto* general = page(ui("General"));
     auto* startup = section(general, ui("Application"));
     auto* language = new QComboBox(&dialog);
     for (const auto& entry : ui_languages)
@@ -3194,7 +3255,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     split_rows(split_display_);
     connect(separate, &QCheckBox::toggled, &dialog, split_rows);
-    auto* emulation = page(ui("Emulation"), menu_art(palette(), MenuArt::device));
+    auto* emulation = page(ui("Emulation"));
     auto* timing = section(emulation, ui("Model clock"));
     auto* rate = new QComboBox(&dialog);
     rate->setObjectName("preferences-speed");
@@ -3216,11 +3277,9 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         battery->addRow(ui("Battery type"), disabled);
     }
 
-    auto* appearance = page(ui("Appearance"), style()->standardIcon(QStyle::SP_DesktopIcon));
+    auto* appearance = page(ui("Appearance"));
     auto* appearance_fields = section(appearance, ui("Calculator"));
-    auto* keyboard = page(ui("Keyboard"),
-                          QIcon::fromTheme(QStringLiteral("input-keyboard"),
-                                           style()->standardIcon(QStyle::SP_FileDialogListView)));
+    auto* keyboard = page(ui("Keyboard and recording"));
     HotkeyDraft hotkeys(section(keyboard, ui("Keyboard shortcuts")), keyboard_layout_,
                         hotkey_profile_);
     auto* skins = populate_skin_choices();
@@ -3479,23 +3538,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog,
             [&] { preview_status(); });
     preview_status();
-    auto* recording =
-        section(page(ui("Recording"), menu_art(palette(), MenuArt::film)), QStringLiteral("GIF"));
-    auto* fps = new QComboBox(&dialog);
-    fps->setObjectName("preferences-gif-fps");
-    for (int value : {5, 10, 20, 25})
-        fps->addItem(QString::number(value), value);
-    fps->setCurrentIndex(fps->findData(gif_fps_));
-    fps->setFixedWidth(field_width / 2);
-    auto* scale = new QSpinBox(&dialog);
-    scale->setObjectName("preferences-gif-scale");
-    scale->setRange(1, 4);
-    scale->setValue(gif_scale_);
-    scale->setSuffix(QStringLiteral("×"));
-    scale->setFixedWidth(field_width / 2);
-    recording->addRow(ui("GIF frame rate (fps)"), fps);
-    recording->addRow(ui("GIF scale"), scale);
-    auto* media = page(ui("Storage"), style()->standardIcon(QStyle::SP_DriveHDIcon));
+    auto* media = page(ui("Storage"));
     auto* storage = section(media, ui("Display"));
     auto* live_refresh = storage_panel_->findChild<QCheckBox*>("storage-auto-refresh");
     auto* refresh_files = new QCheckBox(ui("Auto refresh"), &dialog);
@@ -3610,19 +3653,37 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     macros_page->addRow(illustrated);
     lock_keys->setToolTip(ui("Blocks mouse and keyboard input during playback. Use Stop in the "
                              "toolbar to interrupt the macro."));
-    auto* debug = page(ui("Debug"), style()->standardIcon(QStyle::SP_FileDialogContentsView));
+    auto* recording = section(keyboard, QStringLiteral("GIF"));
+    auto* fps = new QComboBox(&dialog);
+    fps->setObjectName("preferences-gif-fps");
+    for (int value : {5, 10, 20, 25})
+        fps->addItem(QString::number(value), value);
+    fps->setCurrentIndex(fps->findData(gif_fps_));
+    fps->setFixedWidth(field_width / 2);
+    auto* scale = new QSpinBox(&dialog);
+    scale->setObjectName("preferences-gif-scale");
+    scale->setRange(1, 4);
+    scale->setValue(gif_scale_);
+    scale->setSuffix(QStringLiteral("×"));
+    scale->setFixedWidth(field_width / 2);
+    recording->addRow(ui("GIF frame rate (fps)"), fps);
+    recording->addRow(ui("GIF scale"), scale);
     auto* follow = new QCheckBox(ui("Follow PC"), &dialog);
     follow->setObjectName("preferences-follow-pc");
     follow->setChecked(follow_pc_->isChecked());
-    section(debug, ui("Disassembly"))->addRow(follow);
-    auto* logging = section(debug, ui("Session log"));
+    auto* logging = section(emulation, ui("Debug"));
+    logging->addRow(follow);
     auto* severity = new QComboBox(&dialog);
     severity->addItems({ui("Debug"), ui("Information"), ui("Warning"), ui("Error")});
     severity->setCurrentIndex(int(log_level_));
     severity->setMaximumWidth(field_width);
     logging->addRow(ui("Minimum log level"), severity);
 
-    auto* editor_form = page(ui("Editor"), style()->standardIcon(QStyle::SP_FileIcon));
+    auto* editor_form = page(ui("Editor"));
+    auto* wrap = new QCheckBox(ui("Word wrap"), &dialog);
+    wrap->setObjectName("editor-word-wrap");
+    wrap->setChecked(settings.value("editor/wordWrap", false).toBool());
+    section(editor_form, ui("Display"))->addRow(wrap);
     auto* colors = section(editor_form, ui("Color schemes"));
     colors->parentWidget()->setObjectName("editor-color-section");
     edit_colors(colors, draft, editor_language, program_font);
@@ -3630,7 +3691,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     py_form->parentWidget()->setObjectName("editor-python-section");
     auto* inlay = new QCheckBox(ui("Show inferred Python types inline"), &dialog);
     inlay->setObjectName("editor-inlay-types");
-    inlay->setChecked(settings.value("editor/inlayTypes", false).toBool());
+    inlay->setChecked(settings.value("editor/inlayTypes", true).toBool());
     py_form->addRow(inlay);
 
     const auto tip = [](QFormLayout* group, QWidget* control, const QString& hint) {
@@ -3650,7 +3711,16 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     tip(recording, fps, ui("More frames per second make motion smoother and increase file size."));
     tip(recording, scale, ui("Multiply the width and height of each recorded frame."));
     tip(logging, severity, ui("Hide messages below this severity in the session log."));
-    nav->setFixedWidth(std::max(158, nav->sizeHintForColumn(0) + 2 * nav->spacing()));
+    const int column =
+        std::max(122, dialog.fontMetrics().horizontalAdvance(ui("Scaling algorithm")) + 12);
+    for (auto* form : std::as_const(forms)) {
+        for (int row = 0; row < form->rowCount(); ++row) {
+            auto* label = form->itemAt(row, QFormLayout::LabelRole);
+            if (label && label->widget())
+                label->widget()->setMinimumWidth(column);
+        }
+    }
+    nav->setFixedWidth(std::max(154, nav->sizeHintForColumn(0)));
     connect(nav, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
     nav->setCurrentRow(editor_language.isEmpty() ? 0 : nav->count() - 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -3746,11 +3816,15 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                 if (auto* edit = dynamic_cast<CodeEditor*>(widget))
                     edit->viewport()->update();
             }
-            if (!test_mode_)
+            if (!test_mode_) {
                 settings.setValue("editor/inlayTypes", inlay->isChecked());
+                settings.setValue("editor/wordWrap", wrap->isChecked());
+            }
             for (auto* widget : QApplication::allWidgets())
-                if (auto* editor = dynamic_cast<CodeEditor*>(widget))
+                if (auto* editor = dynamic_cast<CodeEditor*>(widget)) {
                     editor->set_type_hints(inlay->isChecked());
+                    editor->set_word_wrap(wrap->isChecked());
+                }
             (void)set_ui_language(language->currentData().toString(), !test_mode_);
             dialog.accept();
         } catch (const std::exception& error) {
@@ -3853,10 +3927,10 @@ void CalculatorWindow::rebuild_recent() {
         const auto recent = settings.value(QStringLiteral("recentBackups")).toStringList();
         for (const auto& path : recent) {
             auto* action = recent_menu_->addAction(
-                recent_label(recent, path).replace(QLatin1Char('&'), QStringLiteral("&&")), this,
+                recent_label(path).replace(QLatin1Char('&'), QStringLiteral("&&")), this,
                 [this, path] { load_path(path); });
             action->setToolTip(path);
-            action->setEnabled(QFileInfo::exists(path));
+            action->setEnabled(QFileInfo(path).isFile());
         }
         if (!recent.isEmpty()) {
             recent_menu_->addSeparator();
@@ -4116,7 +4190,8 @@ void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
         std::filesystem::path backing_path;
         std::shared_ptr<ImageOutput> output;
         u64 capacity = 0;
-        if (mode == SdAction::choose) {
+        const bool chose_access = mode == SdAction::choose;
+        if (chose_access) {
             const auto chosen = choose_sd_action(supplied);
             if (!chosen) {
                 set_running(running);
@@ -4166,19 +4241,37 @@ void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
         const bool writing = mode == SdAction::create || mode == SdAction::direct;
         const auto key = QStringLiteral("sd/hide-write-warning");
         QSettings settings;
-        if (!writing || !settings.value(key, false).toBool()) {
-            QMessageBox confirm(QMessageBox::Information, ui("SD card"),
-                                writing ? ui("Changes are saved directly to the SD image.")
-                                        : ui("Close any guest SD file operations first. Continue?"),
-                                QMessageBox::Yes | QMessageBox::No, this);
-            confirm.setDefaultButton(QMessageBox::No);
-            if (writing)
-                confirm.setCheckBox(new QCheckBox(ui("Don't show again"), &confirm));
-            if (confirm.exec() != QMessageBox::Yes) {
+        // The access chooser already explains that changes go to this image.
+        if (writing && !chose_access && !settings.value(key, false).toBool()) {
+            QDialog confirm(this);
+            confirm.setObjectName(QStringLiteral("sd-write-warning"));
+            confirm.setWindowTitle(ui("SD card"));
+            auto* layout = new QVBoxLayout(&confirm);
+            auto* body = new QHBoxLayout;
+            auto* icon = new QLabel(&confirm);
+            icon->setPixmap(sd_mount_action_->icon().pixmap(32, 32));
+            body->addWidget(icon);
+            auto* message = new QLabel(ui("Changes are saved directly to the SD image."), &confirm);
+            message->setWordWrap(true);
+            message->setMinimumWidth(280);
+            body->addWidget(message, 1);
+            layout->addLayout(body);
+            layout->addSpacing(8);
+            auto* footer = new QHBoxLayout;
+            auto* skip = new QCheckBox(ui("Don't show again"), &confirm);
+            footer->addWidget(skip);
+            footer->addStretch();
+            auto* buttons =
+                new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &confirm);
+            connect(buttons, &QDialogButtonBox::accepted, &confirm, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &confirm, &QDialog::reject);
+            footer->addWidget(buttons);
+            layout->addLayout(footer);
+            if (confirm.exec() != QDialog::Accepted) {
                 set_running(running);
                 return;
             }
-            if (writing && confirm.checkBox()->isChecked())
+            if (skip->isChecked())
                 settings.setValue(key, true);
         }
         if (!confirm_sd_discard()) {
@@ -4199,7 +4292,7 @@ void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
             });
             storage_panel_->invalidate();
             storage_panel_->set_sd_filename(
-                QString::fromStdU16String(backing_path.filename().u16string()));
+                QDir::toNativeSeparators(QString::fromStdU16String(backing_path.u16string())));
             note(mode == SdAction::eject
                      ? ui("SD card ejected.")
                      : ui("SD card inserted (%1).")
@@ -4400,7 +4493,6 @@ void CalculatorWindow::fork_window() {
         auto* window =
             new CalculatorWindow(runtime_.call([](Session& session) { return session.fork(); }),
                                  source_ + ui(" (state fork)"));
-        window->primary_window_ = false;
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->show();
         note(ui("State forked."));
@@ -4517,17 +4609,9 @@ void CalculatorWindow::toggle_gif() {
     gif_stamp_ = OutputStamp(path);
     gif_.emplace(unsigned(gif_scale_));
     gif_delay_ = u16(100 / gif_fps_);
-    gif_warned_ = false;
-    if (!gif_status_) {
-        gif_status_ = new QLabel(this);
-        gif_status_->setObjectName(QStringLiteral("gif-progress"));
-        statusBar()->insertPermanentWidget(0, gif_status_);
-    }
-    gif_status_->show();
     gif_clock_.start();
     sample_gif();
     gif_timer_.start(int(gif_delay_) * 10);
-    note(ui("GIF recording started."));
     update_gif_action();
 }
 
@@ -4559,14 +4643,16 @@ void CalculatorWindow::sample_gif() {
     }
     const bool warn = seconds >= 270 || left <= 10u * unsigned(gif_fps_);
     const auto progress = ui("GIF %1 s / %2 frames left").arg(seconds).arg(left);
-    gif_status_->setText((warn ? QStringLiteral("⚠ ") : QString{}) + progress);
-    gif_status_->setToolTip(QStringLiteral("%1 / 300 s / %2 / 3000 / %3 / 64 MiB")
-                                .arg(seconds)
-                                .arg(gif_->frames())
-                                .arg(double(gif_->size()) / 1048576.0, 0, 'f', 1));
-    if (warn && !gif_warned_) {
-        gif_warned_ = true;
-        note(progress);
+    if (auto* button = findChild<QToolButton*>("gif-record-stop")) {
+        button->setText((warn ? QStringLiteral("⚠ ") : QString{}) +
+                        QStringLiteral("GIF %1:%2")
+                            .arg(seconds / 60)
+                            .arg(seconds % 60, 2, 10, QLatin1Char('0')));
+        button->setToolTip(ui("Stop GIF recording") + "\n" + progress +
+                           QStringLiteral("\n%1 / 300 s / %2 / 3000 / %3 / 64 MiB")
+                               .arg(seconds)
+                               .arg(gif_->frames())
+                               .arg(double(gif_->size()) / 1048576.0, 0, 'f', 1));
     }
 }
 
@@ -4574,7 +4660,6 @@ void CalculatorWindow::stop_gif(const QString& reason) {
     gif_timer_.stop();
     if (!gif_)
         return;
-    gif_status_->hide();
     auto recording = std::move(*gif_);
     gif_.reset();
     update_gif_action();
@@ -4646,6 +4731,24 @@ void CalculatorWindow::exit_examination_mode() {
     refresh();
 }
 
+namespace {
+QString mount_instructions(const QString& shown, bool manual, bool sd, bool readonly = false) {
+    const auto path = QDir::toNativeSeparators(shown);
+    if (readonly)
+        return (manual ? ui("Unmount the VHD before continuing: %1")
+                       : ui("Close all files on %1 before unmounting."))
+            .arg(path);
+    return (manual ? ui("Mount this VHD using your operating system, edit files, and safely "
+                        "unmount it before applying changes: %1")
+                   : ui("Edit files on the mounted drive %1. Close all files and Explorer "
+                        "windows before applying changes."))
+               .arg(path) +
+           QStringLiteral("\n\n") +
+           (sd ? ui("Do not format the disk. The calculator is paused.")
+               : ui("Do not format the disk or modify @MainMem. The calculator is paused."));
+}
+} // namespace
+
 void CalculatorWindow::mount_sd() {
     const auto state = observation();
     if (!sd_mount_action_->isEnabled() || !state.sd_present || state.sd_busy ||
@@ -4661,13 +4764,28 @@ void CalculatorWindow::mount_sd() {
             throw Fault("Cannot create temporary directory");
         const auto path =
             std::filesystem::path(temp.filePath(QStringLiteral("SD.vhd")).toStdU16String());
-        auto prepare = runtime_.submit([path](Session& session) {
+        if (!storage_mount_id_)
+            storage_mount_id_ = reserve_msc_mount_id();
+        auto name = QFileInfo(source_).completeBaseName();
+        if (name.startsWith(QStringLiteral("fx-"), Qt::CaseInsensitive))
+            name.remove(0, 3);
+        const auto stem = name.isEmpty() ? QStringLiteral("SD") : QStringLiteral("SD-") + name;
+        const auto volume = QStringLiteral("%1 (%2)").arg(stem).arg(*storage_mount_id_);
+        const auto label = msc_mount_label(stem.toStdU16String(), *storage_mount_id_);
+        struct Baseline {
+            u64 generation;
+            std::string digest;
+            SdSectorChanges labels;
+        };
+        auto prepare = runtime_.submit([path, label](Session& session) {
             const auto* card = session.machine().sd();
             if (!card || !card->present() || card->busy())
                 throw Fault("SD card is busy");
             const auto digest = card->writable() ? card->media_digest() : std::string{};
             stage_sd_mount(*card, path);
-            return std::pair{session.media_generation(), digest};
+            auto labels = sd_mount_label_changes(*card, label);
+            FileSdImage::open(path, true)->apply_sector_changes(labels);
+            return Baseline{session.media_generation(), digest, std::move(labels)};
         });
         const auto identity = wait_for_guest(this, prepare, title, ui("Preparing storage mount…"));
 #ifdef Q_OS_WIN
@@ -4676,14 +4794,12 @@ void CalculatorWindow::mount_sd() {
         const bool manual = true;
 #endif
         const bool readonly = !state.sd_writable;
-        const auto visit = [this, &title, readonly, manual_mode = manual](const auto& location) {
+        const auto visit = [this, &volume, readonly, manual_mode = manual](const auto& location) {
             const auto shown = QString::fromStdU16String(location.u16string());
             if (!manual_mode)
                 QDesktopServices::openUrl(QUrl::fromLocalFile(shown));
-            QMessageBox dialog(QMessageBox::Information, title,
-                               (manual_mode ? ui("Unmount the VHD before continuing: %1")
-                                            : ui("Close all files on %1 before unmounting."))
-                                   .arg(QDir::toNativeSeparators(shown)),
+            QMessageBox dialog(QMessageBox::Information, volume,
+                               mount_instructions(shown, manual_mode, true, readonly),
                                QMessageBox::NoButton, this);
             dialog.setProperty("staging-location", shown);
             if (readonly) {
@@ -4698,7 +4814,7 @@ void CalculatorWindow::mount_sd() {
                 if (dialog.clickedButton() == apply)
                     return true;
                 if (QMessageBox::question(
-                        this, title, ui("Discard all changes to the mounted drive?"),
+                        this, volume, ui("Discard all changes to the mounted drive?"),
                         QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
                     return false;
             }
@@ -4706,7 +4822,8 @@ void CalculatorWindow::mount_sd() {
         while (visit_host_volume(path, manual, readonly, visit)) {
             try {
                 auto commit = runtime_.submit([path, identity](Session& session) {
-                    return session.apply_sd_mount(path, identity.first, identity.second);
+                    return session.apply_sd_mount(path, identity.generation, identity.digest,
+                                                  identity.labels);
                 });
                 if (wait_for_guest(this, commit, title, ui("Verifying storage…"))) {
                     storage_panel_->invalidate();
@@ -4776,17 +4893,9 @@ void CalculatorWindow::mount_storage() {
             const auto shown = QString::fromStdU16String(location.u16string());
             if (!manual_mode)
                 QDesktopServices::openUrl(QUrl::fromLocalFile(shown));
-            QMessageBox dialog(
-                QMessageBox::Information, volume,
-                (manual_mode
-                     ? ui("Mount this VHD using your operating system, edit files, and safely "
-                          "unmount it before applying changes: %1")
-                     : ui("Edit files on the mounted drive %1. Close all files and Explorer "
-                          "windows before applying changes."))
-                        .arg(QDir::toNativeSeparators(shown)) +
-                    QStringLiteral("\n\n") +
-                    ui("Do not format the disk or modify @MainMem. The calculator is paused."),
-                QMessageBox::NoButton, this);
+            QMessageBox dialog(QMessageBox::Information, volume,
+                               mount_instructions(shown, manual_mode, false), QMessageBox::NoButton,
+                               this);
             if (manual_mode)
                 dialog.setProperty("staging-location", shown);
             return apply_or_discard(dialog, ui("Apply and unmount"));
@@ -5052,7 +5161,8 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
             if (!catalog) {
                 auto task = runtime_.submit(
                     [](Session& session) { return session.storage_catalog().entries; });
-                catalog = wait_for_guest(this, task, ui("Import files"), ui("Reading storage…"));
+                catalog =
+                    wait_for_guest(this, task, ui("Import files"), ui("Reading storage…"), true);
             }
             plan = prepare_storage_import(*this, std::move(files), paths,
                                           observation().usb_mass_storage, directory, *catalog);
@@ -5067,33 +5177,42 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         import_total_ = int(plan->items);
         import_programs_ = main_memory;
         import_progress_count_ = std::make_shared<std::atomic<std::size_t>>(0);
+        import_cancel_ = std::make_shared<std::atomic_bool>(false);
         import_future_.emplace(runtime_.submit(
             [main_memory, replace = std::move(plan->replace), files = std::move(files),
-             directory = std::move(directory), count = import_progress_count_](Session& session) {
+             directory = std::move(directory), count = import_progress_count_,
+             flag = import_cancel_](Session& session) {
+                const auto cancelled = [flag] { return flag->load(); };
                 const auto progress = [count](std::size_t n) { count->store(n); };
                 if (main_memory)
                     session.import_main_programs(files, progress,
                                                  replace.empty() ? ProgramConflict::reject
-                                                                 : ProgramConflict::replace);
+                                                                 : ProgramConflict::replace,
+                                                 cancelled);
                 else
-                    session.import_storage(files, directory, progress, replace);
+                    session.import_storage(files, directory, progress, replace, cancelled);
             }));
         set_busy(true);
         // A single item and an atomic MSC write have no intermediate file
         // boundary. Use a busy indicator instead of a stationary 1/1 counter.
         const bool incremental = import_total_ > 1 && !observation().usb_mass_storage;
-        import_progress_ = new QProgressDialog(ui("Importing…"), QString{}, 0,
+        import_progress_ = new QProgressDialog(ui("Importing…"), ui("Cancel"), 0,
                                                incremental ? import_total_ + 1 : 0, this);
         import_progress_->setObjectName(QStringLiteral("storage-import-progress"));
-        import_progress_->setWindowTitle(ui("Importing…"));
+        import_progress_->setWindowTitle(ui("Import"));
         import_progress_->setWindowModality(Qt::WindowModal);
-        import_progress_->setCancelButton(nullptr);
-        import_progress_->setWindowFlag(Qt::WindowCloseButtonHint, false);
+        import_progress_->setWindowFlag(Qt::WindowCloseButtonHint, true);
+        connect(import_progress_, &QProgressDialog::canceled, this, [this, flag = import_cancel_] {
+            flag->store(true);
+            statusBar()->showMessage(ui("Cancelling storage operation…"));
+        });
         import_progress_->setMinimumDuration(0);
         import_progress_->setAutoClose(false);
         import_progress_->setAutoReset(false);
         import_progress_->setValue(0);
         import_progress_->show();
+    } catch (const GuestReadCancelled&) {
+        set_running(running);
     } catch (const std::exception& e) {
         note(ui("Import refused; existing session preserved: %1").arg(localized_error(e.what())),
              LogLevel::warning);
@@ -5150,6 +5269,8 @@ void CalculatorWindow::finish_import() {
         import_progress_ = nullptr;
     }
     import_progress_count_.reset();
+    const bool cancelled = import_cancel_ && import_cancel_->load();
+    import_cancel_.reset();
     set_busy(false);
     try {
         result.get();
@@ -5158,6 +5279,13 @@ void CalculatorWindow::finish_import() {
         set_running(resume_after_import_);
         storage_panel_->request_refresh();
     } catch (const std::exception& e) {
+        const std::string_view reason(e.what());
+        if (cancelled && (reason == "Storage operation cancelled" ||
+                          reason == "SD edit cancelled" || reason == "SD export cancelled")) {
+            note(ui("Storage operation cancelled"));
+            set_running(resume_after_import_);
+            return;
+        }
         note(ui("Import refused: %1").arg(localized_error(e.what())), LogLevel::warning);
         QMessageBox::critical(this, ui("Import refused"), localized_error(e.what()));
         set_running(resume_after_import_);
@@ -5390,7 +5518,6 @@ void CalculatorWindow::new_window(bool duplicate) {
             });
         auto* window =
             new CalculatorWindow(std::move(image), duplicate ? source_ + ui(" (copy)") : QString{});
-        window->primary_window_ = false;
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->show();
         if (duplicate)
@@ -5472,7 +5599,7 @@ void CalculatorWindow::restore_preferences() {
 }
 
 void CalculatorWindow::store_preferences() {
-    if (test_mode_ || !primary_window_)
+    if (test_mode_)
         return;
     QSettings settings;
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
@@ -5496,6 +5623,10 @@ void CalculatorWindow::store_preferences() {
 }
 
 void CalculatorWindow::closeEvent(QCloseEvent* event) {
+    if (import_future_ && import_cancel_) {
+        import_cancel_->store(true);
+        statusBar()->showMessage(ui("Cancelling storage operation…"));
+    }
     if (import_future_ || storage_dialog_active_ || findChild<QWidget*>("background-task")) {
         event->ignore();
         return;

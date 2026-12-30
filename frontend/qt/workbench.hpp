@@ -282,8 +282,6 @@ class CalculatorWindow final : public QMainWindow {
     void toggle_gif();
     void sample_gif();
     void stop_gif(const QString& reason = {});
-    QLabel* gif_status_ = nullptr;
-    bool gif_warned_ = false;
     void update_gif_action();
     QAction* copy_action_ = nullptr;
     QAction* duplicate_action_ = nullptr;
@@ -330,6 +328,7 @@ class CalculatorWindow final : public QMainWindow {
     void storage_busy(bool busy, const QString& message = {});
     std::optional<std::future<void>> import_future_;
     std::shared_ptr<std::atomic<std::size_t>> import_progress_count_;
+    std::shared_ptr<std::atomic_bool> import_cancel_;
     QProgressDialog* import_progress_ = nullptr;
     int import_total_ = 0;
     bool import_programs_ = false;
@@ -370,7 +369,6 @@ class CalculatorWindow final : public QMainWindow {
     using Macro = std::vector<KeyEvent>;
     Macro recording_, playing_;
     bool recording_keys_ = false, recording_full_ = false;
-    bool primary_window_ = true;
     u64 last_event_cycle_ = 0, next_event_cycle_ = 0;
     std::size_t play_index_ = 0;
     QAction *record_keys_ = nullptr, *play_keys_ = nullptr;
@@ -385,8 +383,10 @@ class CalculatorWindow final : public QMainWindow {
         bool confirmed = false;
     } playback_recipe_;
     bool handling_macro_ = false;
-    MacroRecipe read_macro(const QString& path) const;
-    void start_macro(const QString& path);
+    void edit_script(const QString& path, const QString& text, int line, bool test);
+    void run_script(const QString& text, bool test);
+    MacroRecipe read_macro(const QString& path, const QString& source = {}) const;
+    void start_macro(const QString& path, const QString& source = {});
     QString last_macro_;
     void build_keyboard_menu(QMenu* menu);
     void record_key(const std::string& key, bool down);

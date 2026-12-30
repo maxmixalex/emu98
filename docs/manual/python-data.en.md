@@ -490,6 +490,6 @@ Sequences of a given type can be compared lexicographically. Compare the first i
 (1, 2, ('aa', 'ab'))   < (1, 2, ('abc', 'a'), 4)
 ```
 
-**Footnotes**
+**Notes**
 
 [^1]: Some languages return the modified object so that methods can be chained. In Python, use separate calls to `a.sort()` and `a.reverse()` to sort a list and then reverse it.

@@ -148,7 +148,7 @@ def f(a, L=None):
 
 ## 5.4. 关键字参数
 
-`kwarg=value` 形式的[关键字参数](python-glossary.zh_CN.md#section-3)也可以用于调用函数。函数示例如下：
+`kwarg=value` 形式的[关键字参数](python-glossary.zh_CN.md#section-1)也可以用于调用函数。函数示例如下：
 
 ```python
 def parrot(voltage, state='a stiff', action='voom', type='Norwegian Blue'):
@@ -284,6 +284,6 @@ def fib2(n):
     return result
 ```
 
-**脚注**
+**注释**
 
 [^1]: 也可以称为*对象引用调用*。如果传递的是可变对象，调用者能看到被调用函数对该对象的改动，例如插入列表的元素。

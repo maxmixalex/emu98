@@ -1,6 +1,10 @@
 #pragma once
 #include "localization.hpp"
 #include <QAction>
+#include <QEvent>
+#include <QLabel>
+#include <QScreen>
+#include <QPointer>
 #include <QInputDialog>
 #include <QDialogButtonBox>
 #include <QPushButton>
@@ -33,18 +37,77 @@ class NameValidator final : public QValidator {
     InputKind kind_;
 };
 
+class InputBalloon final : public QLabel {
+  public:
+    explicit InputBalloon(QLineEdit* field)
+        : QLabel(field, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus |
+                            Qt::WindowTransparentForInput),
+          field_(field) {
+        setObjectName("input-balloon");
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        setTextFormat(Qt::PlainText);
+        setWordWrap(true);
+        setMargin(6);
+        setForegroundRole(QPalette::ToolTipText);
+        setBackgroundRole(QPalette::ToolTipBase);
+        setAutoFillBackground(true);
+        setFrameShape(QFrame::Box);
+        field->installEventFilter(this);
+    }
+    void refresh() {
+        if (text().isEmpty() || !field_->isVisible() || !field_->isEnabled()) {
+            hide();
+            return;
+        }
+        if (owner_ != field_->window()) {
+            if (owner_)
+                owner_->removeEventFilter(this);
+            owner_ = field_->window();
+            owner_->installEventFilter(this);
+        }
+        const auto screen = field_->screen()->availableGeometry();
+        setMaximumWidth(qMin(420, screen.width()));
+        adjustSize();
+        const QPoint origin = field_->mapToGlobal(QPoint());
+        const int below = origin.y() + field_->height() + 3;
+        const int y = below + height() <= screen.bottom() ? below : origin.y() - height() - 3;
+        move(qBound(screen.left(), origin.x(), screen.right() + 1 - width()),
+             qMax(screen.top(), y));
+        show();
+    }
+
+  protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::Hide)
+            hide();
+        else if (event->type() == QEvent::Move || event->type() == QEvent::Resize ||
+                 event->type() == QEvent::Show || event->type() == QEvent::EnabledChange)
+            refresh();
+        return QLabel::eventFilter(watched, event);
+    }
+
+  private:
+    QLineEdit* field_;
+    QPointer<QWidget> owner_;
+};
+
 inline QAction* input_warning(QLineEdit* field) {
     auto* warning = field->addAction(field->style()->standardIcon(QStyle::SP_MessageBoxWarning),
                                      QLineEdit::TrailingPosition);
     warning->setObjectName(QStringLiteral("input-warning"));
     warning->setVisible(false);
+    auto* balloon = new InputBalloon(field);
+    QObject::connect(warning, &QAction::changed, balloon, [balloon, warning] {
+        balloon->setText(warning->isVisible() ? warning->toolTip() : QString{});
+        balloon->refresh();
+    });
     return warning;
 }
 
 inline void show_input_warning(QLineEdit* field, QAction* warning, const QString& message) {
     warning->setVisible(!message.isEmpty());
     warning->setToolTip(message);
-    field->setToolTip(message);
+
     field->setAccessibleDescription(message);
 }
 

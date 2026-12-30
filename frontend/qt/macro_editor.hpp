@@ -21,62 +21,48 @@ class Highlighter final : public QSyntaxHighlighter {
     }
 };
 
-class Editor final : public CodeEditor {
-  public:
-    Editor(QWidget* parent, std::span<const KeyBinding> bindings) : CodeEditor(parent) {
-        gutter_.setObjectName(QStringLiteral("macro-line-numbers"));
-        completer().setObjectName(QStringLiteral("macro-completion"));
-        new Highlighter(this);
-        for (const auto& binding : bindings)
-            keys_ << QString::fromUtf8(binding.name);
-        keys_.sort();
-        CodeLanguage language;
-        language.id = QStringLiteral("e98macro");
-        language.comment = QStringLiteral("'");
-        language.completions = [this](const QTextCursor& c) {
-            structure();
-            return source_.candidates(c.blockNumber(), c.positionInBlock(), keys_);
-        };
-        language.documentation = [this](const QString& name) {
-            structure();
-            return source_.description(
-                name, code_part(textCursor().block().text()).toUpper().startsWith("CALL "));
-        };
-        language.token = token_char;
-        language.opens_block = [](const QString& prefix) {
-            const auto line = code_part(prefix).toUpper();
-            return line.startsWith("SUB ") || line.startsWith("SELECT CASE ") ||
-                   line.startsWith("CASE ") || (line.startsWith("IF ") && line.endsWith(" THEN"));
-        };
-        language.folds = [this](const QStringList&) {
-            QVector<int> result;
-            for (const auto& item : structure())
-                result.push_back(item.last);
-            return result;
-        };
-        configure(std::move(language));
-    }
-    const std::vector<Statement>& structure() {
-        if (revision_ != document()->revision()) {
-            revision_ = document()->revision();
-            source_ = Outline(toPlainText());
+// The desktop editor uses the same outline as the language server. Keep one
+// projection per revision, including while the source is incomplete.
+inline CodeLanguage editor_language(CodeEditor* editor, std::span<const KeyBinding> bindings) {
+    struct Cache {
+        int revision = -1;
+        Outline outline;
+    };
+    const auto outline = [editor, cache = std::make_shared<Cache>()]() -> const Outline& {
+        if (const int revision = editor->document()->revision(); cache->revision != revision) {
+            cache->revision = revision;
+            cache->outline = Outline(editor->toPlainText());
         }
-        return source_.code;
-    }
-    QString signature() {
-        const auto& code = structure();
-        const auto n = textCursor().blockNumber();
-        if (n < 0 || n >= int(code.size()) || code[std::size_t(n)].op != "CALL")
-            return {};
-        const int target = source_.definition(code[std::size_t(n)].args);
-        if (target < 0)
-            return {};
-        return code_part(source_.rows[target]) + QStringLiteral("    F12");
-    }
-
-  private:
-    QStringList keys_;
-    Outline source_;
-    int revision_ = -1;
-};
+        return cache->outline;
+    };
+    QStringList keys;
+    for (const auto& binding : bindings)
+        keys << QString::fromUtf8(binding.name);
+    if (keys.isEmpty())
+        keys = key_names();
+    keys.sort();
+    CodeLanguage language;
+    language.id = QStringLiteral("e98-basic");
+    language.comment = QStringLiteral("'");
+    language.completions = [outline, keys](const QTextCursor& c) {
+        return outline().candidates(c.blockNumber(), c.positionInBlock(), keys);
+    };
+    language.documentation = [outline, editor](const QString& name) {
+        const auto left = code_part(editor->textCursor().block().text()).toUpper();
+        return outline().description(name, left.startsWith("CALL "));
+    };
+    language.token = token_char;
+    language.opens_block = [](const QString& prefix) {
+        const auto line = code_part(prefix).toUpper();
+        return line.startsWith("SUB ") || line.startsWith("SELECT CASE ") ||
+               line.startsWith("CASE ") || (line.startsWith("IF ") && line.endsWith(" THEN"));
+    };
+    language.folds = [outline](const QStringList&) {
+        QVector<int> result;
+        for (const auto& item : outline().code)
+            result.push_back(item.last);
+        return result;
+    };
+    return language;
+}
 } // namespace emu98::desktop::macros

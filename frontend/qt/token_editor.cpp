@@ -90,7 +90,6 @@ void CodeEditor::paint_tokens(QPainter& painter, const QTextBlock& block, const 
     auto* layout = block.layout();
     if (!layout->lineCount())
         return;
-    const auto row = layout->lineAt(0);
     const auto cursor = textCursor();
     const auto runs = layout->formats();
     for (const auto& run : runs) {
@@ -103,25 +102,32 @@ void CodeEditor::paint_tokens(QPainter& painter, const QTextBlock& block, const 
         const auto color = run.format.property(QTextFormat::UserProperty + 1).value<QColor>();
         const int units = std::max(1, run.format.intProperty(QTextFormat::UserProperty + 2));
         for (int i = run.start; i < run.start + run.length; i += units) {
+            const auto row = layout->lineForTextPosition(i);
+            if (!row.isValid())
+                continue;
+            const int line_y = qRound(origin.y() + row.y());
+            if (line_y > viewport()->height())
+                return;
+            if (line_y + row.height() < 0)
+                continue;
             const int left = qRound(origin.x() + row.cursorToX(i));
             const int right = qRound(origin.x() + row.cursorToX(i + units));
             if (right < 0)
                 continue;
             if (left > viewport()->width())
-                return;
+                continue;
             const auto pos = block.position() + i;
             const bool selected = pos >= cursor.selectionStart() && pos < cursor.selectionEnd();
             if (selected)
-                painter.fillRect(
-                    QRect(left, qRound(origin.y()), right - left, qRound(row.height())),
-                    palette().highlight());
+                painter.fillRect(QRect(left, line_y, right - left, qRound(row.height())),
+                                 palette().highlight());
             const QColor fg = selected ? palette().highlightedText().color() : color;
             const int count = int(columns.size());
             const int w = std::clamp(right - left, count,
                                      std::max(count, qRound(row.height() * count / 8.0)));
             const int h =
                 std::clamp(qRound(w * 8.0 / count), 8, std::max(8, int(row.height()) - 2));
-            const int top = qRound(origin.y() + (row.height() - h) / 2);
+            const int top = line_y + qRound((row.height() - h) / 2);
             // Scale a whole native cell, not independently rounded rows.
             // Supersample styled outlines to keep a one-pixel stroke visible.
             const bool italic = run.format.fontItalic();

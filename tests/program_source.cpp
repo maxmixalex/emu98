@@ -273,6 +273,20 @@ void bundles() {
                              ProgramSelection{2, 0, "C"}};
     auto bundle = select_program_archive(files, choices);
     check(archive_roundtrip(bundle) == 3, "Multi-program bundle");
+    const auto original = open_basic_archive(bundle.data);
+    invalid([&] { (void)edit_basic_archive(bundle, 1, original[1].source, original[0].name); });
+    const auto renamed = edit_basic_archive(bundle, 1, original[1].source, "TEST−2");
+    const auto records = open_basic_archive(renamed.data);
+    check(records.size() == 3 && records[1].name == "TEST−2" &&
+              records[1].source == original[1].source &&
+              edit_basic_archive(renamed, 1, records[1].source, original[1].name).data ==
+                  bundle.data,
+          "Rename only the selected program without re-encoding its source");
+    const auto revised = edit_basic_archive(bundle, 1, "3→A", "CHANGED");
+    const auto edited = open_basic_archive(revised.data);
+    check(edited[1].name == "CHANGED" && edited[1].source == "3→A" &&
+              edited[2].source == original[2].source,
+          "Save a new name and source together");
     // A group has its own count and 20-byte header. Preserve a second
     // group even when a changed record shifts its absolute file offset.
     bundle.data[51] = 2;

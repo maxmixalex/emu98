@@ -154,7 +154,8 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
     const bool reference = file.startsWith("python-11-builtins") || file.startsWith("python-12-") ||
                            file.startsWith("python-13-") || file.startsWith("python-14-") ||
                            file.startsWith("python-15-");
-    const bool home = file == "python.zh_CN.html" || file == "python.en.html";
+    // A manual's home page has its own topic set and no chapter suffix.
+    const bool home = pending && !file.contains('-');
     int home_entry = 0;
     int index = 0;
     bool definition = false;

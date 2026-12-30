@@ -10,6 +10,7 @@
 namespace emu98 {
 // Keep the lease for the lifetime of the calculator, including remounts.
 std::shared_ptr<const unsigned> reserve_msc_mount_id();
+std::array<u8, 11> msc_mount_label(std::u16string_view rom, unsigned instance);
 bool visit_host_volume(const std::filesystem::path& path, bool manual, bool readonly,
                        const std::function<bool(const std::filesystem::path&)>& confirm);
 // A frontend may apply the detached disk transactionally before cleanup.

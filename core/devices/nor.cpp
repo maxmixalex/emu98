@@ -151,7 +151,7 @@ void TimedNor::reject(const std::string& reason) {
     if (!op_)
         clear_buffer();
     phase_ = Phase::idle;
-    throw Fault(std::string("timed NOR: ") + reason);
+    throw NorCommandRejected(std::string("timed NOR: ") + reason);
 }
 u64 TimedNor::deadline() const {
     return op_ ? op_->end : never;

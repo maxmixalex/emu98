@@ -1,6 +1,9 @@
 #include "desktop_shell.hpp"
 #include "localization.hpp"
 #include <QCoreApplication>
+#include <QEvent>
+#include <QRegularExpression>
+#include <QVariant>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -27,6 +30,29 @@
 #endif
 
 namespace emu98::desktop {
+void install_window_titles() {
+    // Menu commands keep their ellipsis, including after a language change.
+    class TitleFilter final : public QObject {
+      public:
+        using QObject::QObject;
+        bool eventFilter(QObject* object, QEvent* event) override {
+            if (event->type() != QEvent::WindowTitleChange && event->type() != QEvent::Show)
+                return false;
+            auto* window = qobject_cast<QWidget*>(object);
+            if (!window || !window->isWindow())
+                return false;
+            static const QRegularExpression suffix(
+                QStringLiteral(R"((?:…|\.{3})(?=\s*(?:$| - )))"));
+            auto text = window->windowTitle();
+            if (text.contains(suffix))
+                window->setWindowTitle(text.remove(suffix));
+            return false;
+        }
+    };
+    auto* app = QCoreApplication::instance();
+    app->installEventFilter(new TitleFilter(app));
+}
+
 void size_desktop_window(QWidget& window, QSize minimum, QSize preferred) {
     // Use logical pixels on the owner's monitor. Leave space for the native
     // window frame even on small screens with a high desktop scale factor.
@@ -199,6 +225,21 @@ bool has_desktop_icons(QWidget& window) {
     }
 #endif
     return !window.windowIcon().isNull();
+}
+
+void set_taskbar_busy(QWidget& window, bool busy) {
+    if (window.property("emu98-recording").toBool() == busy)
+        return;
+    window.setProperty("emu98-recording", busy);
+#ifdef Q_OS_WIN
+    const ComApartment apartment;
+    if (!apartment.available())
+        return;
+    auto bar = create_com<ITaskbarList3>(CLSID_TaskbarList, IID_ITaskbarList3);
+    if (bar && SUCCEEDED(bar->HrInit()))
+        bar->SetProgressState(reinterpret_cast<HWND>(window.winId()),
+                              busy ? TBPF_INDETERMINATE : TBPF_NOPROGRESS);
+#endif
 }
 
 void publish_recent_roms(const QStringList& paths, const QString& opened) {

@@ -1,10 +1,22 @@
-# Mathematical functions (math)
+# math - Mathematical functions
 
-This module provides mathematical functions and constants for real numbers. Import it with `import math`. All functions take positional arguments. Operations outside the real domain, such as `math.sqrt(-1)` and `math.log(0)`, raise `ValueError`. For the magnitude of a complex number, use the built-in function [abs](python-11-builtins.en.md#api-abs).
+This module provides access to common mathematical functions and constants, including those defined by the C standard.
+
+These functions cannot be used with complex numbers. Receiving an exception instead of a complex result allows earlier detection of an unexpected complex number used as a parameter, so that the programmer can determine how and why it was generated. For the magnitude of a complex number use the built-in [abs](python-11-builtins.en.md#api-abs) function.
+
+The following functions are provided by this module. Except when explicitly noted otherwise, all return values are floats. On the calculator, the functions in `math` take positional arguments.
+
+| Category | Functions and constants |
+| --- | --- |
+| Floating-point arithmetic | [`ceil`](python-13-math.en.md#api-math.ceil)　[`floor`](python-13-math.en.md#api-math.floor)　[`fabs`](python-13-math.en.md#api-math.fabs)　[`fmod`](python-13-math.en.md#api-math.fmod)　[`frexp`](python-13-math.en.md#api-math.frexp)　[`ldexp`](python-13-math.en.md#api-math.ldexp)　[`modf`](python-13-math.en.md#api-math.modf) |
+| Power and logarithmic functions | [`exp`](python-13-math.en.md#api-math.exp)　[`log`](python-13-math.en.md#api-math.log)　[`log10`](python-13-math.en.md#api-math.log10)　[`pow`](python-13-math.en.md#api-math.pow)　[`sqrt`](python-13-math.en.md#api-math.sqrt) |
+| Trigonometric functions | [`sin`](python-13-math.en.md#api-math.sin)　[`cos`](python-13-math.en.md#api-math.cos)　[`tan`](python-13-math.en.md#api-math.tan)　[`asin`](python-13-math.en.md#api-math.asin)　[`acos`](python-13-math.en.md#api-math.acos)　[`atan`](python-13-math.en.md#api-math.atan)　[`atan2`](python-13-math.en.md#api-math.atan2) |
+| Hyperbolic functions | [`sinh`](python-13-math.en.md#api-math.sinh)　[`cosh`](python-13-math.en.md#api-math.cosh)　[`tanh`](python-13-math.en.md#api-math.tanh) |
+| Constants | [`pi`](python-13-math.en.md#api-math.pi)　[`e`](python-13-math.en.md#api-math.e) |
 
 <a id="section-1"></a>
 
-## Number-theoretic and representation functions
+## Floating-point arithmetic
 
 <a id="api-math.ceil"></a>
 

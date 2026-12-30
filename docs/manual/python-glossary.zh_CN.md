@@ -2,139 +2,144 @@
 
 <a id="section-1"></a>
 
-## 源码和语法
+## A - C
 
-**词法单元（token）**　解析器接收的最小语法单位。例如 `n += 1` 中有名称、增强赋值运算符和数字。见[词法分析](python-02-lexical.zh_CN.md)。
+**argument（实参）**　在调用函数时传给函数（或方法）的值。可以按位置传入，也可以写成 `name=value` 的形式传入关键字参数。 参见[函数定义与调用](python-08-functions.zh_CN.md#section-2)。
 
-**逻辑行（logical line）**　按续行规则组合后的一行程序。一个逻辑行可以跨越多个物理行。
+**attribute（属性）**　关联到一个对象的值，通常使用点号表达式按名称来引用。举例来说，如果对象 *o* 具有属性 *a* 则可以用 *o.a* 来引用它。
 
-**语句组（suite）**　由语句头控制的一组语句，例如 [`if`](python-07-flow.zh_CN.md#section-1) 条件为真时执行的缩进部分。
+**bytecode（字节码）**　Python 源代码会被编译为字节码，即 CPython 解释器中表示 Python 程序的内部代码。
 
-**表达式（expression）**　一个可以被求值的语法单元。换句话说，一个表达式就是所有能返回值的表达元素如字面值、名称、属性访问、运算符或函数调用的汇总。并非所有语言构件都是表达式。还存在不能被用作表达式的语句，如 [`while`](python-07-flow.zh_CN.md#section-2)。赋值也属于语句，而不是表达式。
+**callable（可调用对象）**　可以执行调用运算的对象。调用可附带一组参数，例如 `f(x, y)`。
 
-**语句**　语句是程序段（一个代码“块”）的组成单位。一条语句可以是一个表达式或某个带有关键字的结构，例如 `if`、`while` 或 `for`。
+**class（类）**　用来创建用户定义对象的模板。类定义通常包含对该类的实例进行操作的方法定义。
 
-**字面值** 在源码中直接表示某个值的写法。`-3` 中的词法单元 `3` 是整数字面值，负号是一元运算符。把数字用引号括起就得到字符串字面值。
+**class variable（类变量）**　在类中定义的变量，并且仅限在类的层级上修改 (而不是在类的实例中修改)。
 
-**目标** 赋值或解包的接收位置。`i, a[i] = 1, 4` 中第一个目标绑定名称，第二个目标向容器写入一项。详见[赋值目标](python-06-statements.zh_CN.md#section-1)。
+**closure variable（闭包变量）**　引用自嵌套作用域的自由变量，它是在外层作用域中定义而不是在运行时自全局或内置命名空间中取得。
 
-**推导式（comprehension）**　通过若干个 `for` 和可选的 `if` 子句构造容器的表达式。例如 `[x*x for x in values if x > 0]` 依次收集正数的平方。
+**complex number（复数）**　对普通实数系统的扩展，其中所有数字都被表示为一个实部和一个虚部的和。
 
-**字典显示式（dictionary display）**　在花括号中给出键值对或字典推导式的写法。例如 `{"x": 3}` 产生一个只有一项的字典。
+**CPython**　Python 编程语言的规范实现，在 python.org 上发布。
 
 <a id="section-2"></a>
 
-## 对象和名称
+## D - F
 
-**绑定（binding）**　名称和对象之间的关联。执行 `b = a` 会使两个名称指向同一个对象。
+**decorator（装饰器）**　返回值为另一个函数的函数，通常使用 `@wrapper` 语法来应用函数变换。 参见[函数定义与调用](python-08-functions.zh_CN.md#section-7)。
 
-**作用域（scope）**　可以直接使用某个名称访问其绑定的程序区域。一个局部名称可以遮蔽同名的外层绑定。
+**dictionary（字典）**　一个关联数组，其中的任意键都映射到相应的值。键可以是任何具有 `__hash__()` 和 `__eq__()` 方法的对象。
 
-**命名空间（namespace）**　命名空间是存放变量的场所。命名空间是以字典的形式实现的。命名空间有局部、全局和内置的，还有对象中的嵌套命名空间（在方法之内）。命名空间通过防止命名冲突来支持模块化。
+**dictionary comprehension（字典推导式）**　处理一个可迭代对象中的所有或部分元素并返回结果字典的一种紧凑写法。
 
-例如，[`math.pow`](python-13-math.zh_CN.md#api-math.pow) 与内置函数 [`pow`](python-11-builtins.zh_CN.md#api-pow) 属于不同的命名空间。
+**dictionary view（字典视图）**　从 [`dict.keys()`](python-12-methods.zh_CN.md#api-dict.keys), [`dict.values()`](python-12-methods.zh_CN.md#api-dict.values) 和 [`dict.items()`](python-12-methods.zh_CN.md#api-dict.items) 返回的对象被称为字典视图。
 
-**闭包（closure）**　函数和它保留的外层绑定。即使外层函数已经返回，闭包仍可访问它捕获的名称。见[闭包的生命周期](python-04-scope.zh_CN.md#section-4)。
+**docstring（文档字符串）**　作为类、函数或模块之内的第一个表达式出现的字符串字面值。
 
-**闭包变量（closure variable）**　引用自嵌套作用域的自由变量，它是在外层作用域中定义而不是在运行时自全局或内置命名空间中取得。可能使用 [`nonlocal`](python-06-statements.zh_CN.md#section-8) 关键字显式地定义以允许写入访问，或者如果变量仅供读取则只需隐式地定义。
+**duck-typing（鸭子类型）**　一种编程风格，直接调用或使用对象的方法或属性，无须先查看对象的类型来判断它是否具有正确的接口。
 
-**可变对象（mutable object）**　创建后能原地改变内容的对象。两个名称引用同一列表时，从任一名称修改列表都能通过另一个名称观察到。
+**exhausted（耗尽）**　已产生出全部值的迭代器将处于 *耗尽* 状态。
 
-**浅复制（shallow copy）**　构造新容器并保留其中各项的引用。`a.copy()` 对列表所做的复制属于此类。
+**expression（表达式）**　一个可以被求值的语法单元。
 
-**标识** `is` 检测的对象属性。内容相等的两个列表可以有不同的标识。用 `is None` 可以区分缺失的结果与数值零。
+**extension module（扩展模块）**　以 C 或 C++ 编写的模块，使用 Python 的 C API 来与语言核心以及用户代码进行交互。
 
-**可哈希（hashable）**　一个对象如果具有在其生命期内绝不改变的哈希值（它需要有 `__hash__()` 方法），并可以同其他对象进行比较（它需要有 `__eq__()` 方法）就被称为可哈希对象。可哈希对象必须具有相同的哈希值比较结果才会相等。
+**file object（文件对象）**　对外公开面向文件的 API（带有 `read()` 或 `write()` 等方法）以使用下层资源的对象。
 
-可哈希性使得对象能够作为字典键或集合成员使用，因为这些数据结构要在内部使用哈希值。
+**floor division（向下取整除法）**　向下舍入到最接近的整数的数学除法。
 
-大多数 Python 中的不可变内置对象都是可哈希的；可变容器（例如列表或字典）都不可哈希；不可变容器（例如元组）仅当它们的元素均为可哈希时才是可哈希的。
+**free variable（自由变量）**　自由变量是指在某个命名空间中被使用，但不属于该命名空间中局部变量的任何变量。 参见[执行模型](python-04-scope.zh_CN.md)。
 
-**切片**　类型为 [`slice`](python-11-builtins.zh_CN.md#api-slice) 的对象，用于表示序列的一部分。切片对象是在使用抽取标记法的切片形式时创建的，即在方括号内带冒号，比如 `variable_name[1:3]`。
-
-**哨兵值（sentinel）**　用来表示特殊状态的对象。例如 [`input`](python-11-builtins.zh_CN.md#api-input) 的空字符串可以表示录入结束。若所有普通值都可能成为有效数据，可用 [`object()`](python-11-builtins.zh_CN.md#api-object) 创建一个唯一标记，见 [None](python-12-constants.zh_CN.md#api-None)。
+**function（函数）**　可以向调用者返回某个值的一组语句。还可以向其传入零个或多个参数并在函数体执行中被使用。
 
 <a id="section-3"></a>
 
-## 迭代与调用
+## G - I
 
-**形参（parameter）**　函数 (或方法) 定义中的命名实体，它指定函数可以接受的一个参数 (或在某些情况下，是多个参数)。
+**garbage collection（垃圾回收）**　释放不再被使用的内存空间的过程。
 
-*位置或关键字* (*`positional-or-keyword`*)：指定一个可以作为位置参数传入也可以作为关键字参数传入的实参。这是默认的形参类型，例如下面的 *`foo`* 和 *`bar`*:
+**generator（生成器）**　用于非正式地指代生成器函数或生成器迭代器，取决于具体上下文。
 
-```text
-def func(foo, bar=None): ...
-```
+**generator expression（生成器表达式）**　返回一个迭代器的表达式。
 
-*仅限关键字* (*`keyword-only`*)：指定一个只能通过关键字传入的参数。仅限关键字形参可通过在函数定义的形参列表中在它们之前包含单个可变位置形参或单独一个 `*` 来定义，例如下面的 *`kw_only1`* 和 *`kw_only2`*:
+**generator function（生成器函数）**　返回生成器迭代器的函数。它和普通函数的区别在于包含 `yield` 表达式，可以在 `for` 循环中依次产生一系列值，也可以用 [`next()`](python-11-builtins.zh_CN.md#api-next) 逐个取得这些值。 参见[函数定义与调用](python-08-functions.zh_CN.md#section-6)。
 
-```text
-def func(arg, *, kw_only1, kw_only2): ...
-```
+**generator iterator（生成器迭代器）**　由生成器函数或生成器表达式创建的迭代器。
 
-*可变位置* (*`var-positional`*)：指定可以提供由一个任意数量的位置参数构成的序列（附加在其他形参已接受的位置参数之后）。这种形参可通过在形参名称前加缀 `*` 来定义，例如下面的 *`args`*:
+**hashable（可哈希）**　一个对象如果具有在其生命期内绝不改变的哈希值（它需要有 `__hash__()` 方法），并可以同其他对象进行比较（它需要有 `__eq__()` 方法）就被称为 *可哈希* 对象。
 
-```text
-def func(*args, **kwargs): ...
-```
+**immutable（不可变对象）**　具有固定值的对象。不可变对象包括数字、字符串和元组。
 
-可变关键字 (`var-keyword`)：指定可以提供任意数量的关键字参数（附加在其他形参已接受的关键字参数之后）。这种形参可通过在形参名称前加缀 `**` 来定义，例如`def func(**kwargs): ...` 中的 `kwargs`。
+**interactive（交互）**　Python 带有一个交互式解释器，这意味着你可以在解释器提示符后输入语句和表达式，立即执行并查看其结果。
 
-形参可以同时指定可选和必选参数，也可以为某些可选参数指定默认值。
+**interpreted（解释型）**　Python 是一种解释型语言，与之相对的是编译型语言，虽然两者的区别由于字节码编译器的存在而会有所模糊。
 
-**实参（argument）**　在调用函数时传给函数 (或方法) 的值。参数分为两种：
+**iterable（可迭代对象）**　一种能够逐个返回其成员项的对象。
 
-关键字参数: 在函数调用中前面带有标识符 (例如 `name=`) 或者作为包含在前面带有 `**` 的字典里的值传入。举例来说，`3` 和 `5` 在以下对 `point()` 的调用中均属于关键字参数：
-
-```text
-def point(x, y):
-    return x, y
-
-point(x=3, y=5)
-point(**{'x': 3, 'y': 5})
-```
-
-位置参数: 不属于关键字参数的参数。位置参数可出现于参数列表的开头以及/或者作为前面带有 `*` 的可迭代对象里的元素被传入。举例来说，`3` 和 `5` 在以下调用中均属于位置参数：
-
-```text
-point(3, 5)
-point(*(3, 5))
-```
-
-**可迭代对象（iterable）**　一种能够逐个返回其成员项的对象。可迭代对象的例子包括所有序列类型（如 [`list`](python-11-builtins.zh_CN.md#api-list), [`str`](python-11-builtins.zh_CN.md#api-str) 和 [`tuple`](python-11-builtins.zh_CN.md#api-tuple) 等）以及某些非序列类型如 [`dict`](python-11-builtins.zh_CN.md#api-dict) 以及任何定义了 `__iter__()` 方法或实现了序列语义的 `__getitem__()` 方法的自定义类的对象。
-
-可迭代对象可被用于 [`for`](python-07-flow.zh_CN.md#section-2) 循环以及许多其他需要一个序列的地方 ([`zip()`](python-11-builtins.zh_CN.md#api-zip), [`map()`](python-11-builtins.zh_CN.md#api-map), ...)。当一个可迭代对象作为参数被传给内置函数 [`iter()`](python-11-builtins.zh_CN.md#api-iter) 时，它会返回该对象的迭代器。这种迭代器适用于对值集合的一次性遍历。在使用可迭代对象时，你通常不需要调用 `iter()` 或者自己处理迭代器对象。 `for` 语句会自动为你处理那些操作，创建一个临时的未命名变量用来在循环期间保存迭代器。
-
-**迭代器（iterator）**　用于代表一个数据流的对象。重复调用 `next(it)` 将连续返回流中的条目。当没有下一个数据可用时则将引发 [`StopIteration`](python-12-types-exceptions.zh_CN.md#api-StopIteration) 异常。在这时，迭代器对象将处于耗尽状态而继续调用 `next(it)`将会再次引发 `StopIteration`。`iter(it)` 返回迭代器 `it` 本身，因此任何迭代器同时也是可迭代对象。自定义迭代器通过 `__iter__` 方法返回自身。一个显著的例外是试图多次迭代的代码。一个容器对象 (如 `list`) 会在你每次将其传给 `iter()` 函数或者在 `for` 循环中使用它时产生一个新的迭代器。在此情况下使用迭代器将返回在之前迭代过程中被耗尽的同一个迭代器对象，使其看起来就像一个空容器。
-
-**生成器（generator）**　用于非正式地指代生成器函数或生成器迭代器，取决于具体上下文。正式术语生成器函数和生成器迭代器在现实中并不常用；通常只需说“生成器”就足够了。
-
-含有 [`yield`](python-06-statements.zh_CN.md#section-6) 的函数是生成器函数。调用它会返回一个生成器迭代器，每次暂停都会保留局部状态。生成器表达式也产生这种迭代器。
-
-**绑定方法** 经对象取得、调用时自动提供接收者的方法。执行 `put = data.append` 后，即使 `data` 随后改为指向其他对象，调用 `put(3)` 仍向原列表追加一项。
-
-**短路求值** 一旦后续操作数无法改变结果，就停止求值。例如 `s and s[0]` 中，首个操作数为假时不会求下标表达式的值。若 `s` 为空列表，整个表达式的结果就是该列表。
-
-**耗尽** 迭代器不再有值可供读取的状态。直接调用 [`next`](python-11-builtins.zh_CN.md#api-next) 时引发 `StopIteration`，`for` 语句通常在此处结束遍历。
+**iterator（迭代器）**　用于代表一个数据流的对象。将它反复传给内置函数 [`next()`](python-11-builtins.zh_CN.md#api-next) 会逐个返回数据流中的项。没有更多数据时会引发 [`StopIteration`](python-12-types-exceptions.zh_CN.md#api-StopIteration)。 参见[函数式编程指南](python-functional.zh_CN.md#section-5)。
 
 <a id="section-4"></a>
 
-## 运行环境
+## K - M
 
-**模块（module）**　此对象是 Python 代码的一种组织单位。各模块具有独立的命名空间，可包含任意 Python 对象。模块可通过导入操作被加载到 Python 中。
+**key function（键函数）**　键函数或称整理函数，是能够返回用于排序或排位的值的可调用对象。 参见[排序技巧](python-sorting.zh_CN.md#section-2)。
 
-**类型存根（type stub）**　为静态分析提供接口的 `.pyi` 文件。运行时所需的实现须另行提供。
+**lambda**　由一个单独表达式构成的匿名内联函数，表达式会在调用时被求值。 参见[函数定义与调用](python-08-functions.zh_CN.md#section-4)。
 
-**栈帧（frame）**　一次代码块执行的上下文，含局部绑定和执行位置。函数每次递归调用产生独立的帧。
+**lexical analyzer（词法分析器）**　*分词器*的正式名称。参见词元。
 
-**堆（heap）**　解释器为运行中的对象分配的内存。离开 SHELL 后清除，详见[使用交互式 SHELL](python-shell.zh_CN.md)。
+**list（列表）**　一种 Python 内置序列。
 
-**缓冲区（buffer）**　暂存数据的区域。绘图缓冲区中的像素可以先写入、读取，最后再由 `show_screen` 显示。
+**list comprehension（列表推导式）**　处理一个序列中的所有或部分元素并返回结果列表的一种紧凑写法。
 
-**入口脚本** 选中并启动执行的文件。它负责发起计算，安排输入和输出。从计算器文件列表运行时，脚本以自身模块名执行。
+**mapping（映射）**　一种支持按键查找的容器对象。内置的 [`dict`](python-11-builtins.zh_CN.md#api-dict) 类型是一种映射。
 
-**断点** 指定程序暂停执行的源码位置。可执行行由文件和行号共同确定。暂停时保留[活动调用](python-18-debug.zh_CN.md#section-2)，以便检查。
+**method（方法）**　在类内部定义的函数。如果作为该类的实例的一个属性来调用，方法将会获取实例对象作为其第一个参数 (通常命名为 `self`)。 参见[类](python-tclasses.zh_CN.md)。
 
-**异常处理器** 发生与指定类型匹配的异常时接收控制的子句。同一条 [`try`](python-09-errors.zh_CN.md#section-2) 语句的各个处理器依照源码顺序检查。没有匹配项的异常继续向外围传播。
+**module（模块）**　此对象是 Python 代码的一种组织单位。各模块具有独立的命名空间，可包含任意 Python 对象。
 
-**浮点数（floating-point number）**　用有限精度的有效数字和指数表示的数。两个不同的十进制输入可以舍入到同一浮点值。详见[浮点数](python-tfloats.zh_CN.md)。
+**mutable（可变对象）**　一种带有在程序运行期间允许修改的状态的对象。
+
+<a id="section-5"></a>
+
+## N - R
+
+**namespace（命名空间）**　命名空间是存放变量的场所。
+
+**nested scope（嵌套作用域）**　引用外层定义中的变量的能力。
+
+**object（对象）**　任何具有状态（属性或值）以及预定义行为（方法）的数据。
+
+**parameter（形参）**　函数 (或方法) 定义中的命名实体，它指定函数可以接受的一个参数 (或在某些情况下，是多个参数)。
+
+**Pythonic**　指一个思路或一段代码紧密遵循了 Python 语言最常用的风格和理念，而不是使用其他语言中通用的概念来实现代码。
+
+**REPL**　“读取、求值、打印循环”（read-eval-print loop）的缩写，交互式解释器的另一个名字。在计算器上称为 SHELL。 参见[使用 Python 的解释器](python-interpreter.zh_CN.md)。
+
+<a id="section-6"></a>
+
+## S - T
+
+**sequence（序列）**　一种可迭代对象，它支持通过 `__getitem__()` 特殊方法来使用整数索引进行高效的元素访问，并定义了一个返回序列长度的 `__len__()` 方法。内置序列类型有 [`list`](python-11-builtins.zh_CN.md#api-list), [`str`](python-11-builtins.zh_CN.md#api-str), [`tuple`](python-11-builtins.zh_CN.md#api-tuple) 和 [`bytes`](python-11-builtins.zh_CN.md#api-bytes) 等。
+
+**set comprehension（集合推导式）**　处理一个可迭代对象中的所有或部分元素并返回结果集合的一种紧凑写法。
+
+**slice（切片）**　类型为 [`slice`](python-11-builtins.zh_CN.md#api-slice) 的对象，用于表示序列的一部分。切片对象是在使用抽取标记法的切片形式时创建的，即在方括号内带冒号，比如 `variable_name[1:3:5]`。
+
+**special method（特殊方法）**　一种由 Python 隐式调用的方法，用来对某个类型执行特定操作例如相加等等。
+
+**standard library（标准库）**　作为官方 Python 解释器软件包的组成部分一同发布的包、模块和扩展模块的集合。 参见[Python 标准库](python-library.zh_CN.md)。
+
+**statement（语句）**　语句是程序段（一个代码“块”）的组成单位。一条语句可以是一个表达式或某个带有关键字的结构，例如 `if`、`while` 或 `for`。
+
+**static type checker（静态类型检查器）**　读取并分析 Python 代码以查找类型错误等问题的外部工具。 参见[类型标注](python-16-types.zh_CN.md)。
+
+**subscript（下标）**　下标表达式中方括号内的表达式，例如 `items[3]` 中的 `3`。
+
+**token（词元）**　一个源代码小单元，由词法分析器 (或称 *分词器*) 生成。名称、数字、字符串、运算符、换行符等均由词元来表示。 参见[词法分析](python-02-lexical.zh_CN.md)。
+
+**triple-quoted string（三引号字符串）**　首尾各带三个连续双引号（"）或者单引号（'）的字符串。
+
+**type（类型）**　Python 对象的类型决定它属于什么种类。每个对象都具有特定的类型。
+
+**type hint（类型提示）**　为变量、类属性、函数形参或返回值指定预期类型的标注。 参见[类型标注](python-16-types.zh_CN.md)。

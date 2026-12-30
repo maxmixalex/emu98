@@ -55,7 +55,6 @@ QString localized_error(const char* message) {
         {"unmapped memory read: ", "Unmapped memory read at %1"},
         {"unmapped memory write: ", "Unmapped memory write at %1"},
         {"Unsupported machine profile: ", "Unsupported machine profile: %1"},
-        {"Unknown test command: ", "Unknown test command: %1"},
         {"invalid/duplicate native storage file: ", "Invalid or duplicate file: %1"},
         {"native Bfile syscall timed out: ", "Bfile call timed out: %1"},
         {"Register assertion failed: ", "Register assertion failed: %1"},

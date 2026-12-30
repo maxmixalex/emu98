@@ -19,10 +19,9 @@
 #endif
 
 namespace emu98 {
-namespace {
-// FAT12 reserves 11 bytes, including the entire parenthesized instance ID.
+// FAT reserves 11 bytes, including the entire parenthesized instance ID.
 // Use native OEM double-byte characters only when they fit without splitting.
-std::array<u8, 11> mount_label(std::u16string_view rom, unsigned instance) {
+std::array<u8, 11> msc_mount_label(std::u16string_view rom, unsigned instance) {
     std::string suffix = std::to_string(instance);
     if (suffix.size() > 8) {
         // Prefix base-36 with a letter to disambiguate decimal IDs.
@@ -71,6 +70,7 @@ std::array<u8, 11> mount_label(std::u16string_view rom, unsigned instance) {
     std::ranges::copy(stem, label.begin());
     return label;
 }
+namespace {
 #ifdef _WIN32
 class Handle {
   public:
@@ -300,7 +300,7 @@ edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, 
                                               std::to_string(std::random_device{}()) + ".vhd")
                                        : std::filesystem::absolute(path);
     std::vector<u8> staged(disk.begin(), disk.end());
-    label_fat_image(staged, mount_label(rom_name, instance));
+    label_fat_image(staged, msc_mount_label(rom_name, instance));
     write_msc_mount_image(absolute, staged);
     // The exclusive create above must succeed before arming cleanup. All Windows
     // volume and VHD handles below are destroyed before this guard runs.

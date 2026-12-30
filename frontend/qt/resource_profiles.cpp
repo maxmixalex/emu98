@@ -383,7 +383,7 @@ const Profile* find_profile(const std::vector<Profile>& profiles, const QString&
     return found != profiles.end() ? &*found : nullptr;
 }
 
-constexpr std::array languages{"casio-basic", "e98macro", "casio-python"};
+constexpr std::array languages{"casio-basic", "e98-basic", "casio-python"};
 struct Themes {
     EditorSelections refs;
     std::array<EditorColors, languages.size()> palettes;
@@ -454,9 +454,9 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* syntax = new QComboBox(page);
-    syntax->addItems({"MicroPython", "Casio BASIC", "e98macro BASIC"});
+    syntax->addItems({"MicroPython", "Casio BASIC", "e98 BASIC"});
     syntax->setObjectName("editor-theme-language");
-    syntax->setCurrentIndex(language == "casio-basic" ? 1 : language == "e98macro" ? 2 : 0);
+    syntax->setCurrentIndex(language == "casio-basic" ? 1 : language == "e98-basic" ? 2 : 0);
     syntax->setToolTip(ui("Preview"));
     layout->addWidget(syntax);
     // A preview is a real, read-only editor. Keep the language server offline
@@ -478,7 +478,7 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
             return resolved_fonts->at(int(role));
         };
         code->configure(std::move(syntax_sample));
-        if (id == "e98macro")
+        if (id == "e98-basic")
             new macros::Highlighter(code);
         else
             (new programs::Highlight(code))->set_python(id == "casio-python");
@@ -502,7 +502,7 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
     auto* basic = sample("casio-basic", "editor-theme-basic-preview",
                          QStringLiteral("For 1→I To 10\nLocate 1,1,I\nNext"));
     auto* macro =
-        sample("e98macro", "editor-theme-macro-preview",
+        sample("e98-basic", "editor-theme-macro-preview",
                QStringLiteral("IF Calc.IsOn THEN\n    TAP SHIFT\n    WAIT 600ms\nEND IF"));
     const std::array samples{python, basic, macro};
     auto* table = new QTableWidget(int(Ink::count), 4, page);
@@ -698,7 +698,7 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
     }
     QObject::connect(
         syntax, &QComboBox::currentIndexChanged, page, [&language, refresh](int index) {
-            language = index == 1 ? "casio-basic" : index == 2 ? "e98macro" : "casio-python";
+            language = index == 1 ? "casio-basic" : index == 2 ? "e98-basic" : "casio-python";
             refresh();
         });
     refresh();
@@ -1066,11 +1066,11 @@ QString hotkey_layout(const QString& reference) {
 }
 
 QColor ink(Ink role, const QString& language) {
-    const auto i = language == "casio-python" ? 2 : language == "e98macro" ? 1 : 0;
+    const auto i = language == "casio-python" ? 2 : language == "e98-basic" ? 1 : 0;
     return active().palettes[i][int(role)];
 }
 InkStyle ink_style(Ink role, const QString& language) {
-    const auto i = language == "casio-python" ? 2 : language == "e98macro" ? 1 : 0;
+    const auto i = language == "casio-python" ? 2 : language == "e98-basic" ? 1 : 0;
     return active().fonts[i][int(role)];
 }
 EditorSelections editor_selections() {
@@ -1121,7 +1121,7 @@ void edit_colors(QFormLayout* form, EditorSelections& draft, const QString& lang
                  const std::function<ProgramFont()>& glyphs) {
     auto* page = form->parentWidget();
     std::array<QComboBox*, languages.size()> boxes{};
-    constexpr std::array titles{"Casio BASIC", "e98macro BASIC", "MicroPython"};
+    constexpr std::array titles{"Casio BASIC", "e98 BASIC", "MicroPython"};
     for (std::size_t i = 0; i < languages.size(); ++i) {
         auto* box = boxes[i] = new QComboBox(page);
         box->setObjectName(QStringLiteral("editor-theme-") + languages[i]);

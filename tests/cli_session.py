@@ -90,12 +90,17 @@ def verify_session(executable: Path, rom: Path) -> dict[str, object]:
                 send(
                     process.stdin,
                     "down EXE\nup EXE\ntap 2\nrelease-all\n"
-                    "frame frame.raw\nshot screen.pbm\nflash-save copy.bin\nstatus",
+                    "frame frame.raw\nshot screen.pbm\nframe second.PBM\nshot second.raw\nframe second.png\nflash-save copy.bin\nstatus",
                 )
                 exported = receive(messages)
                 require(exported["illegal"] == 0, "Key and export commands")
                 frame = (directory / "frame.raw").read_bytes()
                 require(len(frame) == 1024, "LCD dimensions")
+                require(
+                    (directory / "second.PBM").read_bytes() == b"P4\n128 64\n" + frame, "Frame PBM"
+                )
+                require((directory / "second.raw").read_bytes() == frame, "Shot RAW")
+                require((directory / "second.png").read_bytes().startswith(b"\x89PNG"), "Frame PNG")
                 require((directory / "screen.pbm").read_bytes() == b"P4\n128 64\n" + frame, "PBM")
                 require((directory / "copy.bin").read_bytes() == rom.read_bytes(), "Flash copy")
                 send(process.stdin, "snapshot-save running state.e98state\nstatus")

@@ -62,3 +62,13 @@ print(area(3, 4))
 ```
 
 把文件保存为 `demo.py` 后从列表运行，输出依次为 `demo` 和 `12`。若最后一行只写 `area(3, 4)`，面积仍会计算，脚本随即丢弃返回值。在 SHELL 提示符处输入相同的调用则会回显返回值。
+
+<a id="section-6"></a>
+
+## 怎样读懂一句错误信息？
+
+一条导入语句也会执行程序。假定 `main.py` 先执行 `import table`，而 `table.py` 中的第一张表由 `int("1.5")` 计算得来。SHELL 报告的调用经过两个文件，最后一行的异常类型是 `ValueError`。计算器已经找到了 `table.py`，问题出在把带小数的字符串当成整数读入。改变目录或文件名无济于事。
+
+同一句 `import table` 还可能引发 `ImportError`。如果最后列出的源码位置在 `main.py` 的导入行，缺失的可能就是 `table`。如果位置在 `table.py` 中的 `import units`，程序找不到的则是 `units`。`from table import rate` 又多出一步。在模块初始化完成之后，还要从中取出 `rate`。模块中只定义了 `RATE` 也会使这一步失败。
+
+`SyntaxError` 另有含义。解释器还在读程序时就无法继续，指出的常常是第一个无法接在前文之后的符号。前一行末尾遗漏的右括号可能使下一行的赋值看起来像函数实参。详见[语法错误](python-terrors.zh_CN.md#section-1)和[异常传播](python-09-errors.zh_CN.md#section-3)。

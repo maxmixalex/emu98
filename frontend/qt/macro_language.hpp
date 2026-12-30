@@ -8,6 +8,29 @@
 namespace emu98::desktop::macros {
 inline CodeHint describe(QString key) {
     key = key.toUpper();
+    if (key == "RUN")
+        return {"RUN cycles", ui("Run the test calculator for the specified number of CPU cycles."),
+                "RUN 1000"};
+    if (key == "DOWN" || key == "UP")
+        return {key + " key",
+                key == "DOWN" ? ui("Press a key until UP releases it.")
+                              : ui("Release a key pressed with DOWN."),
+                "DOWN SHIFT\nRUN 1000\nUP SHIFT"};
+    if (key == "ASSERT")
+        return {"ASSERT target = expected",
+                ui("Compare a register, memory or the LCD with the expected value."),
+                "ASSERT REG PC = A0000000"};
+    if (key == "REG")
+        return {"ASSERT REG register = value", ui("Compare a register with a hexadecimal value."),
+                "ASSERT REG PC = A0000000"};
+    if (key == "MEM")
+        return {"ASSERT MEM address = bytes",
+                ui("Compare consecutive bytes at a hexadecimal address."),
+                "ASSERT MEM 88000000 = 1234"};
+    if (key == "LCD")
+        return {"ASSERT LCD = digest",
+                ui("Compare the LCD SHA-256 digest with 64 hexadecimal digits."),
+                {}};
     if (key == "WAIT")
         return {"WAIT duration",
                 ui("Wait in emulated milliseconds (0–600000) or seconds with the s suffix."),
@@ -60,6 +83,7 @@ inline std::vector<Lexeme> lex(const QString& text) {
     if (text.size() > 2048)
         return result;
     QString op;
+    bool reg = false;
     int index = 0;
     for (int i = 0; i < text.size();) {
         if (text[i].isSpace()) {
@@ -82,9 +106,10 @@ inline std::vector<Lexeme> lex(const QString& text) {
             continue;
         }
         if (c.isLetterOrNumber() || c == '_') {
-            while (i < text.size() && (text[i].isLetterOrNumber() || text[i] == '_' ||
-                                       (c.isDigit() && text[i] == '.') ||
-                                       ((op == "TAP" || op == "HOLD") && text[i] == '/')))
+            while (
+                i < text.size() &&
+                (text[i].isLetterOrNumber() || text[i] == '_' || (c.isDigit() && text[i] == '.') ||
+                 ((op == "TAP" || op == "HOLD" || op == "DOWN" || op == "UP") && text[i] == '/')))
                 ++i;
         } else if (c == '<' && i < text.size() && text[i] == '>')
             ++i;
@@ -96,12 +121,21 @@ inline std::vector<Lexeme> lex(const QString& text) {
         };
         if (index == 1 && (op == "CALL" || op == "SUB"))
             add(Ink::function, 1);
-        else if (commands().contains(token))
+        else if (index && (op == "TAP" || op == "HOLD" || op == "DOWN" || op == "UP") &&
+                 key_names().contains(token))
+            add(Ink::constant, 9);
+        else if (index == 1 && op == "ASSERT") {
+            reg = token == "REG";
+            add(Ink::keyword, 6);
+        } else if (index >= 2 && op == "ASSERT" && c.isLetterOrNumber()) {
+            if (reg && index == 2)
+                add(Ink::constant, 9);
+            else
+                add(Ink::number, 7);
+        } else if (commands().contains(token))
             add(Ink::keyword, 6);
         else if (op == "HOLD" && token == "," && !(index % 2))
             add(Ink::op);
-        else if ((op == "TAP" || op == "HOLD") && key_names().contains(token))
-            add(Ink::constant, 9);
         else if (token == "CALC")
             add(Ink::module, 5);
         else if (token == "ISON" || token == "ROM" || token == "SERIES")
@@ -172,7 +206,8 @@ class Outline {
         if (before.isEmpty()) {
             if (block == "SELECT")
                 return {"CASE", "END SELECT"};
-            QStringList list{"TAP", "HOLD", "WAIT", "IF", "SELECT CASE", "STOP", "CALL"};
+            QStringList list{"TAP",  "HOLD", "WAIT", "IF", "SELECT CASE", "STOP",
+                             "CALL", "RUN",  "DOWN", "UP", "ASSERT"};
             if (block.isEmpty())
                 list << "SUB";
             else if (block == "CASE")
@@ -189,7 +224,15 @@ class Outline {
         }
         if (before == "END" && parent >= 0)
             return {block == "CASE" ? QStringLiteral("SELECT") : block};
-        if (before == "TAP" || before == "HOLD")
+        if (before == "ASSERT")
+            return {"REG", "MEM", "LCD"};
+        if (before == "ASSERT REG") {
+            QStringList names{"PC", "PR", "SR", "GBR", "VBR", "SPC", "SSR", "MACH", "MACL"};
+            for (int i = 0; i < 16; ++i)
+                names << QStringLiteral("R%1").arg(i);
+            return names;
+        }
+        if (before == "TAP" || before == "HOLD" || before == "DOWN" || before == "UP")
             return keys;
         if (before.startsWith("HOLD ")) {
             if (before.contains(" FOR ") || before.endsWith(" FOR"))
@@ -270,7 +313,7 @@ class LanguageModel {
             const auto row = source_.rows.value(n);
             problems_.append(Obj{{"range", span(n, 0, int(row.size()))},
                                  {"severity", 1},
-                                 {"source", "e98macro BASIC"},
+                                 {"source", "e98 BASIC"},
                                  {"message", QString::fromUtf8(e.what())}});
         }
     }
@@ -322,9 +365,16 @@ class LanguageModel {
                 return {};
             const auto left = code_part(text.left(col)).toUpper();
             const bool hold = s.op == "HOLD";
-            if (!hold && s.op != "CALL" && s.op != "TAP" && s.op != "WAIT")
+            if (!hold && s.op != "CALL" && s.op != "TAP" && s.op != "WAIT" && s.op != "DOWN" &&
+                s.op != "UP" && s.op != "RUN" && s.op != "ASSERT")
                 return {};
-            const auto desc = source_.description(s.op == "CALL" ? s.args : s.op, s.op == "CALL");
+            const auto target = left.section(' ', 1, 1);
+            const bool specific =
+                s.op == "ASSERT" && (target == "REG" || target == "MEM" || target == "LCD");
+            const auto desc = source_.description(specific         ? target
+                                                  : s.op == "CALL" ? s.args
+                                                                   : s.op,
+                                                  s.op == "CALL");
             if (desc.signature.isEmpty())
                 return {};
             if (s.op == "CALL")
@@ -333,15 +383,32 @@ class LanguageModel {
                                                     {"parameters", Array{}}}}},
                            {"activeSignature", 0}};
             Array params;
-            params.append(Obj{{"label", s.op == "WAIT" ? "duration" : "key"}});
-            if (hold)
-                params.append(Obj{{"label", "duration"}});
+            int active = 0;
+            if (s.op == "ASSERT") {
+                if (target != "LCD") {
+                    params.append(Obj{{"label", target == "REG"   ? "register"
+                                                : target == "MEM" ? "address"
+                                                                  : "target"}});
+                    active = left.contains('=') ? 1 : 0;
+                }
+                params.append(Obj{{"label", target == "REG"   ? "value"
+                                            : target == "MEM" ? "bytes"
+                                            : target == "LCD" ? "digest"
+                                                              : "expected"}});
+            } else {
+                params.append(Obj{{"label", s.op == "RUN"    ? "cycles"
+                                            : s.op == "WAIT" ? "duration"
+                                                             : "key"}});
+                if (hold) {
+                    params.append(Obj{{"label", "duration"}});
+                    active = (left.contains(" FOR ") || left.endsWith(" FOR")) ? 1 : 0;
+                }
+            }
             return Obj{{"signatures", Array{Obj{{"label", desc.signature},
                                                 {"documentation", desc.description},
                                                 {"parameters", params}}}},
                        {"activeSignature", 0},
-                       {"activeParameter",
-                        hold && (left.contains(" FOR ") || left.endsWith(" FOR")) ? 1 : 0}};
+                       {"activeParameter", active}};
         }
         if (method != "definition" && method != "hover")
             return QJsonValue(QJsonValue::Undefined);
@@ -357,7 +424,10 @@ class LanguageModel {
                 continue;
             }
             auto hint = source_.description(word, t.semantic == 1);
-            if (t.color == Ink::number && duration(word.toUpper()) >= 0)
+            if (t.color == Ink::constant && key_names().contains(word.toUpper()))
+                hint = {word, ui("Calculator key"), "TAP " + word};
+            if (t.color == Ink::number && (s.op == "WAIT" || s.op == "HOLD") &&
+                duration(word.toUpper()) >= 0)
                 hint = {ui("Wait %1 ms").arg(duration(word.toUpper())),
                         ui("Time follows the calculator clock."),
                         {}};

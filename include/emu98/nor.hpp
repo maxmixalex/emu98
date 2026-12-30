@@ -1,4 +1,5 @@
 #pragma once
+#include "emu98/types.hpp"
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -30,6 +31,10 @@ struct NorStatus {
     std::string mode = "array", operation;
     std::uint32_t offset = 0;
     std::uint64_t remaining = 0, programs = 0, erases = 0, rejected = 0;
+};
+// Only command decoder rejections are non-fatal on cache evictions.
+struct NorCommandRejected final : Fault {
+    using Fault::Fault;
 };
 class TimedNor {
   public:

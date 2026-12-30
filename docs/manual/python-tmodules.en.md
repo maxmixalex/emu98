@@ -144,6 +144,6 @@ print(sum(terms))
 
 For the value of `__name__` when a file is run on the calculator, see [Program entry points](python-tportable.en.md#section-3).
 
-**Footnotes**
+**Notes**
 
 [^1]: A function definition is itself an executable statement. Executing a module-level definition adds the function name to the module’s global namespace.

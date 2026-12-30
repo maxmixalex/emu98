@@ -446,7 +446,7 @@ while a < 1000:
 0,1,1,2,3,5,8,13,21,34,55,89,144,233,377,610,987,
 ```
 
-**Footnotes**
+**Notes**
 
 [^1]: Since `**` binds more tightly than a unary `-` on its left, `-3**2` is interpreted as `-(3**2)`, which gives `-9`. Use `(-3)**2` to get `9`.
 

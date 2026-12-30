@@ -57,6 +57,7 @@
   - [定位跨文件错误](python-18-debug.zh_CN.md#section-3)
   - [条件断点](python-18-debug.zh_CN.md#section-4)
 
+- [计算器编程实例](python-recipes.zh_CN.md)
 - [类型标注](python-16-types.zh_CN.md)
   - [函数标注](python-16-types.zh_CN.md#section-1)
   - [Literal](python-16-types.zh_CN.md#section-2)

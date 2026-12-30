@@ -40,6 +40,8 @@
 #include <QXmlStreamReader>
 #include <QTextBlock>
 #include <QTextBrowser>
+#include <QMimeData>
+#include "search_icons.hpp"
 #include <QTextTable>
 #include <QToolBar>
 #include <QToolButton>
@@ -268,10 +270,12 @@ class SearchRow final : public QStyledItemDelegate {
         painter->fillRect(option.rect, bg);
         painter->setClipRect(area);
         painter->setPen(fg);
-        painter->setFont(option.font);
+        auto title = option.font;
+        title.setBold(true);
+        painter->setFont(title);
         painter->drawText(
             area, Qt::AlignTop | Qt::AlignLeft,
-            option.fontMetrics.elidedText(entry.data().toString(), Qt::ElideRight, area.width()));
+            QFontMetrics(title).elidedText(entry.data().toString(), Qt::ElideRight, area.width()));
         const int at = entry.data(Qt::UserRole + 3).toInt();
         const int length = entry.data(Qt::UserRole + 4).toInt();
         QTextLayout snippet(entry.data(Qt::ToolTipRole).toString(), option.font);
@@ -291,6 +295,50 @@ class SearchRow final : public QStyledItemDelegate {
         }
         snippet.endLayout();
         painter->restore();
+    }
+};
+
+class ManualReader final : public QTextBrowser {
+  public:
+    using QTextBrowser::QTextBrowser;
+
+  protected:
+    QMimeData* createMimeDataFromSelection() const override {
+        auto* data = QTextBrowser::createMimeDataFromSelection();
+        if (!data)
+            return nullptr;
+        const auto selection = textCursor();
+        auto text = data->text();
+        if (!text.contains(QChar::ObjectReplacementCharacter))
+            return data;
+        qsizetype offset = 0;
+        const int end = selection.selectionEnd();
+        for (auto block = document()->findBlock(selection.selectionStart());
+             block.isValid() && block.position() < end; block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                if (!fragment.charFormat().isImageFormat() ||
+                    fragment.position() + fragment.length() <= selection.selectionStart() ||
+                    fragment.position() >= end)
+                    continue;
+                const auto name = fragment.charFormat().toImageFormat().name();
+                const auto alt =
+                    name.startsWith("key:")
+                        ? name.mid(4)
+                        : fragment.charFormat().stringProperty(QTextFormat::ImageAltText);
+                const auto first = qMax(fragment.position(), selection.selectionStart());
+                const auto last = qMin(fragment.position() + fragment.length(), end);
+                for (int pos = first; pos < last; ++pos) {
+                    offset = text.indexOf(QChar::ObjectReplacementCharacter, offset);
+                    if (offset < 0)
+                        return data;
+                    text.replace(offset, 1, alt);
+                    offset += alt.size();
+                }
+            }
+        }
+        data->setText(text);
+        return data;
     }
 };
 
@@ -381,8 +429,8 @@ class Manual final : public QDialog {
         auto* buttons = new QHBoxLayout;
         previous = new QToolButton(tabs);
         next = new QToolButton(tabs);
-        previous->setArrowType(Qt::UpArrow);
-        next->setArrowType(Qt::DownArrow);
+        previous->setIcon(search_chevron(palette(), Qt::UpArrow));
+        next->setIcon(search_chevron(palette(), Qt::DownArrow));
         count = new QLabel(tabs);
         count->setObjectName("manual-match-count");
         buttons->addWidget(count, 1);
@@ -390,7 +438,7 @@ class Manual final : public QDialog {
         buttons->addWidget(next);
         column->addLayout(buttons);
 
-        reader = new QTextBrowser(splitter);
+        reader = new ManualReader(splitter);
         reader->setObjectName(QStringLiteral("manual-page"));
         reader->setOpenLinks(false);
         auto* surface = reader->viewport();
@@ -515,11 +563,11 @@ class Manual final : public QDialog {
         connect(larger, &QAction::triggered, this, [this] { zoom(1); });
         connect(smaller, &QAction::triggered, this, [this] { zoom(-1); });
         connect(contents, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
-            if (item)
+            if (item && item != outline_group)
                 visit(item->data(0, Qt::UserRole).toInt());
         });
         connect(contents, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
-            if (item)
+            if (item && item != outline_group)
                 visit(item->data(0, Qt::UserRole).toInt());
         });
         connect(reader->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { follow(); });
@@ -559,7 +607,7 @@ class Manual final : public QDialog {
     void go_to_language(const QString& id, const QString& symbol) {
         if (id.isEmpty())
             return;
-        const int n = id == "e98macro" ? 1 : id == "casio-basic" ? 2 : 3;
+        const int n = id == "e98-basic" ? 1 : id == "casio-basic" ? 2 : 3;
         if (auto* item = contents->topLevelItem(n)) {
             item->setExpanded(true);
             tabs->setCurrentIndex(0);
@@ -862,6 +910,7 @@ class Manual final : public QDialog {
     // The book tree owns page items. Only the page being read gets an outline.
     QTreeWidgetItem* active_page = nullptr;
     QList<QTreeWidgetItem*> outline;
+    QTreeWidgetItem* outline_group = nullptr;
     struct Location {
         int section = 0, from = -1, to = -1;
         int visible = -1, offset = 0, horizontal = 0;
@@ -893,13 +942,29 @@ class Manual final : public QDialog {
         if (!page)
             return;
         if (active_page != page) {
-            qDeleteAll(outline);
+            if (outline_group) {
+                delete outline_group;
+                outline_group = nullptr;
+            } else {
+                qDeleteAll(outline);
+            }
             outline.clear();
             active_page = page;
             const int first = page->data(0, Qt::UserRole).toInt();
             for (int j = first + 1;
                  j < sections.size() && sections.at(j).document() == reader->document(); ++j) {
-                auto* item = new QTreeWidgetItem(page);
+                if (j == first + 1 && page->childCount()) {
+                    outline_group = new QTreeWidgetItem(page);
+                    outline_group->setText(0, ui("On this page"));
+                    outline_group->setData(0, Qt::UserRole, first);
+                    outline_group->setData(0, Qt::UserRole + 1, true);
+                    outline_group->setFlags(Qt::ItemIsEnabled);
+                    auto label = contents->font();
+                    label.setBold(true);
+                    outline_group->setFont(0, label);
+                    outline_group->setExpanded(true);
+                }
+                auto* item = new QTreeWidgetItem(outline_group ? outline_group : page);
                 item->setData(0, Qt::UserRole, j);
                 item->setData(0, Qt::UserRole + 1, true);
                 item->setText(0, sections.at(j).text());
@@ -923,6 +988,16 @@ class Manual final : public QDialog {
             if (documents[i] != heading.document())
                 continue;
             snippet_actions->hide();
+            // Zoom is local to the visible page. The other documents retain
+            // their text offsets and are laid out lazily on navigation.
+            auto* target = documents.at(i);
+            if (target->defaultFont().pointSize() != size) {
+                render_document(i);
+                int section_index = items.at(i)->data(0, Qt::UserRole).toInt();
+                for (auto block = target->begin(); block.isValid(); block = block.next())
+                    if (block.blockFormat().headingLevel())
+                        sections[section_index++] = block;
+            }
             if (reader->document() != documents[i])
                 reader->setDocument(documents[i]);
             fit_screenshots();
@@ -1116,7 +1191,7 @@ class Manual final : public QDialog {
             if (topics.at(page).parent < 0)
                 manual = topics.at(page).file.startsWith("python")  ? "MicroPython"
                          : topics.at(page).file.startsWith("basic") ? "Casio BASIC"
-                         : topics.at(page).file.startsWith("macro") ? "e98macro BASIC"
+                         : topics.at(page).file.startsWith("macro") ? "e98 BASIC"
                                                                     : "Emu98";
             for (auto block = doc->begin(); block.isValid(); block = block.next()) {
                 if (block.blockFormat().headingLevel())
@@ -1141,7 +1216,7 @@ class Manual final : public QDialog {
                 qsizetype start = 0;
                 while ((start = text.indexOf(needle, start, Qt::CaseInsensitive)) >= 0) {
                     const auto title = sections.at(topic).text();
-                    const auto label = manual + " · " + title;
+                    const auto label = manual + " - " + title;
                     auto* result = new QListWidgetItem(label, hits);
                     result->setData(Qt::UserRole, map.at(start));
                     result->setData(Qt::UserRole + 1, map.at(start + needle.size() - 1) + 1);
@@ -1151,6 +1226,9 @@ class Manual final : public QDialog {
                     result->setData(Qt::AccessibleTextRole, label + "  " + text);
                     result->setToolTip(text);
                     start += needle.size();
+                    // The letters of a key label all select one inline image.
+                    while (start < map.size() && map.at(start) == map.at(start - 1))
+                        ++start;
                 }
             }
         }
@@ -1192,7 +1270,102 @@ class Manual final : public QDialog {
         size = qBound(8, size + delta, 20);
         smaller->setEnabled(size > 8);
         larger->setEnabled(size < 20);
-        render_page();
+        if (sections.isEmpty())
+            return;
+        remember_location();
+        const auto cursor = reader->textCursor();
+        const int from = cursor.selectionStart(), to = cursor.selectionEnd();
+        const bool visible = reader->viewport()->rect().intersects(reader->cursorRect());
+        restore_location();
+        if (to > from && visible)
+            select_text(from, to);
+    }
+    void render_document(int pageNumber) {
+        examples.remove(documents.at(pageNumber));
+        figures.remove(documents.at(pageNumber));
+        auto* doc = documents[pageNumber];
+        doc->setDocumentMargin(14);
+        QFont body = font();
+        body.setPointSize(size);
+        doc->setDefaultFont(body);
+        const bool dark = reader->palette().base().color().lightness() < 128;
+        doc->setDefaultStyleSheet(
+            QStringLiteral("h1 { font-size:%1pt; color:%3; margin:0px 0px 8px; }"
+                           "h2 { font-size:%2pt; color:%3; margin:22px 0px 8px; }"
+                           "p { line-height:135%; margin:22px 0px; }"
+                           "p.toc-entry{margin:9px 0px 3px;font-weight:bold;}"
+                           "p.toc-child{margin:2px 0px 2px 24px;}"
+                           "td.note{background-color:%7;border-left:4px solid %4;}"
+                           "td.warning{background-color:%9;border-left:4px solid #c87700;}"
+                           "p.figure { line-height:100%; }"
+                           "a { color:%4; text-decoration:underline; }"
+                           "code { color:%5; }"
+                           "a code { color:%4; text-decoration:underline; }"
+                           "td.part { border:0px; }"
+                           "pre { background-color:%6; margin:8px 0px; }"
+                           "th { background-color:%7; color:%3; }"
+                           "td,th { border:1px solid %8; }")
+                .arg(size + 5)
+                .arg(size + 2)
+                .arg(dark ? "#c8def7" : "#203c5a", dark ? "#83c9ff" : "#0058a3",
+                     dark ? "#a1d8b9" : "#075637", dark ? "#262e36" : "#f1f4f7",
+                     dark ? "#303f50" : "#e3ebf4", dark ? "#526070" : "#c9d2db",
+                     dark ? "#493520" : "#fff1d8"));
+        auto rich = topics.at(pageNumber).html;
+        if (rich.contains(QStringLiteral("class=\"model\"")))
+            insert_models(doc, rich);
+        if (pageNumber > 0 && !topics.at(pageNumber).file.startsWith("python"))
+            rich.replace(QStringLiteral("<code>EXE</code>"), QStringLiteral("<kbd>EXE</kbd>"));
+        if (pageNumber == 0 || rich.contains("<kbd>"))
+            for (auto it = keys.cbegin(); it != keys.cend(); ++it) {
+                const auto url = QStringLiteral("key:") + it.key();
+                const auto& image = it.value();
+                const int h = qRound(2.1 * size);
+                const int w = qRound(h * double(image.width()) / image.height());
+                auto key = image.scaled(QSize(w, h) * devicePixelRatioF(), Qt::IgnoreAspectRatio,
+                                        Qt::SmoothTransformation);
+                key.setDevicePixelRatio(devicePixelRatioF());
+                doc->addResource(QTextDocument::ImageResource, QUrl(url), key);
+                rich.replace((pageNumber == 0 ? QStringLiteral("<code>%1</code>")
+                                              : QStringLiteral("<kbd>%1</kbd>"))
+                                 .arg(it.key()),
+                             QStringLiteral("<img alt=\"%1\" src=\"%2\" width=\"%3\" height=\"%4\" "
+                                            "style=\"vertical-align:middle\" />")
+                                 .arg(it.key(), url)
+                                 .arg(w)
+                                 .arg(h));
+            }
+        if (topics.at(pageNumber).file.startsWith("python")) {
+            doc->setDefaultStyleSheet(
+                doc->defaultStyleSheet() +
+                QStringLiteral("dt{margin-top:14px;font-size:105%;font-weight:bold;}"
+                               "dd{margin-left:24px;}"));
+            rich = python_examples(doc, rich);
+        }
+        const auto& shots = topics.at(pageNumber).screenshots;
+        for (auto it = shots.cbegin(); it != shots.cend(); ++it)
+            doc->addResource(QTextDocument::ImageResource, QUrl(it.key()), it.value());
+        doc->setHtml(rich);
+        if (!shots.isEmpty()) {
+            for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto fragment = it.fragment();
+                    if (!fragment.charFormat().isImageFormat())
+                        continue;
+                    const auto name = fragment.charFormat().toImageFormat().name();
+                    if (!shots.contains(name))
+                        continue;
+                    QTextCursor selection(doc);
+                    selection.setPosition(fragment.position());
+                    selection.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+                    auto format = selection.charFormat();
+                    format.setAnchor(true);
+                    format.setAnchorHref(QStringLiteral("figure:") + name);
+                    selection.setCharFormat(format);
+                    figures[doc].append({selection, shots.value(name)});
+                }
+            }
+        }
     }
     void render_page(bool preserve = true) {
         const int selected = current_section;
@@ -1211,6 +1384,7 @@ class Manual final : public QDialog {
         examples.clear();
         figures.clear();
         active_page = nullptr;
+        outline_group = nullptr;
         outline.clear();
         contents->clear();
         items.clear();
@@ -1219,91 +1393,8 @@ class Manual final : public QDialog {
         while (documents.size() < topics.size())
             documents.append(new QTextDocument(this));
         for (int pageNumber = 0; pageNumber < topics.size(); ++pageNumber) {
-            auto* doc = documents[pageNumber];
-            doc->setDocumentMargin(14);
-            QFont body = font();
-            body.setPointSize(size);
-            doc->setDefaultFont(body);
-            const bool dark = reader->palette().base().color().lightness() < 128;
-            doc->setDefaultStyleSheet(
-                QStringLiteral("h1 { font-size:%1pt; color:%3; margin:0px 0px 8px; }"
-                               "h2 { font-size:%2pt; color:%3; margin:22px 0px 8px; }"
-                               "p { line-height:135%; margin:14px 0px; }"
-                               "p.toc-entry{margin:9px 0px 3px;font-weight:bold;}"
-                               "p.toc-child{margin:2px 0px 2px 24px;}"
-                               "td.note{background-color:%7;border-left:4px solid %4;}"
-                               "td.warning{background-color:%9;border-left:4px solid #c87700;}"
-                               "p.figure { line-height:100%; }"
-                               "a { color:%4; text-decoration:underline; }"
-                               "code { color:%5; }"
-                               "a code { color:%4; text-decoration:underline; }"
-                               "td.part { border:0px; }"
-                               "pre { background-color:%6; margin:8px 0px; }"
-                               "th { background-color:%7; color:%3; }"
-                               "td,th { border:1px solid %8; }")
-                    .arg(size + 5)
-                    .arg(size + 2)
-                    .arg(dark ? "#c8def7" : "#203c5a", dark ? "#83c9ff" : "#0058a3",
-                         dark ? "#a1d8b9" : "#075637", dark ? "#262e36" : "#f1f4f7",
-                         dark ? "#303f50" : "#e3ebf4", dark ? "#526070" : "#c9d2db",
-                         dark ? "#493520" : "#fff1d8"));
-            auto rich = topics.at(pageNumber).html;
-            if (rich.contains(QStringLiteral("class=\"model\"")))
-                insert_models(doc, rich);
-            if (pageNumber > 0 && !topics.at(pageNumber).file.startsWith("python"))
-                rich.replace(QStringLiteral("<code>EXE</code>"), QStringLiteral("<kbd>EXE</kbd>"));
-            if (pageNumber == 0 || rich.contains("<kbd>"))
-                for (auto it = keys.cbegin(); it != keys.cend(); ++it) {
-                    const auto url = QStringLiteral("key:") + it.key();
-                    const auto& image = it.value();
-                    const int h = qRound(2.1 * size);
-                    const int w = qRound(h * double(image.width()) / image.height());
-                    auto key = image.scaled(QSize(w, h) * devicePixelRatioF(),
-                                            Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-                    key.setDevicePixelRatio(devicePixelRatioF());
-                    doc->addResource(QTextDocument::ImageResource, QUrl(url), key);
-                    rich.replace(
-                        (pageNumber == 0 ? QStringLiteral("<code>%1</code>")
-                                         : QStringLiteral("<kbd>%1</kbd>"))
-                            .arg(it.key()),
-                        QStringLiteral("<img alt=\"%1\" src=\"%2\" width=\"%3\" height=\"%4\" "
-                                       "style=\"vertical-align:middle\" />")
-                            .arg(it.key(), url)
-                            .arg(w)
-                            .arg(h));
-                }
-            if (topics.at(pageNumber).file.startsWith("python")) {
-                doc->setDefaultStyleSheet(
-                    doc->defaultStyleSheet() +
-                    QStringLiteral("dt{margin-top:14px;font-size:105%;font-weight:bold;}"
-                                   "dd{margin-left:24px;}"));
-                rich = python_examples(doc, rich);
-            }
-            const auto& shots = topics.at(pageNumber).screenshots;
-            for (auto it = shots.cbegin(); it != shots.cend(); ++it)
-                doc->addResource(QTextDocument::ImageResource, QUrl(it.key()), it.value());
-            doc->setHtml(rich);
-            if (!shots.isEmpty()) {
-                for (auto block = doc->begin(); block.isValid(); block = block.next()) {
-                    for (auto it = block.begin(); !it.atEnd(); ++it) {
-                        const auto fragment = it.fragment();
-                        if (!fragment.charFormat().isImageFormat())
-                            continue;
-                        const auto name = fragment.charFormat().toImageFormat().name();
-                        if (!shots.contains(name))
-                            continue;
-                        QTextCursor selection(doc);
-                        selection.setPosition(fragment.position());
-                        selection.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
-                        auto format = selection.charFormat();
-                        format.setAnchor(true);
-                        format.setAnchorHref(QStringLiteral("figure:") + name);
-                        selection.setCharFormat(format);
-                        figures[doc].append({selection, shots.value(name)});
-                    }
-                }
-            }
-
+            render_document(pageNumber);
+            auto* doc = documents.at(pageNumber);
             for (auto block = doc->begin(); block.isValid(); block = block.next()) {
                 const int level = block.blockFormat().headingLevel();
                 if (!level)

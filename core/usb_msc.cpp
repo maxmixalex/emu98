@@ -401,9 +401,10 @@ void write_sector(UsbMassStorageHost& host, u32 lba, std::span<const u8> wanted)
     if (!std::ranges::equal(host.read_blocks(lba, 1), wanted))
         throw Fault("USB mass-storage sector write readback mismatch");
 }
-void commit_changes(UsbMassStorageHost& host, const FatReader& source,
+bool commit_changes(UsbMassStorageHost& host, const FatReader& source,
                     const SdSectorChanges& changes, const std::function<bool()>& cancelled,
                     const std::function<void(StorageEditStage)>& observe = {}) {
+    bool written = false;
     for (const auto& [lba, bytes] : changes) {
         if (cancelled && cancelled())
             throw Fault("Storage operation cancelled");
@@ -411,8 +412,10 @@ void commit_changes(UsbMassStorageHost& host, const FatReader& source,
             throw Fault("FAT edit outside captured volume");
         SdSector old{};
         source.read(std::size_t(lba) * block_bytes, old);
-        if (old != bytes)
+        if (old != bytes) {
             write_sector(host, u32(lba), bytes);
+            written = true;
+        }
     }
     if (observe)
         observe(StorageEditStage::verifying);
@@ -424,6 +427,7 @@ void commit_changes(UsbMassStorageHost& host, const FatReader& source,
         if (actual != bytes)
             throw Fault("USB mass-storage volume write readback mismatch");
     }
+    return written;
 }
 StorageCatalog catalog_from_volume(const FatImageCatalog& volume);
 template <class Read>
@@ -989,7 +993,13 @@ StorageCatalog Session::transact_giii_usb_storage(
             std::ranges::copy(sector, intended.data() + std::size_t(lba) * block_bytes);
         }
         expected_files = storage_contents(intended);
-        commit_changes(host, source, changes, cancelled, observe);
+        // Replacing files with identical data can leave every sector
+        // unchanged. A read-only connection may reject START STOP UNIT.
+        // Discard that isolated reader without advancing the user's session.
+        if (!commit_changes(host, source, changes, cancelled, observe)) {
+            check_cancelled();
+            return catalog_from_volume(inspect_fat_media(source));
+        }
         // Do not reuse the pre-write FAT cache. Enumerate the calculator's
         // final, verified volume before ejecting the device.
         catalog = catalog_from_volume(inspect_fat_media(msc_reader(host, cancelled)));

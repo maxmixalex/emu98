@@ -195,9 +195,9 @@ def check_manual(assets: Path, installed: Path) -> None:
                 p.with_suffix(".html").name for p in source.glob(f"{stem}-*.{locale}.md")
             )
             assert len(children) >= 7
+            refs = [item.attrib["ref"] for item in group.iter("section") if item is not group]
+            assert sorted(refs) == children
             if stem == "python":
-                refs = [item.attrib["ref"] for item in group.iter("section") if item is not group]
-                assert sorted(refs) == children
                 check_python_topics(assets, refs, locale)
                 top = {item.attrib["ref"].split(".", 1)[0]: item for item in group}
                 assert list(top) == [
@@ -240,11 +240,19 @@ def check_manual(assets: Path, installed: Path) -> None:
                     is not None
                 )
             else:
-                assert sorted(item.attrib["ref"] for item in group) == children
-                assert [item.attrib["ref"] for item in group] == re.findall(
-                    r'<p class="toc-entry"><a href="([^"#]+)"',
-                    (assets / root).read_text(encoding="utf-8"),
-                )
+                parts = ("tutorial", "using", "language", "library", "howto", "faq")
+                assert [item.attrib["ref"] for item in group] == [
+                    f"{stem}-{part}.{locale}.html" for part in parts
+                ]
+                landing = (assets / root).read_text(encoding="utf-8")
+                assert landing.count('class="part"') == len(parts)
+                for part in group:
+                    assert len(part) >= 2
+                    body = (assets / part.attrib["ref"]).read_text(encoding="utf-8")
+                    assert [item.attrib["ref"] for item in part] == re.findall(
+                        r'<p class="toc-entry"><a href="([^"#]+)"', body
+                    )
+                    assert 'class="toc-child"' in body
                 for child in children:
                     body = (assets / child).read_text(encoding="utf-8")
                     assert "‹" not in body and "›" not in body

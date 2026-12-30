@@ -1,6 +1,7 @@
 #pragma once
 
 #include "code_editor.hpp"
+#include "search_icons.hpp"
 #include "localization.hpp"
 #include "validated_input.hpp"
 #include <QApplication>
@@ -16,6 +17,7 @@
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QShortcut>
+#include <QSettings>
 #include <QStyle>
 #include <QTextBlock>
 #include <QToolButton>
@@ -47,13 +49,16 @@ class EditorFind final : public QFrame {
             return b;
         };
         expand_ = button("find-expand", {}, "Replace with", 0, true);
-        expand_->setArrowType(Qt::RightArrow);
+        expand_->setIcon(search_chevron(palette(), Qt::RightArrow));
         query_ = placeholder(new QLineEdit(this), "Find in source");
         query_->setObjectName("find-text");
         warning_ = input_warning(query_);
         layout->addWidget(query_, 0, 1);
         layout->setColumnStretch(1, 1);
         sensitive_ = button("find-case", "Aa", "Match case", 2, true);
+        sensitive_->setChecked(QSettings().value("editor/findCaseSensitive", false).toBool());
+        connect(sensitive_, &QToolButton::toggled, this,
+                [](bool checked) { QSettings().setValue("editor/findCaseSensitive", checked); });
         whole_ = button("find-whole", "ab", "Match whole word", 3, true);
         auto underlined = whole_->font();
         underlined.setUnderline(true);
@@ -65,9 +70,9 @@ class EditorFind final : public QFrame {
         count_->setMinimumWidth(fontMetrics().horizontalAdvance(ui("No matches")) + 6);
         layout->addWidget(count_, 0, 5);
         previous_ = button("find-previous", {}, "Previous match", 6);
-        previous_->setArrowType(Qt::UpArrow);
+        previous_->setIcon(search_chevron(palette(), Qt::UpArrow));
         next_ = button("find-next", {}, "Next match", 7);
-        next_->setArrowType(Qt::DownArrow);
+        next_->setIcon(search_chevron(palette(), Qt::DownArrow));
         auto* close = button("find-close", {}, "Close", 8);
         close->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
         replace_ = placeholder(new QLineEdit(this), "Replace with");
@@ -140,10 +145,14 @@ class EditorFind final : public QFrame {
 
     void navigate(bool backwards) {
         if (isHidden()) {
-            const auto previous = query_->text();
-            open(false);
-            if (previous.isEmpty() || previous != query_->text())
+            if (query_->text().isEmpty()) {
+                open(false);
                 return;
+            }
+            // F3 resumes the previous query even after moving to a different
+            // word or closing the widget. Re-scan against the current undo state.
+            scan(false);
+            editor_->set_search_matches({});
         }
         if (matches_.isEmpty())
             return;
@@ -152,7 +161,8 @@ class EditorFind final : public QFrame {
             std::lower_bound(matches_.cbegin(), matches_.cend(), pos,
                              [](const auto& m, int p) { return m.capturedStart() < p; });
         const auto n = at - matches_.cbegin();
-        const bool on_match = at != matches_.cend() && at->capturedStart() == pos;
+        const bool on_match = at != matches_.cend() && at->capturedStart() == pos &&
+                              at->capturedEnd() == editor_->textCursor().selectionEnd();
         select(backwards ? n - 1 : n + int(on_match));
     }
 
@@ -217,7 +227,7 @@ class EditorFind final : public QFrame {
     }
     void set_expanded() {
         const bool expanded = expand_->isChecked();
-        expand_->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+        expand_->setIcon(search_chevron(palette(), expanded ? Qt::DownArrow : Qt::RightArrow));
         replace_->setVisible(expanded);
         once_->setVisible(expanded);
         all_->setVisible(expanded);

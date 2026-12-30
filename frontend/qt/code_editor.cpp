@@ -1,5 +1,9 @@
 #include "code_editor.hpp"
-#include "validated_input.hpp"
+#include "program_language.hpp"
+#include <QMimeData>
+#include <QToolBar>
+#include <QTextDocumentFragment>
+#include <QRegularExpression>
 #include <QToolButton>
 #include "completion_match.hpp"
 #include <QStyledItemDelegate>
@@ -182,7 +186,7 @@ class SuggestionRow final : public QStyledItemDelegate {
 } // namespace
 CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent), gutter_(this), completion_(&options_, this) {
-    show_types_ = QSettings().value("editor/inlayTypes", false).toBool();
+    show_types_ = QSettings().value("editor/inlayTypes", true).toBool();
     setLineWrapMode(QPlainTextEdit::NoWrap);
     gutter_.setObjectName(QStringLiteral("code-line-numbers"));
     gutter_.installEventFilter(this);
@@ -292,6 +296,29 @@ void CodeEditor::set_source_path(const QString& path) {
     lsp_.open(language_.id, path, language_.graph_modules);
     analysis_.start(0);
 }
+void CodeEditor::install_wrap_action(QToolBar* toolbar) {
+    wrap_ = caption(
+        toolbar->addAction(editor_icon(toolbar->palette(), ToolIcon::wrap), ui("Word wrap")),
+        "Word wrap");
+    wrap_->setObjectName("program-wrap");
+    wrap_->setCheckable(true);
+    wrap_->setShortcut(QKeySequence("Alt+Z"));
+    set_word_wrap(QSettings().value("editor/wordWrap", false).toBool());
+    connect(wrap_, &QAction::toggled, this, [this](bool enabled) {
+        QSettings().setValue("editor/wordWrap", enabled);
+        set_word_wrap(enabled);
+    });
+}
+void CodeEditor::set_word_wrap(bool enabled) {
+    if (condition_editor_)
+        return;
+    if (wrap_) {
+        const QSignalBlocker block(wrap_);
+        wrap_->setChecked(enabled);
+    }
+    setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    gutter_.update();
+}
 void CodeEditor::set_type_hints(bool enabled) {
     if (show_types_ == enabled)
         return;
@@ -378,8 +405,8 @@ void CodeEditor::refresh_colors() {
 void CodeEditor::configure(CodeLanguage language) {
     language_ = std::move(language);
     close_signature();
-    lsp_.open(language_.preview_color ? QString{} : language_.id, language_.path,
-              language_.graph_modules);
+    lsp_.open(condition_editor_ || language_.preview_color ? QString{} : language_.id,
+              language_.path, language_.graph_modules);
     semantic_.clear();
     type_hints_.clear();
     refresh_colors();
@@ -683,7 +710,9 @@ bool CodeEditor::eventFilter(QObject* target, QEvent* event) {
         if (top > area.bottom())
             break;
         const auto number = block.blockNumber();
-        const int height = qRound(blockBoundingRect(block).height());
+        const auto* lines = block.layout();
+        const int height =
+            lines->lineCount() ? qRound(lines->lineAt(0).height()) : fontMetrics().height();
         painter.setPen(
             palette().color(number == current ? QPalette::Text : QPalette::PlaceholderText));
         if (number + 1 == error_line_)
@@ -834,7 +863,10 @@ void CodeEditor::keyPressEvent(QKeyEvent* event) {
         auto next = down ? cursor.block().next() : cursor.block().previous();
         while (next.isValid() && !next.isVisible())
             next = down ? next.next() : next.previous();
-        if (!next.isValid() && lineWrapMode() == QPlainTextEdit::NoWrap) {
+        const auto* layout = cursor.block().layout();
+        const auto visual = layout->lineForTextPosition(cursor.positionInBlock());
+        if (!next.isValid() &&
+            (!visual.isValid() || visual.lineNumber() == (down ? layout->lineCount() - 1 : 0))) {
             cursor.movePosition(down ? QTextCursor::EndOfBlock : QTextCursor::StartOfBlock,
                                 event->modifiers() == Qt::ShiftModifier ? QTextCursor::KeepAnchor
                                                                         : QTextCursor::MoveAnchor);
@@ -1103,6 +1135,11 @@ void CodeEditor::insert_completion(const QString& completion) {
 }
 
 void CodeEditor::resize_gutter() {
+    if (condition_editor_) {
+        gutter_.hide();
+        setViewportMargins(0, 0, 0, 0);
+        return;
+    }
     const auto rect = contentsRect();
     const auto metrics = fontMetrics();
     int widest = 0;
@@ -1243,23 +1280,67 @@ void CodeEditor::edit_breakpoint(int line) {
     kind->addItems({ui("Expression"), ui("Hit count")});
     kind->setCurrentIndex(condition.hit_count ? 1 : 0);
     layout->addWidget(kind);
-    // QLineEdit emits returnPressed but leaves Return unaccepted for a
-    // dialog default button. Our parent is a source editor instead.
-    class ConditionField final : public QLineEdit {
+    class ConditionField final : public CodeEditor {
       public:
-        using QLineEdit::QLineEdit;
+        using CodeEditor::CodeEditor;
+        std::function<void()> submit;
         void keyPressEvent(QKeyEvent* event) override {
-            QLineEdit::keyPressEvent(event);
-            if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+            if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
                 event->accept();
+                submit();
+            } else
+                CodeEditor::keyPressEvent(event);
+        }
+        void insertFromMimeData(const QMimeData* data) override {
+            QMimeData line;
+            line.setText(data->text().replace('\n', ' ').replace('\r', ' '));
+            CodeEditor::insertFromMimeData(&line);
         }
     };
-    auto* input = new ConditionField(QString::fromStdString(condition.expression), bar);
+    auto* input = new ConditionField(bar);
+    input->condition_editor_ = true;
     input->setObjectName("breakpoint-condition");
-    input->setClearButtonEnabled(true);
-    input->setFont(font());
+    input->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    input->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    input->setTabChangesFocus(true);
+    input->zoom_points_ = zoom_points_;
+    CodeLanguage expression;
+    expression.id = language_.id;
+    expression.sensitivity = language_.sensitivity;
+    expression.glyphs = language_.glyphs;
+    expression.documentation = language_.documentation;
+    expression.completions = [this, kind](const QTextCursor&) {
+        QStringList names;
+        if (kind->currentIndex())
+            return names;
+        if (token_editor()) {
+            for (char letter = 'A'; letter <= 'Z'; ++letter)
+                names << QString(QLatin1Char(letter));
+            names << "And" << "Or" << "Not";
+        } else {
+            names << "and" << "or" << "not" << "True" << "False" << "None";
+            for (const QJsonValue symbol : lsp_.query("documentSymbol", textCursor()).toArray())
+                if (symbol["kind"].toInt() == 13)
+                    names << symbol["name"].toString();
+            for (auto i = semantic_.cbegin(); i != semantic_.cend(); ++i) {
+                const auto code = document()->findBlockByNumber(i.key()).text();
+                for (const auto& mark : i.value())
+                    if (mark.role == Ink::variable || mark.role == Ink::parameter)
+                        names << code.mid(mark.start, mark.length);
+            }
+            names.removeDuplicates();
+        }
+        return names;
+    };
+    input->configure(std::move(expression));
+    auto* highlighter = new programs::Highlight(input);
+    highlighter->set_python(!token_editor());
+    input->setPlainText(QString::fromStdString(condition.expression));
+    input->setFixedHeight(input->fontMetrics().height() + 14);
     layout->addWidget(input, 1);
-    auto* warning = input_warning(input);
+    auto* warning = new QLabel(bar);
+    warning->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning).pixmap(16, 16));
+    layout->addWidget(warning);
     auto* close = hint(new QToolButton(bar), "Close");
     close->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
     close->setAutoRaise(true);
@@ -1268,11 +1349,15 @@ void CodeEditor::edit_breakpoint(int line) {
         input->setPlaceholderText(kind->currentIndex() ? QStringLiteral("3")
                                   : token_editor()     ? QStringLiteral("A ≥ 10")
                                                        : QStringLiteral("i % 2 == 0"));
-        SourceCondition test(input->text().trimmed().toStdString(), kind->currentIndex() != 0);
-        show_input_warning(input, warning,
-                           test.valid() ? QString{} : ui("Invalid breakpoint condition."));
+        SourceCondition test(input->toPlainText().trimmed().toStdString(),
+                             kind->currentIndex() != 0);
+        const auto error = test.valid() ? QString{} : ui("Invalid breakpoint condition.");
+        warning->setVisible(!error.isEmpty());
+        warning->setToolTip(error);
+        input->setToolTip(error);
+        input->setAccessibleDescription(error);
     };
-    connect(input, &QLineEdit::textChanged, bar, refresh);
+    connect(input, &QPlainTextEdit::textChanged, bar, refresh);
     connect(kind, &QComboBox::currentIndexChanged, bar, refresh);
     refresh();
     auto* cancel = new QShortcut(QKeySequence(Qt::Key_Escape), bar);
@@ -1284,12 +1369,15 @@ void CodeEditor::edit_breakpoint(int line) {
     };
     connect(cancel, &QShortcut::activated, bar, dismiss);
     connect(close, &QToolButton::clicked, bar, dismiss);
-    connect(this, &QPlainTextEdit::textChanged, bar, [bar] {
+    connect(this, &QPlainTextEdit::textChanged, bar, [this, bar] {
+        if (highlighting_)
+            return;
         bar->hide();
         bar->deleteLater();
     });
-    connect(input, &QLineEdit::returnPressed, bar, [this, input, kind, line, dismiss] {
-        SourceCondition next(input->text().trimmed().toStdString(), kind->currentIndex() != 0);
+    input->submit = [this, input, kind, line, dismiss] {
+        SourceCondition next(input->toPlainText().trimmed().toStdString(),
+                             kind->currentIndex() != 0);
         if (!next.valid()) {
             QToolTip::showText(input->mapToGlobal(input->rect().bottomLeft()), input->toolTip(),
                                input);
@@ -1299,7 +1387,7 @@ void CodeEditor::edit_breakpoint(int line) {
             next.hit_count = false;
         language_.edit_breakpoint(line, std::move(next));
         dismiss();
-    });
+    };
     const auto rect = cursorRect(QTextCursor(block)).translated(viewport()->pos());
     const int h = bar->sizeHint().height();
     const int y = rect.bottom() + h < height() ? rect.bottom() + 1 : rect.top() - h;
@@ -1374,7 +1462,7 @@ void CodeEditor::complete(bool manual) {
         if (python && !key.isEmpty())
             completion_items_.insert(key, candidate.toObject());
         if (!key.isEmpty() &&
-            (language_.id != "e98macro" || list.contains(key, Qt::CaseInsensitive))) {
+            (language_.id != "e98-basic" || list.contains(key, Qt::CaseInsensitive))) {
             if (!list.contains(key))
                 list.append(key);
             auto detail = candidate["detail"].toString();
@@ -1650,8 +1738,17 @@ void CodeEditor::display(QTextBrowser* view, const CodeHint& info, const QPoint&
     QStringList pieces;
     if (!info.signature.isEmpty())
         pieces << code(false);
-    if (!info.description.trimmed().isEmpty())
-        pieces << info.description.trimmed().toHtmlEscaped().replace('\n', "<br>");
+    if (!info.description.trimmed().isEmpty()) {
+        if (language_.id == "casio-python" && info.description.contains('\x60')) {
+            QTextDocument detail;
+            detail.setMarkdown(info.description.trimmed(), QTextDocument::MarkdownNoHTML);
+            auto html = QTextDocumentFragment(&detail).toHtml();
+            // The fragment contains a complete HTML document. Keep just its body
+            // so the active editor theme still governs the surrounding hint.
+            pieces << html.section("<!--StartFragment-->", -1).section("<!--EndFragment-->", 0, 0);
+        } else
+            pieces << info.description.trimmed().toHtmlEscaped().replace('\n', "<br>");
+    }
     if (!info.example.isEmpty())
         pieces << code(true);
     if (has_definition)
@@ -1722,7 +1819,7 @@ void CodeEditor::detach_external() {
 
 // Always edit a private text copy. Never dispatch a .py through its shell
 // association, which on some platforms runs it instead of opening an editor.
-void CodeEditor::open_external(const QString& suffix) {
+void CodeEditor::open_external(const QString& suffix, const QString& name) {
     if (isReadOnly())
         return;
     const auto failed = [&] {
@@ -1738,9 +1835,21 @@ void CodeEditor::open_external(const QString& suffix) {
     // Reopening must never overwrite a working copy we could not import.
     if (!external_path_.isEmpty() && !read_external())
         return;
-    QString file = QStringLiteral("Emu98");
+    auto file = QFileInfo(name).fileName();
+    if (file.endsWith(suffix, Qt::CaseInsensitive))
+        file.chop(suffix.size());
+    static const QRegularExpression invalid(R"([<>:"/\\|?*\x00-\x1f])");
+    static const QRegularExpression device(R"(^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$))",
+                                           QRegularExpression::CaseInsensitiveOption);
+    file = file.trimmed().replace(invalid, "_");
+    if (file.isEmpty() || file == "." || file == "..")
+        file = QStringLiteral("Emu98");
+    if (device.match(file).hasMatch())
+        file.prepend('_');
+    while (file.toUtf8().size() > 235)
+        file.chop(1);
     if (suffix == QStringLiteral(".py") || suffix == QStringLiteral(".bas") ||
-        suffix == QStringLiteral(".e98macro"))
+        suffix == QStringLiteral(".e98bas"))
         file += suffix;
     QString program;
     QStringList args;
@@ -1760,7 +1869,7 @@ void CodeEditor::open_external(const QString& suffix) {
 #endif
     if (program.isEmpty())
         file += QStringLiteral(".txt");
-    const auto path = directory_->filePath(file);
+    const auto path = external_path_.isEmpty() ? directory_->filePath(file) : external_path_;
     QSaveFile copy(path);
     const auto text = toPlainText();
     const auto bytes = text.toUtf8();

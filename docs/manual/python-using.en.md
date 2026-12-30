@@ -57,6 +57,7 @@ For example, after `import math` in the shell, evaluating `math.sqrt(9)` gives `
   - [Tracing a failure across files](python-18-debug.en.md#section-3)
   - [Conditional breakpoints](python-18-debug.en.md#section-4)
 
+- [Calculator Programming Examples](python-recipes.en.md)
 - [Type annotations](python-16-types.en.md)
   - [Function annotations](python-16-types.en.md#section-1)
   - [Literal](python-16-types.en.md#section-2)

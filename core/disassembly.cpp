@@ -177,6 +177,28 @@ std::string disassemble_sh(u32 address, u16 opcode) {
     return instruction(".word", hex_value(opcode, 4));
 }
 
+static std::string dsp_packet(u16 first, u16 alu) {
+    constexpr std::array regs{"",   "",   "",   "",   "",   "a1", "",   "a0",
+                              "x0", "x1", "y0", "y1", "m0", "",   "m1", ""};
+    constexpr unsigned xs[] = {8, 9, 7, 5}, ys[] = {10, 11, 12, 14};
+    const auto op = alu >> 8;
+    const auto dest = alu & 15;
+    // Describe the ALU slot separately from any parallel memory transfers.
+    std::string text;
+    if (*regs[dest] && ((op & 0xfc) == 0xb0 || (op & 0xfc) == 0xa0)) {
+        if ((op & 3) >= 2)
+            text = op & 1 ? "dcf " : "dct ";
+        text += op & 0x10 ? "padd" : "psub";
+        text += (op & 3) ? " " : "c ";
+        text += std::string(regs[xs[(alu >> 6) & 3]]) + "," + regs[ys[(alu >> 4) & 3]] + "," +
+                regs[dest];
+    } else {
+        text = "dsp " + hex_value(alu, 4);
+    }
+    if (first & 0x7ff)
+        text += " || " + hex_value(first, 4);
+    return text;
+}
 std::vector<DisassemblyLine> inspect_disassembly(const Machine& machine, u32 address,
                                                  unsigned count) {
     if ((address & 1u) || count == 0 || count > 256 ||
@@ -185,11 +207,23 @@ std::vector<DisassemblyLine> inspect_disassembly(const Machine& machine, u32 add
     const auto breakpoints = machine.breakpoints();
     std::vector<DisassemblyLine> rows;
     rows.reserve(count);
+    u64 cursor = address;
     for (unsigned i = 0; i < count; ++i) {
-        const auto at = address + i * 2;
+        if (cursor > 0xfffffffeu)
+            throw Fault("Disassembly address wrap");
+        const auto at = u32(cursor);
         const auto opcode = u16(machine.peek(at, 2));
+        cursor += 2;
+        const bool packet = machine.profile.architecture == CpuArchitecture::sh4a &&
+                            (opcode & 0xf800u) == 0xf800u && opcode != 0xfffd;
+        if (packet && cursor > 0xfffffffeu)
+            throw Fault("Truncated DSP instruction");
+        const auto text = packet ? dsp_packet(opcode, u16(machine.peek(u32(cursor), 2)))
+                                 : disassemble_sh(at, opcode);
+        if (packet)
+            cursor += 2;
         rows.push_back(
-            {at, opcode, disassemble_sh(at, opcode), machine.cpu.pc == at,
+            {at, opcode, text, machine.cpu.pc == at,
              std::binary_search(breakpoints.begin(), breakpoints.end(), at) ||
                  std::ranges::any_of(machine.conditional_breakpoints(),
                                      [at](const auto& bp) { return bp.address == at; })});

@@ -2,88 +2,144 @@
 
 <a id="section-1"></a>
 
-## Source and syntax
+## A - C
 
-**Token** A unit of input to the parser. For example, `n += 1` contains a name, an augmented assignment operator and a number. See [lexical analysis](python-02-lexical.en.md).
+**argument**　A value passed to a function (or method) when calling the function. An argument can be passed by position or by keyword in the form `name=value`. See [Function definitions and calls](python-08-functions.en.md#section-2).
 
-**Logical line** A line of code after application of the line joining rules. One logical line can span several physical lines.
+**attribute**　A value associated with an object which is usually referenced by name using dotted expressions. For example, if an object *o* has an attribute *a* it would be referenced as *o.a*.
 
-**Suite** The statements governed by a clause header, such as the indented block executed when an [`if`](python-07-flow.en.md#section-1) condition is true.
+**bytecode**　Python source code is compiled into bytecode, the internal representation of a Python program in the CPython interpreter.
 
-**Expression** A piece of syntax that can be evaluated. Expressions combine literals, names, attribute access, operators and function calls. Examples include `a + 1`, `f()` and `a[i]`. In the statement `return a`, only `a` is an expression.
+**callable**　A callable is an object that can be called, possibly with a set of arguments, as in `f(x, y)`.
 
-**Statement** A unit of execution such as `return value` or `a[i] = x`. Statements can bind names, change objects, transfer control or perform input and output. An expression statement evaluates an expression and discards its result when a script runs.
+**class**　A template for creating user-defined objects. Class definitions normally contain method definitions which operate on instances of the class.
 
-**Literal** Source notation for a value. In `-3` the token `3` is an integer literal and the minus sign is a unary operator. Quoting the digits produces a string literal.
+**class variable**　A variable defined in a class and intended to be modified only at class level (i.e., not in an instance of the class).
 
-**Target** The destination of an assignment or unpacking operation. In `i, a[i] = 1, 4` the first target binds a name and the second stores an item in a container. See [assignment targets](python-06-statements.en.md#section-1).
+**closure variable**　A `free variable` referenced from a `nested scope` that is defined in an outer scope rather than being resolved at runtime from the globals or builtin namespaces.
 
-**Comprehension** An expression constructing a container with one or more [`for`](python-07-flow.en.md#section-2) clauses and optional `if` clauses. For example, `[x*x for x in values if x > 0]` collects the squares of the positive values in order.
+**complex number**　An extension of the familiar real number system in which all numbers are expressed as a sum of a real part and an imaginary part.
 
-**Dictionary display** A brace-delimited collection of key-value pairs or a dictionary comprehension. The expression `{"x": 3}` creates a dictionary with one item.
+**CPython**　The canonical implementation of the Python programming language, as distributed on python.org.
 
 <a id="section-2"></a>
 
-## Objects and names
+## D - F
 
-**Binding** An association between a name and an object. After `b = a`, both names refer to the same object.
+**decorator**　A function returning another function, usually applied as a function transformation using the `@wrapper` syntax. See [Function definitions and calls](python-08-functions.en.md#section-7).
 
-**Scope** A region in which a binding can be addressed by name. A local name can shadow an enclosing binding.
+**dictionary**　An associative array, where arbitrary keys are mapped to values. The keys can be any object with `__hash__` and `__eq__` methods.
 
-**Namespace** A mapping from names to objects. Local, global and built-in names occupy distinct namespaces. Namespaces support modularity by preventing naming conflicts. For example, two modules can both define `read`, referred to as `a.read` and `b.read`.
+**dictionary comprehension**　A compact way to process all or part of the elements in an iterable and return a dictionary with the results.
 
-**Closure** A function together with the enclosing bindings it retains. It can access them after the outer call has returned. See [closure lifetime](python-04-scope.en.md#section-4).
+**dictionary view**　The objects returned from [`dict.keys`](python-12-methods.en.md#api-dict.keys), [`dict.values`](python-12-methods.en.md#api-dict.values), and [`dict.items`](python-12-methods.en.md#api-dict.items) are called dictionary views.
 
-**Mutable object** An object whose contents can change in place. If two names designate a list, a change made through one is observable through the other.
+**docstring**　A string literal which appears as the first expression in a class, function or module.
 
-**Shallow copy** A new container that retains references to the original elements. The list method `a.copy()` creates such a copy.
+**duck-typing**　A programming style in which a method or attribute is simply called or used, without looking at the object’s type to determine if it has the right interface.
 
-**Identity** The property tested by `is`. Two lists can contain equal elements yet have distinct identities. Use `is None` to distinguish an absent result from a numeric zero.
+**exhausted**　An `iterator` that has produced all of its values is said to be `exhausted`.
 
-**Hashable** An object is hashable if its hash value never changes during its lifetime and it can be compared with other objects. Hashable objects that compare equal must have the same hash value. Dictionary keys and set members must be hashable. A tuple is hashable only if all of its elements are hashable.
+**expression**　A piece of syntax which can be evaluated to some value.
 
-**Slice** A selection of a sequence by start, stop and step. For a forward slice `s[2:5]`, positions 2 through 4 can contribute items. Position 5 is excluded. See [sequence types](python-12-methods.en.md#section-2) for supported steps.
+**extension module**　A module written in C or C++, using Python's C API to interact with the core and with user code.
 
-**Sentinel** An object representing a special state. For example, an empty string from [`input`](python-11-builtins.en.md#api-input) can signal the end of a series. If all ordinary values are legitimate data, [`object()`](python-11-builtins.en.md#api-object) can supply a unique marker. See [None](python-12-constants.en.md#api-None).
+**file object**　An object exposing a file-oriented API (with methods such as `read` or `write`) to an underlying resource.
+
+**floor division**　Mathematical division that rounds down to nearest integer.
+
+**free variable**　A free variable is any variable used in a namespace which is not a local variable in that namespace. See [Execution model](python-04-scope.en.md).
+
+**function**　A series of statements which returns some value to a caller. It can also be passed zero or more `arguments` which may be used in the execution of the body.
 
 <a id="section-3"></a>
 
-## Iteration and calls
+## G - I
 
-**Parameter** A named entity in a function or method definition that specifies an argument the function accepts. In `def f(x, scale=1):` both `x` and `scale` are parameters. The latter has a default.
+**garbage collection**　The process of freeing memory when it is not used anymore.
 
-**Argument** A value passed to a function or method in a call. In `f(2 + 3, scale=4)` the expression value 5 is a positional argument and 4 is a keyword argument for `scale`.
+**generator**　Informally used to mean either a `generator function` or a `generator iterator`, depending on context.
 
-**Iterable** An object capable of returning its members one at a time. Examples include lists, strings, tuples and dictionaries. Passing an iterable to the built-in function [`iter`](python-11-builtins.en.md#api-iter) returns an iterator.
+**generator expression**　An `expression` that returns an `iterator`.
 
-**Iterator** An object representing a stream of data. Repeated calls to `next(it)` return successive items. When no further items are available, [`StopIteration`](python-12-types-exceptions.en.md#api-StopIteration) is raised. An iterator is itself iterable and returns itself when passed to `iter`.
+**generator function**　A function which returns a generator iterator. It looks like a normal function except that it contains `yield` expressions for producing a series of values usable in a `for` loop or retrievable one at a time with [`next()`](python-11-builtins.en.md#api-next). See [Function definitions and calls](python-08-functions.en.md#section-6).
 
-**Generator** A generator function or a generator iterator, depending on context. A function containing [`yield`](python-06-statements.en.md#section-6) is a generator function. Calling it returns a generator iterator that retains local state between yields. A generator expression creates the same sort of iterator.
+**generator iterator**　An iterator created by a generator function or a generator expression.
 
-**Bound method** A method retrieved through an object that supplies the receiver on a later call. With `put = data.append`, calling `put(3)` appends to the same list even if `data` is later rebound.
+**hashable**　An object is *hashable* if it has a hash value which never changes during its lifetime (it needs a `__hash__` method), and can be compared to other objects (it needs an `__eq__` method).
 
-**Short-circuit evaluation** Evaluation that stops when further operands cannot change the result. In `s and s[0]` a false first operand prevents the subscription. For an empty list the whole expression yields that list.
+**immutable**　An object with a fixed value. Immutable objects include numbers, strings and tuples.
 
-**Exhaustion** The state in which an iterator has no more values to yield. A direct [`next`](python-11-builtins.en.md#api-next) call raises `StopIteration`. A [`for`](python-07-flow.en.md#section-2) statement normally ends its traversal at that point.
+**interactive**　Python has an interactive interpreter which means you can enter statements and expressions at the interpreter prompt, immediately execute them and see their results.
+
+**interpreted**　Python is an interpreted language, as opposed to a compiled one, though the distinction can be blurry because of the presence of the bytecode compiler.
+
+**iterable**　An object capable of returning its members one at a time.
+
+**iterator**　An object representing a stream of data. Passing it repeatedly to the built-in function [`next()`](python-11-builtins.en.md#api-next) returns successive items in the stream. When no more data are available a [`StopIteration`](python-12-types-exceptions.en.md#api-StopIteration) exception is raised instead. See [Functional Programming HOWTO](python-functional.en.md#section-5).
 
 <a id="section-4"></a>
 
-## Runtime environment
+## K - M
 
-**Module** A unit of code with its own namespace. A module can be built into firmware or supplied by a project’s `.py` file.
+**key function**　A key function or collation function is a callable that returns a value used for sorting or ordering. See [Sorting techniques](python-sorting.en.md#section-2).
 
-**Type stub** A `.pyi` file supplying declarations for static analysis. Runtime code needs a separate implementation.
+**lambda**　An anonymous inline function consisting of a single `expression` which is evaluated when the function is called. See [Function definitions and calls](python-08-functions.en.md#section-4).
 
-**Frame** The context for an execution of a code block, holding local bindings and the execution position. Recursive calls create separate frames.
+**lexical analyzer**　Formal name for the *tokenizer*. See token.
 
-**Heap** Memory for objects allocated by the interpreter. Leaving the shell clears this area. See [using the interactive shell](python-shell.en.md).
+**list**　A built-in Python `sequence`.
 
-**Buffer** A region that stores data temporarily. You can write and inspect pixels in the drawing buffer before displaying it with `show_screen`.
+**list comprehension**　A compact way to process all or part of the elements in a sequence and return a list with the results.
 
-**Entry script** The file selected for execution. It is responsible for starting calculations and arranging input and output. The name of a script run from the calculator file list is its module name.
+**mapping**　A container object that supports key lookups. The built-in [`dict`](python-11-builtins.en.md#api-dict) type is a mapping.
 
-**Breakpoint** A source location where execution should pause. An executable line is identified by its file as well as its line number. Pausing preserves the [active calls](python-18-debug.en.md#section-2) for inspection.
+**method**　A function which is defined inside a class body. If called as an attribute of an instance of that class, the method will get the instance object as its first `argument` (which is usually called `self`). See [Classes](python-tclasses.en.md).
 
-**Exception handler** A clause that receives control when an exception matches its declared class. Handlers in one [`try`](python-09-errors.en.md#section-2) statement are considered in source order. An unmatched exception propagates to the enclosing context.
+**module**　An object that serves as an organizational unit of Python code. Modules have a namespace containing arbitrary Python objects.
 
-**Floating-point number** A number represented with a finite-precision significand and an exponent. Different decimal inputs can round to the same floating-point value. See [floating-point arithmetic](python-tfloats.en.md).
+**mutable**　An [`object`](python-11-builtins.en.md#api-object) with state that is allowed to change during the course of the program.
+
+<a id="section-5"></a>
+
+## N - R
+
+**namespace**　The place where a variable is stored.
+
+**nested scope**　The ability to refer to a variable in an enclosing definition.
+
+**object**　Any data with state (attributes or value) and defined behavior (methods).
+
+**parameter**　A named entity in a `function` (or method) definition that specifies an `argument` (or in some cases, arguments) that the function can accept.
+
+**Pythonic**　An idea or piece of code which closely follows the most common idioms of the Python language, rather than implementing code using concepts common to other languages.
+
+**REPL**　An acronym for the “read-eval-print loop”, another name for the interactive interpreter shell. On the calculator this is called SHELL. See [Using the Python Interpreter](python-interpreter.en.md).
+
+<a id="section-6"></a>
+
+## S - T
+
+**sequence**　An `iterable` which supports efficient element access using integer indices via the `__getitem__` special method and defines a `__len__` method that returns the length of the sequence. Some built-in sequence types are [`list`](python-11-builtins.en.md#api-list), [`str`](python-11-builtins.en.md#api-str), [`tuple`](python-11-builtins.en.md#api-tuple), and [`bytes`](python-11-builtins.en.md#api-bytes).
+
+**set comprehension**　A compact way to process all or part of the elements in an iterable and return a set with the results.
+
+**slice**　An object of type [`slice`](python-11-builtins.en.md#api-slice), used to describe a portion of a `sequence`. A slice object is created when using the `slicing` form of `subscript notation`, with colons inside square brackets, such as in `variable_name[1:3:5]`.
+
+**special method**　A method that is called implicitly by Python to execute a certain operation on a type, such as addition.
+
+**standard library**　The collection of packages, modules and extension modules distributed as a part of the official Python interpreter package. See [The Python Standard Library](python-library.en.md).
+
+**statement**　A statement is part of a suite (a "block" of code). A statement is either an `expression` or one of several constructs with a keyword, such as `if`, `while` or `for`.
+
+**static type checker**　An external tool that reads Python code and analyzes it, looking for issues such as incorrect types. See [Type annotations](python-16-types.en.md).
+
+**subscript**　The expression in square brackets in a subscription, for example `3` in `items[3]`.
+
+**token**　A small unit of source code, generated by the `lexical analyzer` (also called the *tokenizer*). Names, numbers, strings, operators, newlines and similar are represented by tokens. See [Lexical analysis](python-02-lexical.en.md).
+
+**triple-quoted string**　A string which is bound by three instances of either a quotation mark (") or an apostrophe (').
+
+**type**　The type of a Python object determines what kind of object it is. Every object has a type.
+
+**type hint**　An `annotation` that specifies the expected type for a variable, a class attribute, or a function parameter or return value. See [Type annotations](python-16-types.en.md).

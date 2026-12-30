@@ -284,6 +284,6 @@ def fib2(n):
     return result
 ```
 
-**Footnotes**
+**Notes**
 
 [^1]: *Call by object reference* is another description. If a mutable object is passed, the caller sees any changes the function makes to it, such as inserting an item into a list.

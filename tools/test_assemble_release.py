@@ -70,7 +70,7 @@ class ReleaseAssemblyTest(unittest.TestCase):
             "data/hotkey/fx-fd10.e98hotkey",
             "data/lcds/01-classic-green.e98lcd",
             "data/skins/fx9860gii.e98skin",
-            "data/macro/01-examination.e98macro",
+            "data/macro/01-examination.e98bas",
             "LICENSE",
             "BUILD.txt",
         ):

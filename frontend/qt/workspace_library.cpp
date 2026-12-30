@@ -919,9 +919,9 @@ void CalculatorWindow::import_dropped_resources(const QStringList& paths) {
                     select_hotkeys(ref, true);
             } else if (extension == QStringLiteral("e98editor")) {
                 (void)import_profile(path, true);
-            } else if (extension == QStringLiteral("e98macro")) {
-                (void)read_macro(path);
-                (void)import_resource_file(path, QStringLiteral("macro"));
+            } else if (extension == QStringLiteral("e98bas")) {
+                edit_script(path, {}, 1, false);
+                continue;
             } else if (extension == QStringLiteral("e98lcd")) {
                 display_.custom = load_display_preferences().custom;
                 const auto palette = import_lcd_resource(display_, path);

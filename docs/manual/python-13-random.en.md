@@ -1,6 +1,16 @@
-# Pseudo-random numbers (random)
+# random - Generate pseudo-random numbers
 
-This module implements pseudo-random number generators for several distributions. For integers, it offers uniform selection from a range. For sequences, it can pick a random element. For real numbers, it samples a uniform distribution over an interval. Import the module with `import random`. Its functions take positional arguments and share a generator state.
+This module implements pseudo-random number generators for various distributions.
+
+For integers, there is uniform selection from a range. For sequences, there is uniform selection of a random element. On the real line, there are functions to sample a uniform distribution over a given interval.
+
+The basic function `random()` generates a random float uniformly in the half-open range `0.0 <= X < 1.0`. On the calculator, these functions accept positional arguments and share the same generator state.
+
+| Category | Functions and constants |
+| --- | --- |
+| Generator state | [`seed`](python-13-random.en.md#api-random.seed)　[`getrandbits`](python-13-random.en.md#api-random.getrandbits) |
+| Integers and sequences | [`randrange`](python-13-random.en.md#api-random.randrange)　[`randint`](python-13-random.en.md#api-random.randint)　[`choice`](python-13-random.en.md#api-random.choice) |
+| Real-valued distributions | [`random`](python-13-random.en.md#api-random.random)　[`uniform`](python-13-random.en.md#api-random.uniform) |
 
 <a id="section-1"></a>
 

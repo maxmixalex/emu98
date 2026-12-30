@@ -831,19 +831,11 @@ std::vector<StackWord> debug_stack(const Machine& machine, unsigned words) {
     return result;
 }
 
-DebugTestResult run_debug_test(const Session& session, std::string_view script,
+DebugTestResult run_debug_test(Session isolated, const NextTestStep& next,
                                const std::function<bool()>& cancelled) {
     DebugTestResult result;
     try {
-        if (script.empty() || script.size() > 65536)
-            throw Fault("Test script must contain 1..65536 bytes");
-        if (session.machine().serial_attached() ||
-            (session.machine().usb() && session.machine().usb()->attached()))
-            throw Fault("Disconnect communication links before running an isolated test");
-        auto isolated = session.fork();
         auto& machine = isolated.machine();
-        std::istringstream input{std::string(script)};
-        std::string line;
         u64 total = 0;
         const auto check_cancelled = [&] {
             if (cancelled && cancelled()) {
@@ -851,52 +843,91 @@ DebugTestResult run_debug_test(const Session& session, std::string_view script,
                 throw Fault("Test cancelled");
             }
         };
-        while (std::getline(input, line)) {
-            ++result.line;
+        const auto advance = [&](u64 cycles) {
+            if (cycles > 200'000'000 - total)
+                throw Fault("Test cycle budget exceeded (200 million)");
+            total += cycles;
+            while (cycles) {
+                check_cancelled();
+                const auto chunk = std::min<u64>(cycles, 100'000);
+                isolated.run(chunk);
+                cycles -= chunk;
+            }
+        };
+        const auto hex = [](std::span<const u8> bytes) {
+            constexpr std::string_view digits = "0123456789ABCDEF";
+            std::string value;
+            for (const auto byte : bytes) {
+                value += digits[byte >> 4];
+                value += digits[byte & 15];
+            }
+            return value;
+        };
+        for (;;) {
             check_cancelled();
-            std::istringstream command(line);
-            std::string op, a, b, extra;
-            if (!(command >> op) || op.starts_with('#'))
-                continue;
+            const auto step = next(machine);
+            if (!step)
+                break;
+            result.line = step->line;
             if (++result.commands > 1024)
                 throw Fault("Test command limit exceeded");
-            if (!(command >> a))
-                throw Fault("Missing test command argument");
-            if (op == "run") {
-                if (command >> extra)
-                    throw Fault("run takes one cycle count");
-                auto cycles = number(a, 10);
-                if (!cycles || cycles > 200'000'000 - total)
-                    throw Fault("Test cycle budget exceeded (200 million)");
-                total += cycles;
-                while (cycles) {
-                    check_cancelled();
-                    const auto chunk = std::min<u64>(cycles, 100'000);
-                    isolated.run(chunk);
-                    cycles -= chunk;
-                }
-            } else if (op == "tap" || op == "down" || op == "up") {
-                if (command >> extra)
-                    throw Fault("Key command takes one key name");
-                machine.key(a, op);
-            } else if (op == "assert-lcd") {
-                if (command >> extra || sha256(machine.visible_lcd()) != a)
+            const auto& args = step->operands;
+            using Op = TestStep::Op;
+            switch (step->op) {
+            case Op::run:
+                if (!step->amount)
+                    throw Fault("Missing test command argument");
+                advance(step->amount);
+                break;
+            case Op::wait:
+            case Op::hold:
+                if (step->op == Op::hold)
+                    for (const auto& key : args)
+                        machine.key(key, "down");
+                advance(step->amount * (machine.profile.model_ips / 1000));
+                if (step->op == Op::hold)
+                    for (const auto& key : args)
+                        machine.key(key, "up");
+                break;
+            case Op::tap:
+            case Op::up:
+            case Op::down:
+                machine.key(args.at(0), step->op == Op::tap  ? "tap"
+                                        : step->op == Op::up ? "up"
+                                                             : "down");
+                break;
+            case Op::lcd:
+                if (const auto actual = sha256(machine.visible_lcd()); actual != args.at(0)) {
+                    result.expected = args.at(0);
+                    result.actual = actual;
                     throw Fault("LCD SHA-256 assertion failed");
-                ++result.assertions;
-            } else if (op == "assert-reg" || op == "assert-mem") {
-                if (!(command >> b) || (command >> extra))
-                    throw Fault("Assertion takes two arguments");
-                if (op == "assert-reg") {
-                    if (register_value(machine.cpu, a) != hex_number(b))
-                        throw Fault("Register assertion failed: " + a);
-                } else {
-                    const auto expected = hex_bytes(b);
-                    if (debug_read_array(machine, hex_number(a), expected.size()) != expected)
-                        throw Fault("Memory assertion failed: " + a);
                 }
                 ++result.assertions;
-            } else
-                throw Fault("Unknown test command: " + op);
+                break;
+            case Op::reg: {
+                const auto actual = register_value(machine.cpu, args.at(0));
+                if (actual != hex_number(args.at(1))) {
+                    result.expected = args.at(1);
+                    result.actual = hex(std::array{u8(actual >> 24), u8(actual >> 16),
+                                                   u8(actual >> 8), u8(actual)});
+                    throw Fault("Register assertion failed: " + args.at(0));
+                }
+                ++result.assertions;
+                break;
+            }
+            case Op::memory: {
+                const auto expected = hex_bytes(args.at(1));
+                const auto actual =
+                    debug_read_array(machine, hex_number(args.at(0)), expected.size());
+                if (actual != expected) {
+                    result.expected = hex(expected);
+                    result.actual = hex(actual);
+                    throw Fault("Memory assertion failed: " + args.at(0));
+                }
+                ++result.assertions;
+                break;
+            }
+            }
         }
         if (!result.assertions)
             throw Fault("Test must contain at least one assertion");

@@ -240,11 +240,18 @@ void Machine::add_watchpoint(Watchpoint point) {
         throw Fault("Watchpoint limit reached (64)");
     watchpoints_.push_back(point);
 }
+static bool watches(const Watchpoint& point, u32 address, unsigned width, WatchAccess access) {
+    return (u8(point.access) & u8(access)) && u64(address) < u64(point.address) + point.size &&
+           u64(point.address) < u64(address) + width;
+}
 void Machine::remove_watchpoint(std::size_t index) {
     if (index >= watchpoints_.size())
         throw Fault("Invalid watchpoint index");
     watchpoints_.erase(watchpoints_.begin() + std::ptrdiff_t(index));
-    clear_watchpoint_hit();
+    if (watch_hit_ && std::ranges::none_of(watchpoints_, [this](const Watchpoint& p) {
+            return watches(p, watch_hit_->address, watch_hit_->width, watch_hit_->access);
+        }))
+        clear_watchpoint_hit();
 }
 void Machine::clear_watchpoints() noexcept {
     watchpoints_.clear();
@@ -254,8 +261,7 @@ void Machine::observe_access(u32 pc, u32 address, unsigned width, u32 value, Wat
     if (watch_hit_)
         return; // Stop at the first matching access in this atomic instruction.
     for (const auto& point : watchpoints_) {
-        if ((u8(point.access) & u8(access)) && u64(address) < u64(point.address) + point.size &&
-            u64(point.address) < u64(address) + width) {
+        if (watches(point, address, width, access)) {
             watch_hit_ = WatchpointHit{pc, address, width, value, access};
             return;
         }

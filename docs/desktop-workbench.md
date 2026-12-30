@@ -103,7 +103,7 @@ action and source line. The adjacent stop button cancels queued taps and release
 pausing emulation. Pausing the guest also stops the macro. During playback
 a light gray overlay covers the keypad and Emu98 ignores manual calculator keys.
 To allow manual input, clear **Disable calculator input during macro playback**
-under **Preferences → Keyboard → Keyboard macros**. Switching applications releases
+under **Preferences → Keyboard and recording → Keyboard macros**. Switching applications releases
 manual keys without cancelling the macro. **Save screenshot** captures the
 current LCD before opening the file picker and leaves playback running.
 
@@ -113,16 +113,15 @@ to name the recording. Opening another ROM or closing the window offers to
 save the recording, discard it or return to the current session.
 
 Open **Manage keyboard macros** to browse the built-in and user lists. The
-preview tree keeps the source line numbers, comments, internal blank lines
-and skipped instructions. Use the arrow beside a condition, case or subroutine
-to expand or collapse it. Repeated operations show the time of their first
-execution in guest milliseconds and an execution count. The preview stops after 4,096
-operations. Double-click a row to jump to that line.
-Switching back to the preview reveals the line under the cursor. In
-**Preferences → Keyboard → Keyboard macros**, select **Show skin keys in macro preview** to see the
-corresponding keycaps from the current skin. Turn it off to use text labels.
+preview omits blank lines and line numbers. Use the arrow beside a condition,
+case or subroutine to expand or collapse it. Repeated operations show the
+time of their first execution in guest milliseconds and an execution count.
+The preview stops after 4,096 operations. Double-click an action to open its
+source line in the program editor. In **Preferences → Keyboard and recording
+→ Keyboard macros**, select **Show skin keys in macro preview** to see the
+keycaps from the current skin.
 
-Use **Save as** on the editor toolbar to copy a read-only built-in before
+Choose **Edit** to open a macro. Built-ins open as a copy for
 editing. The bottom bar shows the line and column and, while typing a call,
 the subroutine declaration. Suggestions include commands valid in the current
 block, subroutine names, and keys on this calculator. Press
@@ -157,9 +156,15 @@ factory self-test combination as the macro runs and asks for confirmation
 before sending the final key. Only play macros
 you trust.
 
-### e98macro BASIC scripts
+### e98 BASIC scripts
 
-Save UTF-8 files with the `.e98macro` extension in the personal `macro`
+Both keyboard macros and automated tests use the program editor. Press **F5**
+to run the script. A script that uses `ASSERT`, `RUN`, `DOWN` or `UP` runs
+in a separate copy of the calculator. The [Autotester](debug-workspace.md#isolated-autotester)
+shows the source, failing line, expected value and actual value. A keyboard
+macro plays on the current calculator.
+
+Save UTF-8 files with the `.e98bas` extension in the personal `macro`
 directory. A line holds one statement or block marker. An apostrophe starts
 a comment. **F1** or the question mark on the editor toolbar opens the
 [language reference](manual/macro.en.md), including the grammar, key labels,
@@ -262,7 +267,7 @@ the end of the program. Breakpoints in subprograms remain active.
 ### Editor preferences and language services
 
 The gear on either editor toolbar opens **Preferences → Editor**.
-Select a separate theme for Casio BASIC, e98macro BASIC and MicroPython.
+Select a separate theme for Casio BASIC, e98 BASIC and MicroPython.
 **OK** applies the choices to open editors. **Cancel** leaves the selections
 unchanged.
 
@@ -299,7 +304,7 @@ the upstream files identified in `licenses/Catppuccin.txt` and
 `licenses/RosePine.txt` to reproduce the other seven adaptations.
 
 Both editors share a protocol client and use independent language services.
-Casio BASIC uses the calculator token table, e98macro BASIC uses its script
+Casio BASIC uses the calculator token table, e98 BASIC uses its script
 parser and MicroPython uses [Astral ty](https://docs.astral.sh/ty/).
 The Windows portable build includes the ty executable in runtime. For a local
 build, put ty on PATH or run `python tools/stage_ty.py build-qt/runtime`
@@ -315,7 +320,7 @@ Analysis does not run the program. The calculator OS supplies the interpreter,
 so a desktop library recognized by the type checker may be absent at run time.
 
 External editors can use `emu98-qt --lsp` over standard input and output with
-the language IDs `casio-basic`, `casio-python` and `e98macro`. This gateway
+the language IDs `casio-basic`, `casio-python` and `e98-basic`. This gateway
 supports UTF-16 positions, full document synchronization, pull diagnostics,
 completion, hover, definition, document symbols, semantic tokens and signature
 help.
@@ -519,13 +524,11 @@ Open **File → Preferences…** or use the gear on the main toolbar.
 | Page | Controls |
 | --- | --- |
 | General | Language, startup, window layout, rotation and status bar |
-| Emulation | Clock speed, transfer acceleration and battery |
+| Emulation | Clock speed, transfer acceleration, battery, follow PC and log level |
 | Appearance | Skin, LCD colors, backlight and scaling |
-| Keyboard | Shortcut sets, macro playback and preview |
-| Recording | GIF frame rate and scale |
+| Keyboard and recording | Shortcut sets, macro playback, preview, GIF frame rate and scale |
 | Storage | File list refresh, size units, filename encoding and personal data |
-| Debug | Follow PC in disassembly and minimum log level |
-| Editor | Editor color schemes and inline Python type hints |
+| Editor | Word wrap, color schemes and inline Python type hints |
 
 In **General → Main window**, separate the LCD and keypad to choose their
 rotations independently. **Emulation → Battery** controls the loaded
@@ -569,7 +572,7 @@ the LCD colors and backlight in **Preferences → Appearance → Calculator**.
 The executable's `data/` directory supplies distributed resources. The user
 configuration directory has a separate `data/` tree. The two locations use the
 same categories and formats. They include `lcds/*.e98lcd`, `skins/*.e98skin`,
-`layouts/*.e98layout`, `macro/*.e98macro`, `editor/*.e98editor` and
+`layouts/*.e98layout`, `macro/*.e98bas`, `editor/*.e98editor` and
 `hotkey/*.e98hotkey`. Each resource reference identifies its origin and
 filename. Saved layouts and imported skins are individual user resources. The
 v5 skin format uses standard SVG faceplates with live Qt input and optional

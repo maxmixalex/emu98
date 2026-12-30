@@ -115,14 +115,25 @@ bool Machine::cacheable(u32 va, u32 p, bool instruction) const {
 void Machine::write_back(CacheBank& bank, CacheLine& line) {
     if (!line.valid || !line.dirty)
         return;
-    // Never turn write-back into a bypass of the flash command decoder.
-    if (line.base < memory_.flash_.size())
-        throw Fault("Cache write-back to NOR requires an uncached command sequence");
-    if (line.base < profile.ram_base ||
-        line.base - profile.ram_base > memory_.ram_.size() - bank.size)
-        throw Fault("Cache write-back outside RAM");
-    std::copy_n(line.bytes.begin(), bank.size,
-                memory_.ram_.begin() + (line.base - profile.ram_base));
+    if (line.base < memory_.flash_.size()) {
+        // CS0 is an x16 bus. An evicted line drives consecutive halfwords,
+        // never an array copy. Without a valid command sequence the chip
+        // ignores those cycles; the CPU still completes the eviction.
+        for (u32 i = 0; i < bank.size; i += 2) {
+            const auto word = (u32(line.bytes[i]) << 8) | line.bytes[i + 1];
+            try {
+                flash_write(line.base + i, 2, word);
+            } catch (const NorCommandRejected&) {
+                // Timed NOR has already counted and decoded this rejected beat.
+            }
+        }
+    } else {
+        if (line.base < profile.ram_base ||
+            line.base - profile.ram_base > memory_.ram_.size() - bank.size)
+            throw Fault("Cache write-back outside RAM");
+        std::copy_n(line.bytes.begin(), bank.size,
+                    memory_.ram_.begin() + (line.base - profile.ram_base));
+    }
     transfer_bus(line.base, bank.size);
     ++bus_stats_.writebacks;
     line.dirty = false;

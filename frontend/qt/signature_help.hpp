@@ -107,7 +107,7 @@ inline QString completion(const QString& name, QString detail, int kind) {
 inline QString markup(const CodeHint& hint, const QString& language, bool sample = false) {
     const auto& source = sample ? hint.example : hint.signature;
     const bool python = language == "casio-python";
-    const bool macro = language == "e98macro";
+    const bool macro = language == "e98-basic";
     const bool function = python && !sample && source.startsWith("def ");
     const bool wrap = function && source.size() > 54 && !source.contains('\n');
     static const QRegularExpression lex(

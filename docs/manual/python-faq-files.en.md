@@ -62,3 +62,13 @@ print(area(3, 4))
 ```
 
 Save the file as `demo.py` and run it from the list. The two lines of output are `demo` and `12`. A last line containing just `area(3, 4)` would still compute the area, and the script would discard the return value. Enter the same call at the shell prompt and the shell echoes its value.
+
+<a id="section-6"></a>
+
+## What does an error message tell me?
+
+An import can execute quite a bit of code. Suppose `main.py` starts with `import table`, and one of the values in a table in `table.py` comes from `int("1.5")`. The traceback in the shell leads through two files and ends in `ValueError`. The calculator has already found `table.py`. The failure is in reading a string containing a decimal point as an integer. Changing directories or renaming the file will not help.
+
+The same `import table` may raise `ImportError`. A last source location on the import in `main.py` suggests a missing `table` module. A location on `import units` in `table.py` points instead to a missing `units`. There is a further step in `from table import rate`. After initialization the interpreter must fetch `rate` from the module. Defining only `RATE` will cause that step to fail.
+
+A `SyntaxError` occurs while the interpreter is still reading the program. The indicated token is often the first one that cannot follow what came before. A closing parenthesis missing from the end of one line may make an assignment on the next look like a function argument. See [syntax errors](python-terrors.en.md#section-1) and [exception propagation](python-09-errors.en.md#section-3).

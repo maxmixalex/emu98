@@ -117,7 +117,7 @@ Obj LanguageServer::dispatch(const Obj& message) {
         model->version = doc["version"].toInt();
         if (lang == "casio-basic")
             model->basic = std::make_unique<basic::LanguageModel>(text);
-        else if (lang == "e98macro")
+        else if (lang == "e98-basic")
             model->macro = std::make_unique<macros::LanguageModel>(text);
         else if (lang == "casio-python" || lang == "python") {
             if (!python_)

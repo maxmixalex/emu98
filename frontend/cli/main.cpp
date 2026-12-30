@@ -5,6 +5,8 @@
 #include "emu98/runtime.hpp"
 #include "emu98/host_serial.hpp"
 #include "msc_mount.hpp"
+#include <algorithm>
+#include <cctype>
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -134,6 +136,58 @@ void output(const std::string& path, std::span<const u8> data, bool pbm = false)
         ok = false;
     if (!ok)
         throw Fault("output write failed (partial output may remain): " + path);
+}
+// A monochrome LCD fits in one uncompressed DEFLATE block. PNG grayscale
+// and PBM use opposite bit polarities; the device frame is already PBM-ordered.
+std::vector<u8> png_frame(std::span<const u8> pixels) {
+    if (pixels.size() != 1024)
+        throw Fault("Invalid LCD frame size");
+    std::vector<u8> image{137, 80, 78, 71, 13, 10, 26, 10};
+    const auto number = [](std::vector<u8>& target, u32 value) {
+        for (int shift : {24, 16, 8, 0})
+            target.push_back(u8(value >> shift));
+    };
+    const auto chunk = [&](std::string_view name, const std::vector<u8>& data) {
+        number(image, u32(data.size()));
+        const auto begin = image.size();
+        image.insert(image.end(), name.begin(), name.end());
+        image.insert(image.end(), data.begin(), data.end());
+        u32 crc = 0xffffffffu;
+        for (auto b : std::span(image).subspan(begin)) {
+            crc ^= b;
+            for (int i = 0; i < 8; ++i)
+                crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
+        }
+        number(image, ~crc);
+    };
+    chunk("IHDR", {0, 0, 0, 128, 0, 0, 0, 64, 1, 0, 0, 0, 0});
+    constexpr u16 size = 64 * 17;
+    std::vector<u8> block{0x78, 0x01, 1, u8(size), u8(size >> 8), u8(~size), u8(~(size >> 8))};
+    u32 a = 1, b = 0;
+    const auto emit_byte = [&](u8 value) {
+        block.push_back(value);
+        a = (a + value) % 65521;
+        b = (b + a) % 65521;
+    };
+    for (std::size_t i = 0; i < pixels.size(); ++i) {
+        if (!(i % 16))
+            emit_byte(0);
+        emit_byte(u8(~pixels[i]));
+    }
+    number(block, (b << 16) | a);
+    chunk("IDAT", block);
+    chunk("IEND", {});
+    return image;
+}
+void save_frame(const std::string& path, std::span<const u8> pixels, bool default_pbm) {
+    auto ext = std::filesystem::path(path).extension().string();
+    std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    if (ext == ".png")
+        output(path, png_frame(pixels));
+    else if (ext == ".raw" || ext == ".bin" || ext == ".pbm" || ext.empty())
+        output(path, pixels, ext == ".pbm" || (ext.empty() && default_pbm));
+    else
+        throw Fault("Use .raw, .pbm or .png for LCD captures");
 }
 // Keep exclusive creation as the default for unattended jobs. An explicit
 // replacement is published only after the complete snapshot has been closed.
@@ -310,7 +364,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     else if (cmd == "frame" || cmd == "shot") {
         if (!(in >> a))
             throw Fault("output path required");
-        output(a, m.visible_lcd(), cmd == "shot");
+        save_frame(a, m.visible_lcd(), cmd == "shot");
     } else if (cmd == "flash-save") {
         if (!(in >> a))
             throw Fault("output path required");
@@ -1466,7 +1520,7 @@ int main(int argc, char** argv) {
                 } else if (op == "--key") {
                     session.machine().key(argv[i], "tap");
                 } else if (op == "--frame") {
-                    output(argv[i], session.machine().visible_lcd(), true);
+                    save_frame(argv[i], session.machine().visible_lcd(), true);
                 } else if (op == "--save-state" || op == "--replace-state") {
                     save_state_file(argv[i], session.save_snapshot(), op == "--replace-state");
                 } else if (op == "--load-state") {
@@ -1645,7 +1699,7 @@ int main(int argc, char** argv) {
             if (const auto* sd = session.machine().sd())
                 sd->flush_media();
             if (!frame.empty())
-                output(frame, session.machine().visible_lcd());
+                save_frame(frame, session.machine().visible_lcd(), false);
             std::cout << session.machine().status_json() << '\n';
             std::cerr << "elapsed_ms="
                       << std::chrono::duration_cast<std::chrono::milliseconds>(

@@ -8,6 +8,7 @@
 #include "emu98/msc_mount.hpp"
 #include "emu98/storage_path.hpp"
 #include <QGridLayout>
+#include <QCursor>
 #include <QCheckBox>
 #include <QSettings>
 #include <QPainter>
@@ -16,7 +17,6 @@
 #include <QDialogButtonBox>
 #include <QTextDocument>
 #include <QProgressBar>
-#include <QPainter>
 #include <QEventLoop>
 #include <QScopeGuard>
 #include <QMainWindow>
@@ -91,6 +91,26 @@ QIcon sd_card_icon() {
     p.fillRect(15, 31, 34, 6, QColor(66, 162, 221));
     return QIcon(image);
 }
+static QIcon main_memory_icon() {
+    QPixmap image(64, 64);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor(70, 84, 93), 4, Qt::SolidLine, Qt::RoundCap));
+    for (int x = 14; x <= 50; x += 9) {
+        p.drawLine(x, 8, x, 17);
+        p.drawLine(x, 47, x, 56);
+    }
+    p.setBrush(QColor(41, 132, 99));
+    p.setPen(QPen(QColor(24, 84, 67), 3));
+    p.drawRoundedRect(QRect(5, 16, 54, 32), 4, 4);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(28, 53, 49));
+    for (int x = 11; x <= 42; x += 15)
+        p.drawRoundedRect(QRect(x, 22, 12, 20), 2, 2);
+    return QIcon(image);
+}
+
 class CapacityChart final : public QWidget {
   public:
     explicit CapacityChart(QWidget* parent) : QWidget(parent) {
@@ -178,6 +198,20 @@ class StorageDropTree final : public QTreeWidget {
     void paintEvent(QPaintEvent* event) override {
         if (message_.isEmpty()) {
             QTreeWidget::paintEvent(event);
+            if (target_.isValid()) {
+                // Paint over the whole row, including the tree gutter and
+                // the size column, independently of delegate clipping.
+                auto row = visualRect(target_);
+                row.setLeft(0);
+                row.setRight(viewport()->width() - 1);
+                QPainter painter(viewport());
+                const auto outline = palette().highlight().color();
+                auto tint = outline;
+                tint.setAlpha(64);
+                painter.setBrush(tint);
+                painter.setPen(outline);
+                painter.drawRect(row.adjusted(0, 0, 0, -1));
+            }
             return;
         }
         QPainter painter(viewport());
@@ -201,21 +235,6 @@ class StorageDropTree final : public QTreeWidget {
   private:
     QString message_;
     QPersistentModelIndex target_;
-    void drawRow(QPainter* painter, const QStyleOptionViewItem& option,
-                 const QModelIndex& index) const override {
-        QTreeWidget::drawRow(painter, option, index);
-        if (index != target_)
-            return;
-        painter->save();
-        const auto outline = palette().highlight().color();
-        auto tint = outline;
-        tint.setAlpha(55);
-        const auto row = option.rect.adjusted(0, 0, -1, -1);
-        painter->setBrush(tint);
-        painter->setPen(outline);
-        painter->drawRect(row);
-        painter->restore();
-    }
     bool hovering_ = false;
     QTimer expand_timer_;
 };
@@ -435,7 +454,9 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, i
                 folder = new QTreeWidgetItem(
                     parent, {fat ? part : display_name(part.toStdString(), filename_encoding)});
                 folder->setToolTip(0, part);
-                folder->setIcon(0, tree.style()->standardIcon(QStyle::SP_DirIcon));
+                folder->setIcon(0, fat && path == QStringLiteral("/@MainMem")
+                                       ? main_memory_icon()
+                                       : tree.style()->standardIcon(QStyle::SP_DirIcon));
                 folder->setData(0, path_role, path);
             }
             parent = folder;
@@ -501,8 +522,7 @@ storage_item_directory(const QTreeWidgetItem* item, std::span<const UsbEntry> en
                          : item->data(0, path_role).toString().mid(1).toStdString();
     if (directory.empty() || ((fat ? fat_directory(directory) : component(directory, 8)) &&
                               std::ranges::any_of(entries, [&](const UsbEntry& entry) {
-                                  return entry.directory == directory && entry.name.empty() &&
-                                         entry.size == 0;
+                                  return entry.directory == directory;
                               })))
         return directory;
     return std::nullopt;
@@ -794,6 +814,27 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { update_controls(); });
     connect(filter_, &QLineEdit::textChanged, this, [this] { apply_filter(); });
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
+    // Native drag managers can coalesce moves inside a single drop site.
+    // Resolve the actual viewport row even on entry from another dock.
+    drag_timer_.setInterval(50);
+    connect(&drag_timer_, &QTimer::timeout, this, [this] {
+        const auto global = QCursor::pos();
+        if (drag_position_ == global)
+            return;
+        drag_position_ = global;
+        const auto pos = tree_->viewport()->mapFromGlobal(global);
+        if (!tree_->isVisible() || !tree_->viewport()->rect().contains(pos)) {
+            clear_file_drop_target();
+            return;
+        }
+        QMimeData mime;
+        QList<QUrl> urls;
+        for (const auto& path : drag_paths_)
+            urls.append(QUrl::fromLocalFile(path));
+        mime.setUrls(urls);
+        QDragMoveEvent move(pos, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        handle_file_drop(move, global, false);
+    });
     timer_.start(20);
     retranslate();
     update_controls();
@@ -967,10 +1008,10 @@ void StoragePanel::refresh_media() {
                                           : ui("Not inserted"));
     auto tip = !state.sd_present      ? ui("Right-click to insert an SD card")
                : !state.sd_writable   ? ui("Read-only SD image")
-               : state.sd_file_backed ? ui("Changes are saved directly to the SD image.")
+               : state.sd_file_backed ? QString{}
                                       : ui("Export the SD image to keep your changes.");
     if (state.sd_present && state.sd_file_backed && !sd_filename_.isEmpty())
-        tip += QLatin1Char('\n') + sd_filename_;
+        tip += (tip.isEmpty() ? QString{} : QStringLiteral("\n")) + sd_filename_;
     if (!sd_error_.empty())
         tip += QLatin1Char('\n') + localized_error(sd_error_.c_str());
     sd_item_->setToolTip(0, Qt::convertFromPlainText(tip));
@@ -1030,7 +1071,8 @@ void StoragePanel::invalidate() {
     // Windows the native view can synchronously notify us during clear().
     const QSignalBlocker block_tree(tree_);
     const QSignalBlocker block_filter(filter_);
-    clear_file_drop_target();
+    end_file_drag();
+    main_probe_.reset();
     main_files_.clear();
     copied_.clear();
     copied_main_.clear();
@@ -1185,6 +1227,7 @@ void StoragePanel::update_refresh_indicator() {
 void StoragePanel::reload(bool automatic) {
     if (busy() || !loaded_ || !available_ || runtime_.observation().examination_mode)
         return;
+    main_probe_.reset();
     // Keep the old tree while reading; preserve its selection and open folders on success.
     on_busy_(true, ui("Reading storage…"));
     // Pause is a barrier; consume the actual revision after pausing, not the
@@ -1220,7 +1263,7 @@ void StoragePanel::reload(bool automatic) {
 
 std::optional<std::vector<UsbEntry>> StoragePanel::cached_storage_entries() const {
     const auto observed = runtime_.observation();
-    if (catalog_valid_ && observed.storage_io_idle &&
+    if (catalog_valid_ && !catalog_stale_ && observed.storage_io_idle &&
         catalog_revision_ == observed.storage_revision)
         return entries_;
     return std::nullopt;
@@ -1341,13 +1384,17 @@ bool StoragePanel::eventFilter(QObject* watched, QEvent* event) {
         case QEvent::DragMove:
         case QEvent::Drop: {
             auto* drop = static_cast<QDropEvent*>(event);
+            if (event->type() == QEvent::Drop)
+                end_file_drag();
+            else
+                track_file_drag(*drop);
             handle_file_drop(
                 *drop, static_cast<QWidget*>(watched)->mapToGlobal(drop->position().toPoint()),
                 event->type() == QEvent::Drop);
             return true;
         }
         case QEvent::DragLeave:
-            clear_file_drop_target();
+            end_file_drag();
             event->accept();
             return true;
         default:
@@ -1355,6 +1402,29 @@ bool StoragePanel::eventFilter(QObject* watched, QEvent* event) {
         }
     }
     return QWidget::eventFilter(watched, event);
+}
+
+void StoragePanel::track_file_drag(const QDropEvent& event) {
+    if (drag_timer_.isActive() || !event.spontaneous() ||
+        !(event.possibleActions() & Qt::CopyAction))
+        return;
+    QStringList paths;
+    for (const auto& url : event.mimeData()->urls()) {
+        if (!url.isLocalFile() || !QFileInfo(url.toLocalFile()).isFile())
+            return;
+        paths.append(url.toLocalFile());
+    }
+    if (!paths.isEmpty()) {
+        drag_paths_ = paths;
+        drag_timer_.start();
+    }
+}
+
+void StoragePanel::end_file_drag() {
+    drag_timer_.stop();
+    drag_paths_.clear();
+    drag_position_.reset();
+    clear_file_drop_target();
 }
 
 void StoragePanel::clear_file_drop_target() {
@@ -1410,7 +1480,8 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
     std::optional<std::string> internal;
     if (main_target) {
         internal = std::string{};
-        if (item->parent())
+        if (item->parent() &&
+            (item->data(0, Qt::UserRole).isValid() || item->data(0, main_index_role).isValid()))
             item = item->parent();
     } else if (sd) {
         if (!sd_editable()) {
@@ -1526,22 +1597,15 @@ void StoragePanel::close_sd_progress() {
 void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStringList& sources) {
     if (!loaded_ || !available_ || !sd_editable() || busy() || requests.empty())
         return;
-    QStringList names;
-    for (const auto& request : requests) {
-        auto name = QString::fromStdU16String(request.path.back());
-        if (request.edit == SdEdit::rename)
-            name += QStringLiteral(" → ") + QString::fromStdU16String(request.new_name);
-        names.append(name);
-    }
-    // The host transaction is followed by simulated removal and reinsertion.
-    QMessageBox confirm(QMessageBox::Question, ui("SD card"),
-                        ui("Close any guest SD file operations first. Continue?"),
-                        QMessageBox::Yes | QMessageBox::Cancel, this);
-    confirm.setInformativeText(names.mid(0, 5).join(QLatin1Char('\n')));
-    confirm.setDetailedText(names.join(QLatin1Char('\n')));
-    confirm.setTextFormat(Qt::PlainText);
-    confirm.setDefaultButton(QMessageBox::Cancel);
-    if (confirm.exec() != QMessageBox::Yes)
+    QStringList removed;
+    for (const auto& request : requests)
+        if (request.edit == SdEdit::remove)
+            removed.append(sd_path_label(request.path));
+    if (!removed.isEmpty() && QMessageBox::question(this, ui("Delete"),
+                                                    ui("Delete these items?") + QLatin1Char('\n') +
+                                                        removed.join(QLatin1Char('\n')),
+                                                    QMessageBox::Yes | QMessageBox::No,
+                                                    QMessageBox::No) != QMessageBox::Yes)
         return;
     on_busy_(true, ui("Updating storage…"));
     try {
@@ -2176,10 +2240,6 @@ void StoragePanel::paste_selected() {
         set_status(localized_error(error.what()));
         return;
     }
-    if (sd && QMessageBox::question(this, ui("SD card"),
-                                    ui("Close any guest SD file operations first. Continue?")) !=
-                  QMessageBox::Yes)
-        return;
     resume.dismiss();
     preparing_paste_ = false;
     start_transfer(
@@ -2446,7 +2506,8 @@ void StoragePanel::start_edit(StorageSelection selection) {
         QStringLiteral("\n\n") + summary +
         (paths.size() > 5 ? QStringLiteral("\n… (%1)").arg(paths.size()) : QString{}));
     confirm.setTextFormat(Qt::PlainText);
-    confirm.setDetailedText(paths.join(QLatin1Char('\n')));
+    if (paths.size() > 5)
+        confirm.setDetailedText(paths.join(QLatin1Char('\n')));
     confirm.setDefaultButton(QMessageBox::Cancel);
     if (confirm.exec() != QMessageBox::Yes)
         return;
@@ -2544,7 +2605,7 @@ void StoragePanel::populate() {
         auto* root = new QTreeWidgetItem(tree_);
         root->setText(0, ui("Main memory"));
         root->setData(0, path_role, QStringLiteral("@ram"));
-        root->setIcon(0, style()->standardIcon(QStyle::SP_DriveHDIcon));
+        root->setIcon(0, main_memory_icon());
         root->setToolTip(0, main_programs_
                                 ? ui("Import G1M or G2M archives")
                                 : ui("Read-only snapshot of main memory. Refresh to update."));
@@ -2622,6 +2683,43 @@ QString StoragePanel::inspection_errors() const {
     if (!sd_error_.empty())
         errors.append(ui("SD card") + QStringLiteral(": ") + localized_error(sd_error_.c_str()));
     return errors.join(QLatin1Char('\n'));
+}
+
+void StoragePanel::check_main_memory(const RuntimeObservation& state) {
+    // The flash/SD revision does not cover in-place changes to RAM objects.
+    // Probe only an idle, visible calculator. Never initiate a USB transfer
+    // or invoke guest setup routines just to detect a change.
+    if (!isVisible() || !available_ || !loaded_ || busy() ||
+        ((!main_programs_ || !catalog_valid_) && main_files_.empty()) || catalog_stale_ ||
+        drop_status_ || state.examination_mode || property("macro-active").toBool()) {
+        main_probe_.reset();
+        return;
+    }
+    if (main_probe_) {
+        if (main_probe_->wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        auto task = std::move(*main_probe_);
+        main_probe_.reset();
+        try {
+            const auto files = task.get();
+            if (!std::ranges::equal(main_files_, files, [](const auto& a, const auto& b) {
+                    return a.name == b.name && a.data == b.data;
+                })) {
+                catalog_stale_ = true;
+                refresh_pending_ = true;
+                update_refresh_indicator();
+            }
+        } catch (const Fault&) {
+            // A media transition during the probe is handled by its revision.
+        }
+        return;
+    }
+    if (!state.storage_io_idle || state.deep_standby || !state.lcd_enabled ||
+        (main_checked_.isValid() && main_checked_.elapsed() < 650))
+        return;
+    main_checked_.start();
+    main_probe_.emplace(
+        runtime_.submit([](Session& session) { return session.current_main_records(); }));
 }
 
 void StoragePanel::poll() {
@@ -2814,14 +2912,15 @@ void StoragePanel::poll() {
         }
         obsolete_.reset();
     }
+    check_main_memory(observed);
     // The timer polls futures and the media revision, not the entire tree.
     // Selection, catalog and availability changes already update the controls.
     if (was_busy != is_busy || media_changed) {
         controls_media_ = media;
         update_controls();
     }
-    // Existing future polling only observes a cheap mutation revision. No
-    // catalog read on a clock: schedule once when a changed medium is idle.
+    // Refresh once after a detected media or RAM change. Never rebuild a
+    // catalog or run the emulated OS merely because a timer has fired.
     if (!observed.examination_mode && !was_busy && !busy() && available_ && loaded_ &&
         isVisible() && auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle &&
         !observed.deep_standby && observed.lcd_enabled && observed.fault.empty() &&

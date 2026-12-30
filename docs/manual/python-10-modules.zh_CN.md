@@ -195,4 +195,4 @@ load
 | `twice(3)` 引发 `NameError` | 检查当前代码块绑定的是 `arith`、`twice` 还是别名。 |
 | 结果仍和修改前相同 | 保存依赖文件，退出原有 SHELL，确认发送目标后重新运行入口。 |
 
-[`ImportError`](python-12-types-exceptions.zh_CN.md#api-ImportError) 还可能来自模块体中更深的一层导入。例如 `main` 导入 `curve`，`curve` 又导入 `units`。即使 `curve.py` 在存储闪存中，缺少 `units.py` 也会使入口文件中的导入操作失败。此时异常报告中的 `curve.py` 行号指向真正需要补齐的依赖，详见[怎样读懂一句错误信息](python-faq.zh_CN.md#section-1)。
+[`ImportError`](python-12-types-exceptions.zh_CN.md#api-ImportError) 还可能来自模块体中更深的一层导入。例如 `main` 导入 `curve`，`curve` 又导入 `units`。即使 `curve.py` 在存储闪存中，缺少 `units.py` 也会使入口文件中的导入操作失败。此时异常报告中的 `curve.py` 行号指向真正需要补齐的依赖，详见[怎样读懂一句错误信息](python-faq-files.zh_CN.md#section-6)。

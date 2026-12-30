@@ -288,16 +288,32 @@ StorageFile make_basic_program(std::string_view name, std::string_view source) {
     return file;
 }
 StorageFile edit_basic_archive(const StorageFile& archive, std::size_t index,
-                               std::string_view source) {
+                               std::string_view source, std::string_view name) {
     const auto programs = open_basic_archive(archive.data);
     if (index >= programs.size())
         throw Fault("Invalid G1M program record");
     const auto& p = programs[index];
-    if (p.source == source)
-        return archive;
-    const auto replacement = make_basic_program(p.name, source);
+    if (name.empty())
+        name = p.name;
+    if (name != p.name)
+        for (const auto& other : programs)
+            if (other.name == name)
+                throw Fault("A program with this name already exists");
     auto result = archive;
     auto& b = result.data;
+    if (p.source == source) {
+        // A rename changes just the name field, including when the original
+        // program has noncanonical padding or tokens.
+        if (name != p.name) {
+            const auto native = detail::native_program_name(name);
+            auto field = b.begin() + std::ptrdiff_t(p.record + 8);
+            std::fill_n(field, 8, u8{});
+            std::ranges::copy(native, field);
+            (void)inspect_g1m_programs(b);
+        }
+        return result;
+    }
+    const auto replacement = make_basic_program(name, source);
     auto first = b.begin() + std::ptrdiff_t(p.record);
     first = b.erase(first, first + std::ptrdiff_t(p.size));
     b.insert(first, replacement.data.begin() + 52, replacement.data.end());

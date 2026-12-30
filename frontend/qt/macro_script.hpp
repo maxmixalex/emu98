@@ -17,7 +17,7 @@
 namespace emu98::desktop::macros {
 constexpr int max_events = 4096, max_delay = 600000, max_bytes = 1024 * 1024;
 constexpr int max_lines = 65536;
-enum class Op : u8 { tap, wait, hold };
+enum class Op : u8 { tap, wait, hold, test };
 struct Step {
     Op op;
     int line;
@@ -65,8 +65,9 @@ struct Context {
     QString series;
 };
 inline const QStringList& commands() {
-    static const auto names =
-        QStringLiteral("TAP HOLD FOR WAIT IF AND THEN END SELECT CASE STOP SUB CALL").split(' ');
+    static const auto names = QStringLiteral("TAP HOLD FOR WAIT IF AND THEN END SELECT CASE STOP "
+                                             "SUB CALL RUN DOWN UP ASSERT REG MEM LCD")
+                                  .split(' ');
     return names;
 }
 inline bool identifier(const QString& text) {
@@ -78,6 +79,12 @@ inline bool identifier(const QString& text) {
 inline QString code_part(const QString& line) {
     // Quoted strings only contain a ROM series name.
     return line.section(QLatin1Char(39), 0, 0).simplified();
+}
+inline bool is_test(const QString& script) {
+    static const QRegularExpression pattern(R"(^\s*(?:RUN|DOWN|UP|ASSERT)\b)",
+                                            QRegularExpression::MultilineOption |
+                                                QRegularExpression::CaseInsensitiveOption);
+    return pattern.match(script).hasMatch();
 }
 inline int duration(const QString& text) {
     // Parse base 10 exactly. Millisecond precision without binary rounding.
@@ -234,7 +241,7 @@ class Cursor {
     int pc_ = 0, matched_ = -1;
     u64 elapsed_ = 0;
     void inspect(const Step& step) {
-        if (step.op == Op::wait)
+        if (step.op == Op::wait || step.op == Op::test)
             return;
         if (step.keys.contains("OPTN") && step.keys.contains("EXP") &&
             step.keys.contains("AC/ON")) {
@@ -354,6 +361,25 @@ inline Program compile(const QString& script, const Context& context,
             auto& cases = code[std::size_t(s.parent)].cases;
             check(!cases.contains(key), line, ui("Duplicate CASE %1.").arg(args));
             cases.insert(key, i);
+        } else if (op == "ASSERT") {
+            static const QRegularExpression assertion(
+                R"(^(?:(REG) (R[0-9]|R1[0-5]|PC|PR|SR|GBR|VBR|SPC|SSR|MACH|MACL) *= *([0-9A-F]{1,8})|(MEM) ([0-9A-F]{1,8}) *= *((?:[0-9A-F]{2})+)|(LCD) *= *([0-9A-F]{64}))$)");
+            const auto m = assertion.match(args);
+            check(m.hasMatch(), line, ui("Invalid assertion"));
+            const auto k = !m.captured(1).isEmpty() ? 1 : !m.captured(4).isEmpty() ? 4 : 7;
+            s.action =
+                Step{Op::test, line,
+                     k == 7 ? QStringList{"LCD", m.captured(8).toLower()}
+                            : QStringList{m.captured(k), m.captured(k + 1), m.captured(k + 2)}};
+        } else if (op == "RUN" || op == "UP" || op == "DOWN") {
+            if (op == "RUN") {
+                bool ok = false;
+                const auto n = args.toUInt(&ok, 10);
+                check(ok && n > 0 && n <= 200000000, line, ui("Invalid cycle count"));
+            } else {
+                check(key_names().contains(args), line, ui("Unknown key %1").arg(s.args));
+            }
+            s.action = Step{Op::test, line, {op, args}};
         } else if (op == "TAP") {
             check(key_names().contains(args), line, ui("Unknown key %1").arg(s.args));
             s.action = Step{Op::tap, line, {args}};
@@ -434,8 +460,10 @@ inline QString recorded(const auto& events) {
     QStringList held;
     QSet<QString> sampled;
     for (const auto& e : events) {
-        if (e.delay_ms) {
-            const auto time = QString::number(qulonglong(e.delay_ms)) + QStringLiteral("ms\n");
+        for (u64 remaining = e.delay_ms; remaining;) {
+            const auto chunk = std::min<u64>(remaining, max_delay);
+            remaining -= chunk;
+            const auto time = QString::number(qulonglong(chunk)) + QStringLiteral("ms\n");
             if (held.empty())
                 result += QStringLiteral("WAIT ") + time;
             else {

@@ -1,21 +1,18 @@
 # The Python Standard Library
 
-The standard library provides mathematical functions, pseudorandom numbers and graphics. Use an `import` statement to make a module available by name. For example, `math.sin` takes an angle in radians, and `math.pi` is an approximation of π.
+This library reference manual describes the standard library distributed with Python. It also describes some of the optional components that are commonly included in Python distributions.
 
-```pycon
->>> import math
->>> math.sin(math.pi / 2)
-1.0
-```
+Elsewhere, [The Python Language Reference](python-language.en.md) describes the exact syntax and semantics of the Python language, and [The Python Built-in Objects Reference](python-builtins.en.md) describes the built-in functions.
 
-[Built-in objects](python-builtins.en.md) are available without an import. For optional arguments and return values see [Reading function signatures](python-builtins.en.md#section-1).
+Python’s standard library is extensive, offering a wide range of facilities. The library contains built-in modules (written in C) that provide access to system functionality, as well as modules written in Python that provide standardized solutions for many problems that occur in everyday programming. Some of these modules are explicitly designed to encourage and enhance the portability of Python programs by abstracting away platform-specifics into platform-neutral APIs.
 
-<a id="section-1"></a>
+MicroPython on the calculator provides a subset of the CPython standard library. The following chapters document the functions and constants available on the calculator, together with its graphics modules. Availability of `turtle` and `matplotlib.pyplot` depends on the model. See [Available modules](python-versions.en.md#section-1).
 
-## Modules
+- [Numeric and Mathematical Modules](python-numeric.en.md)
+  - [math - Mathematical functions](python-13-math.en.md)
+  - [random - Generate pseudo-random numbers](python-13-random.en.md)
 
-- [Mathematics and random numbers](python-numeric.en.md) [math](python-13-math.en.md) and [random](python-13-random.en.md).
-
-- [Graphics and display](python-graphics.en.md) [casioplot](python-14-plot.en.md), [turtle](python-15-graph.en.md) and [matplotlib.pyplot](python-15-pyplot.en.md).
-
-The availability of `turtle` and `matplotlib.pyplot` depends on the model. See [Available modules](python-versions.en.md#section-1).
+- [Graphics and display](python-graphics.en.md)
+  - [Pixel graphics (casioplot)](python-14-plot.en.md)
+  - [turtle - Turtle graphics](python-15-graph.en.md)
+  - [Plotting data (matplotlib.pyplot)](python-15-pyplot.en.md)

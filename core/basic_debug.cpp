@@ -758,14 +758,14 @@ bool Machine::simple_msc_memory(std::size_t count) const {
     return true;
 }
 
-std::vector<StorageFile> Session::main_records(bool include_usb_setup) const {
+std::vector<StorageFile> Session::main_records(bool include_usb_setup, bool probe) const {
     const auto& source = machine();
     if (source.examination_mode())
         throw Fault("Storage is unavailable during examination mode.");
     auto result = source.main_memory_files();
     const u8 setup_type = source.uses_usb_mass_storage() ? 0 : 0x14;
     if ((!include_usb_setup && source.uses_usb_mass_storage()) ||
-        !(source.storage_transfer_idle() || source.sh3_storage_idle()) ||
+        (probe && !(source.storage_transfer_idle() || source.sh3_storage_idle())) ||
         source.serial_attached() || (source.usb() && source.usb()->attached()))
         return result;
 
@@ -781,6 +781,8 @@ std::vector<StorageFile> Session::main_records(bool include_usb_setup) const {
                                           read_array(setup_location_->address, 100)));
             return result;
         }
+        if (!probe)
+            return result;
         auto fork = storage_fork();
         auto& guest = fork.machine();
         const auto entry = inspect_bfile_abi(guest.flash_image()).dispatcher;

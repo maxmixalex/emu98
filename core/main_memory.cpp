@@ -506,7 +506,8 @@ void Session::restore_main_records(std::span<const StorageFile> files, ProgramCo
 void Session::edit_main_programs(std::span<const StorageFile> files, bool deleting,
                                  ProgramConflict conflict,
                                  const std::function<void(std::size_t)>& progress,
-                                 const std::function<bool()>& cancelled) {
+                                 const std::function<bool()>& cancelled,
+                                 const StorageFile* original) {
     if (machine().profile.architecture != CpuArchitecture::sh4a ||
         machine().board == BoardVariant::fd10_pro)
         throw Fault("Main memory import is unavailable on this calculator");
@@ -533,6 +534,19 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
         before.read();
     }
     auto expected = before.index;
+    std::optional<Key> removed;
+    if (original) {
+        Records prior;
+        parse_archive(original->data, prior, ProgramConflict::reject);
+        if (prior.size() != 1 || incoming.size() != 1 || prior.begin()->second.type != 1 ||
+            incoming.begin()->second.type != 1 || prior.begin()->first == incoming.begin()->first)
+            throw Fault("Invalid main memory program");
+        removed = prior.begin()->first;
+        const auto old = expected.find(*removed);
+        if (old == expected.end() || !matches(old->second, prior.begin()->second))
+            throw Fault("Storage copy source changed; refresh storage");
+        expected.erase(old);
+    }
     std::set<Key> changed;
     for (const auto& [key, record] : incoming) {
         const auto old = expected.find(key);
@@ -560,7 +574,10 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
         return;
     }
     check_cancelled();
-    Session staged(msc ? apply_msc_archives(before.edits(expected, changed), cancelled)
+    auto affected = changed;
+    if (removed)
+        affected.insert(*removed);
+    Session staged(msc ? apply_msc_archives(before.edits(expected, affected), cancelled)
                        : storage_write_fork(true),
                    baseline_);
     Catalog after;
@@ -585,6 +602,9 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
             auto writer = detail::open_live_storage(std::move(staged.machine_), cancelled, true);
             auto host = writer.copy->usb_host();
             host.set_cancel_check(cancelled);
+            if (removed)
+                host.delete_main_record(removed->first, removed->second,
+                                        before.index.at(*removed).type);
             for (const auto& key : changed) {
                 check_cancelled();
                 if (before.index.contains(key) && !incoming.at(key).fixed())
@@ -634,6 +654,8 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
         after.files = staged.main_memory_files();
         after.read();
     }
+    if (removed && after.index.contains(*removed))
+        throw Fault("Main memory readback mismatch");
     for (const auto& key : changed)
         if (deleting && after.index.contains(key))
             throw Fault("Main memory readback mismatch");

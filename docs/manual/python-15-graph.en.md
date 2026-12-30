@@ -1,8 +1,42 @@
-# Turtle graphics (turtle)
+# turtle - Turtle graphics
 
-Imagine a turtle at the origin of a coordinate system, facing right. The call `t.forward(15)` moves it forward 15 units, drawing a line as it goes. Calling `t.left(90)` turns it 90 degrees to the left in place. Alternating moves and turns draws a polygon.
+Turtle can draw intricate shapes using programs that repeat simple moves.
 
-`turtle` is an [optional module](python-versions.en.md). The examples import it with `import turtle as t`. For direct access to individual pixels, see [casioplot](python-14-plot.en.md).
+Imagine a robotic turtle starting at (0, 0) in the x-y plane. After an `import turtle`, give it the command `turtle.forward(15)`, and it moves 15 pixels in the direction it is facing, drawing a line as it moves. Give it the command `turtle.right(25)`, and it rotates in-place 25 degrees clockwise.
+
+Turtle graphics is an implementation of the drawing tools introduced in Logo in 1967. It was created as an educational tool, and its instant, visible feedback makes it an effective way for learners to encounter programming concepts.
+
+`turtle` is an [optional module](python-versions.en.md). For direct access to individual pixels see [casioplot](python-14-plot.en.md).
+
+<a id="section-1"></a>
+
+## Tutorial
+
+In the Python shell, import all the objects of the `turtle` module. Send the turtle forward 24 steps.
+
+```pycon
+>>> from turtle import *
+>>> reset()
+>>> forward(24)
+```
+
+You should see a line drawn by the turtle, heading East. Change the direction of the turtle so that it turns 120 degrees left (anti-clockwise).
+
+```pycon
+>>> left(120)
+```
+
+Continue by drawing a triangle.
+
+```pycon
+>>> forward(24)
+>>> left(120)
+>>> forward(24)
+```
+
+Notice how the turtle points in different directions as you steer it. Experiment with those commands, and also with `backward()` and `right()`. Many commands have shorter names too, such as [fd()](python-15-graph.en.md#api-turtle.fd) for [forward()](python-15-graph.en.md#api-turtle.forward).
+
+A loop expresses repeated moves more concisely. The following program turns through 90 degrees each time to draw a square. The remaining examples use `import turtle as t`.
 
 ```python
 import turtle as t
@@ -16,7 +50,7 @@ print(t.position(), t.heading())
 
 A square has four equal sides and four exterior angles of 90 degrees. After the fourth turn the turtle has completed one revolution. Its position and heading again match the starting state. Each short command name below operates on the same turtle as the long form.
 
-<a id="section-1"></a>
+<a id="section-2"></a>
 
 ## Motion and heading
 
@@ -207,7 +241,7 @@ if d:
 print(t.position(), t.heading())  # (3, 9) 90
 ```
 
-<a id="section-2"></a>
+<a id="section-3"></a>
 
 ## Pen and appearance
 
@@ -345,7 +379,7 @@ Delete the drawing, re-center the turtle and restore its default settings.
 | `home()` | Preserved, with a return line if the pen is down | Origin, facing right |
 | `reset()` | Erased | Origin, facing right |
 
-<a id="section-3"></a>
+<a id="section-4"></a>
 
 ## Drawing separate paths
 

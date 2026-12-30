@@ -1,28 +1,8 @@
-# 2. Key statements
-
-A key statement sends input to the calculator keyboard. `TAP` performs one complete keystroke. `HOLD` keeps one or more keys down for a specified interval. Both statements take the names of physical calculator keys. Changing a host keyboard shortcut leaves the macro unchanged.
-
-```text
-tap_stmt  ::= "TAP" key
-hold_stmt ::= "HOLD" key ("," key)* "FOR" duration
-```
+# Keyboard input and waiting
 
 ## TAP
 
-`TAP key`
-
-Queue a single keystroke. Each statement takes exactly one key name. Emu98 processes the presses and releases in order, so it is possible to enter the same digit twice in succession.
-
-On an empty line in RUN-MAT the following macro enters `11` and squares it.
-
-```basic
-TAP 1
-TAP 1
-TAP SQUARE
-TAP EXE
-```
-
-A legend above a key often designates a function reached by a prefix key. To select the shifted function of [[key:MENU]], press and release [[key:SHIFT]], then press [[key:MENU]]. Write the two actions as separate statements.
+`TAP key` presses and releases one key. Taps are processed in source order, including repeated taps of the same key. To invoke the function above [[key:MENU]], tap [[key:SHIFT]] and then [[key:MENU]].
 
 ```basic
 TAP SHIFT
@@ -31,28 +11,26 @@ TAP MENU
 
 ## HOLD
 
-`HOLD key [, key …] FOR duration`
-
-Press all the named keys together and release them together at the end of the specified [interval](macro-03-time.en.md). The duration ranges from 1 millisecond to 600 seconds. When a cursor key is held down, the application running on the calculator determines whether the cursor repeats and how soon repetition starts.
-
-```basic
-HOLD RIGHT FOR 0.4s
-```
-
-When two keys must be down at the same time, list both in one `HOLD`. In this example the keyboard reports two direction keys together for 200 milliseconds. With two consecutive `HOLD` statements the first key would be released before the second was pressed.
+`HOLD key [, key …] FOR duration` presses the listed keys together and releases them at the end of the interval. Each key may occur once. Two separate holds have no overlap.
 
 ```basic
 HOLD UP, RIGHT FOR 200ms
+HOLD RIGHT FOR 100ms
 ```
 
-A key may occur only once in a combination. The separator between keys is a comma. A comma in a position where the parser expects a key name denotes the comma key itself.
+A comma can also name a key. In `HOLD SHIFT, , FOR 100ms` the first comma separates two key names and the second names the comma key.
+
+## WAIT
+
+`WAIT duration` lets the calculator run while deferring the next instruction. The interval uses emulated time. Pausing suspends the wait and increasing emulation speed shortens the real time taken. `WAIT 0ms` adds no delay.
 
 ```basic
-TAP ,
-HOLD SHIFT, , FOR 200ms
+HOLD RIGHT FOR 300ms
+WAIT 0.2s
+TAP EXE
 ```
 
-On the second line the first comma separates the two names and the second names a key. `HOLD SHIFT, FOR 200ms` is missing the second key name.
+Here the 200-millisecond wait begins on releasing [[key:RIGHT]]. Preview times are 0, 300 and 500 respectively.
 
 ## Key names
 

@@ -1,73 +1,43 @@
-# 5. Procedures and termination
+# 4. Procedures and termination
 
-A procedure gives a name to a sequence of actions that occurs more than once. Each call executes the same definition and resumes on the line following the call.
-
-To calculate `12 × 12` on an empty RUN-MAT input line, put the two keystrokes that enter the number in a procedure.
-
-```basic
-CALL Enter12
-TAP *
-CALL Enter12
-TAP EXE
-
-SUB Enter12
-    TAP 1
-    TAP 2
-END SUB
-```
-
-The first time execution reaches `END SUB` it returns to `TAP *`. The second time it returns to `TAP EXE`. The calculator displays `144`. When the main program reaches `SUB Enter12` it skips the entire definition and arrives at the end of the file. There is no third entry of `12` after the result.
-
-## SUB
+## SUB and CALL
 
 ```text
-SUB name
-    statements
-END SUB
+sub_def ::= "SUB" name nl suite "END SUB" nl
+call    ::= "CALL" name
 ```
 
-`SUB` defines a procedure without parameters in the current file. A definition must appear at the top level and may precede or follow the first call. Its name follows the [lexical rules](macro-01-source.en.md), is visible throughout the file and must be unique within it. There are no calls across files, formal parameters, local variables or return values.
-
-A procedure can contain key statements, delays, conditional statements and calls to other procedures. To run a procedure on just one series, put the `CALL` inside the appropriate [`CASE`](macro-04-branches.en.md#select-case) and leave the `SUB` definition at the top level.
-
-## CALL
-
-`CALL name`
-
-The interpreter saves the location of the next statement and transfers control to the first line of the named procedure. At `END SUB` it restores the most recently saved location and resumes there. Consecutive calls to the same procedure need just one return location at a time. When one procedure calls another, both calls have pending returns.
+Define `SUB` only at file scope, once per name. A `CALL` can precede the definition. A call saves the position of the following statement and transfers control into the body. `END SUB` restores the most recently saved position. Procedures take no arguments and return no value.
 
 ```basic
-CALL Product
+CALL Twice
 TAP EXE
 
-SUB Product
-    CALL Factor
-    TAP *
-    CALL Factor
+SUB Twice
+    CALL Number
+    TAP +
+    CALL Number
 END SUB
 
-SUB Factor
+SUB Number
     TAP 6
 END SUB
 ```
 
-The deepest path runs from the main program through `Product` to `Factor` and uses two return locations. Calls can nest up to 16 levels. Direct and indirect recursion are both invalid. Emu98 reports undefined names, duplicate definitions and cyclic calls before playback, even when the calls occur in an unselected branch.
+Inside `Number` two return positions are active. Its two invocations occur successively, so the maximum depth remains two. Both direct and indirect recursion are errors.
 
 ## STOP
 
-`STOP`
-
-Terminate the entire macro immediately. Control never returns to a caller, regardless of how many calls are pending. To finish a procedure and let its caller continue, arrange for execution to reach `END SUB`.
+`STOP` terminates execution, including every outstanding call. To continue in the caller let execution reach `END SUB`.
 
 ```basic
-CALL CheckSeries
+CALL RequireGIII
 TAP MENU
-
-SUB CheckSeries
+SUB RequireGIII
     IF Calc.Rom.Series <> "GIII" THEN
         STOP
     END IF
 END SUB
 ```
 
-On a GIII, `CheckSeries` reaches `END SUB` and the main program proceeds to tap [[key:MENU]]. On any other series `STOP` ends playback. A procedure of this form can group several checks at the beginning of a macro. For a single sequence of model-specific keystrokes, one `CASE` is usually shorter.
+Only a GIII returns from the procedure to tap [[key:MENU]]. In a test, assertions already executed still count when `STOP` is reached.

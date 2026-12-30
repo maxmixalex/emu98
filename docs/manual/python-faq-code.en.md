@@ -2,162 +2,17 @@
 
 <a id="section-1"></a>
 
-## Why does adding 3 to an input of 12 fail?
+## What are the rules for local and global variables in Python?
 
-Use `int('144')` for the integer 144 and `float('144')` for the floating-point number 144.0. Both use base ten by default. `int('0144')` gives 144, but `int('0x144')` raises `ValueError`. Supply a base explicitly as in `int('0x144', 16)`, which gives 324. Base zero recognizes prefixes such as `0o` for octal and `0x` for hexadecimal.
+In Python, variables that are only referenced inside a function are implicitly global. If a variable is assigned a value anywhere within the function's body, it's assumed to be a local unless explicitly declared as global.
 
-The result of `input` is text. The expression `"12" + "3"` produces `"123"` while `"12" + 3` raises `TypeError`. Convert with `int` or `float` before adding. Invalid input raises `ValueError`. See [input validation](python-terrors.en.md#section-2).
-
-Use `repr(text)` to make surrounding spaces and quotes visible. If a decimal point is acceptable, `float("12.5") + 3` gives 15.5. Using `int(float(text))` discards the fractional part and changes the value before addition. Decide whether fractions are meaningful before choosing a conversion.
-
-An identifier and a quantity may both look like numbers. Converting service number `"007"` to an integer loses the two leading zeroes. When one line contains both an identifier and a count, convert just the field needed for arithmetic.
-
-```python
-line = "007 12"
-service, count = line.split()
-print(service, int(count) + 3)  # 007 15
-```
-
-There are two possible sources of `ValueError` here. Unpacking fails if `split` produces fewer or more than two fields. With exactly two fields and `"12.0"` in the second, unpacking succeeds and the call to `int` fails.
+Though a bit surprising at first, a moment's consideration explains this. On one hand, requiring `global` for assigned variables provides a bar against unintended side-effects. On the other hand, if `global` was required for all global references, you'd be using `global` all the time. You'd have to declare as global every reference to a built-in function or to a component of an imported module. This clutter would defeat the usefulness of the `global` declaration for identifying side-effects.
 
 <a id="section-2"></a>
 
-## Why does changing one cell change an entire column?
+## Why do lambdas defined in a loop with different values all return the same result?
 
-One tempting way to allocate an array is
-
-```pycon
->>> A = [[None] * 2] * 3
-```
-
-At first this looks correct.
-
-```pycon
->>> A
-[[None, None], [None, None], [None, None]]
-```
-
-Assign a value to one cell and it appears in several places.
-
-```pycon
->>> A[0][0] = 5
->>> A
-[[5, None], [5, None], [5, None]]
-```
-
-Repetition with `*` creates more references to the same objects. Here all three references point to the same two-element list. Create a fresh list for every row instead.
-
-```python
-A = [None] * 3
-for i in range(3):
-    A[i] = [None] * 2
-```
-
-Equivalently, use a comprehension.
-
-```python
-w, h = 2, 3
-A = [[None] * w for i in range(h)]
-```
-
-The rows of `[[0] * 3] * 2` refer to a single list. Use `[[0] * 3 for i in range(2)]` to create two rows independently. A shallow copy of the outer list still refers to the original rows. See [containers and references](python-03-collections.en.md#section-3).
-
-```python
-a = [[0, 0]] * 2
-b = [row[:] for row in a]
-print(a[0] is a[1])  # True
-print(b[0] is b[1])  # False
-b[0][1] = 7
-print(b)              # [[0, 7], [0, 0]]
-```
-
-The slice `a[:]` copies just the outer list. The comprehension `[row[:] for row in a]` makes a separate copy of each row. A mutable object in a cell would still be shared. When a cell represents a point, for example, it can hold a tuple `(x, y)` that is replaced as a whole whenever the coordinates change.
-
-<a id="section-3"></a>
-
-## Why did sorting leave my variable equal to None?
-
-The method `a.sort()` sorts in place and returns `None`. Writing `a = a.sort()` then binds `a` to that return value. Use `b = sorted(a)` to keep the original. Similar issues arise with `append` and `reverse`.
-
-One practical difference is that `sorted` also accepts tuples and generators and always produces a new list. `list.sort` preserves the list itself, so a function given the list earlier can see the new order. To arrange signed measurement errors by magnitude and keep the acquisition order available, use `by_size = sorted(errors, key=abs)`.
-
-```python
-values = [3, 1, 2]
-result = values.sort()
-print(result)  # None
-print(values)  # [1, 2, 3]
-```
-
-See [Sorting techniques](python-sorting.en.md) for examples of other keys and ordering rules.
-
-<a id="section-4"></a>
-
-## Why does a second iteration yield no values?
-
-The functions `sum` and `list` and the statement `for` consume an iterator from its current position. A second traversal starts at the end. Save a list during the first traversal or call the iterator-producing function again.
-
-Even a single test can consume part of a stream. The first truthy item determines the result of `any`. In the following example, `sum` sees only the final 6.
-
-```python
-stream = iter([0, 4, 6])
-print(any(stream))  # True
-print(sum(stream))  # 6
-print(list(stream)) # []
-```
-
-<a id="section-5"></a>
-
-## Why do default arguments retain values between calls?
-
-```python
-def foo(key, value, mydict={}):
-    mydict[key] = value
-    return mydict
-
-print(foo("a", 1))
-print(foo("b", 2))
-```
-
-The first call returns a dictionary containing one entry. The second starts with that same dictionary and returns it with two entries. A change to a default object is visible to later calls.
-
-Default arguments are evaluated when a function is defined. Appending to a default list changes what later calls see. Use `None` and create the list inside the function for independent results. See [default values](python-08-functions.en.md#section-5).
-
-A function that optionally updates a caller's list must distinguish `None` from a supplied empty list. The common shortcut `items = items or []` replaces an empty list supplied by the caller, so the caller will miss later updates.
-
-```python
-def record(x, items=None):
-    if items is None:
-        items = []
-    items.append(x)
-    return items
-
-a = []
-record(1, a)
-print(a, record(2))  # [1] [2]
-```
-
-<a id="section-6"></a>
-
-## Why is a decimal result slightly different from the expected value?
-
-Binary floating point cannot represent every decimal fraction exactly. For quantities with known units and scale, choose an absolute tolerance appropriate to the task and test `abs(a - b) <= tol`. Store quantities with a fixed smallest unit as integers when practical.
-
-A tolerance should reflect the units of the problem. For a period measured to the nearest millisecond, 0.0005 seconds is half a unit of measurement. For quantities spanning many orders of magnitude, compare with a combination of relative and absolute tolerance. The absolute term remains effective near zero.
-
-```python
-def close(a, b, rel, tol):
-    scale = max(abs(a), abs(b))
-    return abs(a - b) <= max(tol, rel * scale)
-
-print(close(0.0004, 0, 0.001, 0.0005))  # True
-print(close(1001, 1000, 0.001, 0.0005)) # True
-```
-
-<a id="section-7"></a>
-
-## Why do lambdas defined in a loop all return the same result?
-
-Suppose we create five functions in a loop.
+Assume you use a for loop to define a few different lambdas (or even plain functions), for example.
 
 ```pycon
 >>> squares = []
@@ -165,7 +20,7 @@ Suppose we create five functions in a loop.
 ...     squares.append(lambda: x**2)
 ```
 
-Each computes `x**2`. We might expect 0, 1, 4, 9 and 16, but all five return 16.
+This gives you a list that contains 5 lambdas that calculate `x**2`. You might expect that, when called, they would return, respectively, `0`, `1`, `4`, `9`, and `16`. However, when you actually try you will see that they all return `16`.
 
 ```pycon
 >>> squares[2]()
@@ -174,7 +29,7 @@ Each computes `x**2`. We might expect 0, 1, 4, 9 and 16, but all five return 16.
 16
 ```
 
-The variable `x` belongs to the enclosing scope. Its value is read when the function runs. At the end of the loop it is 4. Changing it affects every function.
+This happens because `x` is not local to the lambdas, but is defined in the outer scope, and it is accessed when the lambda is called, not when it is defined. At the end of the loop, the value of `x` is `4`, so all the functions now return `4**2`, that is `16`. You can also verify this by changing the value of `x` and see how the results of the lambdas change.
 
 ```pycon
 >>> x = 8
@@ -182,7 +37,7 @@ The variable `x` belongs to the enclosing scope. Its value is read when the func
 64
 ```
 
-Capture the current value as a default instead.
+In order to avoid this, you need to save the values in variables local to the lambdas, so that they don't rely on the value of the global `x`.
 
 ```pycon
 >>> squares = []
@@ -190,7 +45,7 @@ Capture the current value as a default instead.
 ...     squares.append(lambda n=x: n**2)
 ```
 
-Here `n` is local to each function. Its default is evaluated when the lambda is defined, so successive functions have defaults of 0, 1, 2, 3 and 4.
+Here, `n=x` creates a new variable `n` local to the lambda and computed when the lambda is defined so that it has the same value that `x` had at that point in the loop. This means that the value of `n` will be `0` in the first lambda, `1` in the second, `2` in the third, and so on. Therefore each lambda will now return the correct result.
 
 ```pycon
 >>> squares[2]()
@@ -199,26 +54,283 @@ Here `n` is local to each function. Its default is evaluated when the lambda is 
 16
 ```
 
-The same rules apply to ordinary function definitions.
+Note that this behaviour is not peculiar to lambdas, but applies to regular functions too.
+
+<a id="section-3"></a>
+
+## Why are default values shared between objects?
+
+This type of bug commonly bites neophyte programmers. Consider this function.
+
+```text
+def foo(mydict={}):  # All calls share the same dictionary!
+    ... perform some computation ...
+    mydict[key] = value
+    return mydict
+```
+
+The first time you call this function, `mydict` contains a single item. The second time, `mydict` contains two items because when `foo()` begins executing, `mydict` starts out with an item already in it.
+
+It is often expected that a function call creates new objects for default values. This is not what happens. Default values are created exactly once, when the function is defined. If that object is changed, like the dictionary in this example, subsequent calls to the function will refer to this changed object.
+
+By definition, immutable objects such as numbers, strings, tuples, and `None`, are safe from change. Changes to mutable objects such as dictionaries, lists, and class instances can lead to confusion.
+
+Because of this feature, it is good programming practice to not use mutable objects as default values. Instead, use `None` as the default value and inside the function, check if the parameter is `None` and create a new list/dictionary/whatever if it is. For example, don't write.
+
+```text
+def foo(mydict={}):
+    ...
+```
+
+but.
+
+```text
+def foo(mydict=None):
+    if mydict is None:
+        mydict = {}  # Create a new local dictionary
+```
+
+<a id="section-4"></a>
+
+## How can I pass optional or keyword parameters from one function to another?
+
+Collect the arguments using the `*` and `**` specifiers in the function's parameter list; this gives you the positional arguments as a tuple and the keyword arguments as a dictionary. You can then pass these arguments when calling another function by using `*` and `**`.
+
+```text
+def f(x, *args, **kwargs):
+    ...
+    kwargs['width'] = '14.3c'
+    ...
+    g(x, *args, **kwargs)
+```
+
+<a id="section-5"></a>
+
+## What is the difference between arguments and parameters?
+
+`Parameters` are defined by the names that appear in a function definition, whereas `arguments` are the values actually passed to a function when calling it. Parameters define what `kind of arguments` a function can accept. For example, given the function definition.
+
+```text
+def func(foo, bar=None, **kwargs):
+    pass
+```
+
+*foo*, *bar* and *kwargs* are parameters of `func`. However, when calling `func`, for example.
+
+```text
+func(42, bar=314, extra=somevar)
+```
+
+the values `42`, `314`, and `somevar` are arguments.
+
+<a id="section-6"></a>
+
+## How do you make a higher order function in Python?
+
+You have two choices: you can use nested scopes or you can use callable objects. For example, suppose you wanted to define `linear(a,b)` which returns a function `f(x)` that computes the value `a*x+b`. Using nested scopes.
+
+```text
+def linear(a, b):
+    def result(x):
+        return a * x + b
+    return result
+```
+
+Or using a callable object.
+
+```text
+class linear:
+
+    def __init__(self, a, b):
+        self.a, self.b = a, b
+
+    def __call__(self, x):
+        return self.a * x + self.b
+```
+
+In both cases, .
+
+```text
+taxes = linear(0.3, 2)
+```
+
+gives a callable object where `taxes(10e6) == 0.3 * 10e6 + 2`.
+
+<a id="section-7"></a>
+
+## What's up with the comma operator's precedence?
+
+Comma is not an operator in Python. Consider this session.
+
+```pycon
+>>> "a" in "b", "a"
+(False, 'a')
+```
+
+Since the comma is not an operator, but a separator between expressions the above is evaluated as if you had entered.
+
+```text
+("a" in "b"), "a"
+```
+
+not.
+
+```text
+"a" in ("b", "a")
+```
+
+The same is true of the various assignment operators (`=`, `+=`, and so on). They are not truly operators but syntactic delimiters in assignment statements.
 
 <a id="section-8"></a>
 
-## What are negative indices?
+## Is there an equivalent of C's "?:" ternary operator?
 
-Nonnegative indices count from the start of a sequence, beginning at 0. Negative indices count from the end, beginning at -1. For positive `n` within the sequence, `seq[-n]` is equivalent to `seq[len(seq)-n]`. The slice `s[:-1]` omits the last character, for example a trailing newline.
+Yes, there is. The syntax is as follows.
+
+```text
+[on_true] if [expression] else [on_false]
+
+x, y = 50, 25
+small = x if x < y else y
+```
+
+Before this syntax was introduced in Python 2.5, a common idiom was to use logical operators.
+
+```text
+[expression] and [on_true] or [on_false]
+```
+
+However, this idiom is unsafe, as it can give wrong results when *on_true* has a false boolean value. Therefore, it is always better to use the `... if ... else ...` form.
 
 <a id="section-9"></a>
 
-## Why does -22 // 10 return -3?
+## How do I specify hexadecimal and octal integers?
 
-The sign of a nonzero remainder agrees with the divisor. Multiplying the quotient by the divisor and adding the remainder must recover the dividend.
+To specify an octal digit, precede the octal value with a zero, and then a lower or uppercase "o". For example, to set the variable "a" to the octal value "10" (8 in decimal), type.
 
 ```pycon
->>> i, j = -22, 10
->>> i // j, i % j
-(-3, 8)
->>> i == (i // j) * j + (i % j)
-True
+>>> a = 0o10
+>>> a
+8
 ```
 
-Floor division satisfies both requirements. Suppose the time is ten o’clock. What time was it 200 hours earlier on a twelve-hour clock? `-190 % 12` gives 2.
+Hexadecimal is just as easy. Simply precede the hexadecimal number with a zero, and then a lower or uppercase "x". Hexadecimal digits can be specified in lower or uppercase. For example, in the Python interpreter.
+
+```pycon
+>>> a = 0xa5
+>>> a
+165
+>>> b = 0XB2
+>>> b
+178
+```
+
+<a id="section-10"></a>
+
+## Why does -22 // 10 return -3?
+
+It's primarily driven by the desire that `i % j` have the same sign as `j`. If you want that, and also want.
+
+```text
+i == (i // j) * j + (i % j)
+```
+
+then integer division has to return the floor. C also requires that identity to hold, and then compilers that truncate `i // j` need to make `i % j` have the same sign as `i`.
+
+There are few real use cases for `i % j` when `j` is negative. When `j` is positive, there are many, and in virtually all of them it's more useful for `i % j` to be `>= 0`. If the clock says 10 now, what did it say 200 hours ago? `-190 % 12 == 2` is useful; `-190 % 12 == -10` is a bug waiting to bite.
+
+<a id="section-11"></a>
+
+## How do I convert a string to a number?
+
+For integers, use the built-in `int` type constructor, for example, `int('144') == 144`. Similarly, `float` converts to a floating-point number, for example, `float('144') == 144.0`.
+
+By default, these interpret the number as decimal, so that `int('0144') == 144` holds true, and `int('0x144')` raises `ValueError`. `int(string, base)` takes the base to convert from as a second optional argument, so `int( '0x144', 16) == 324`. If the base is specified as 0, the number is interpreted using Python's rules: a leading '0o' indicates octal, and '0x' indicates a hex number.
+
+<a id="section-12"></a>
+
+## How do I convert between tuples and lists?
+
+The type constructor `tuple(seq)` converts any sequence (actually, any iterable) into a tuple with the same items in the same order.
+
+For example, `tuple([1, 2, 3])` yields `(1, 2, 3)` and `tuple('abc')` yields `('a', 'b', 'c')`. If the argument is a tuple, it does not make a copy but returns the same object, so it is cheap to call `tuple` when you aren't sure that an object is already a tuple.
+
+The type constructor `list(seq)` converts any sequence or iterable into a list with the same items in the same order. For example, `list((1, 2, 3))` yields `[1, 2, 3]` and `list('abc')` yields `['a', 'b', 'c']`. If the argument is a list, it makes a copy just like `seq[:]` would.
+
+<a id="section-13"></a>
+
+## What's a negative index?
+
+Python sequences are indexed with positive numbers and negative numbers. For positive numbers 0 is the first index 1 is the second index and so forth. For negative indices -1 is the last index and -2 is the penultimate (next to last) index and so forth. Think of `seq[-n]` as the same as `seq[len(seq)-n]`.
+
+Using negative indices can be very convenient. For example `S[:-1]` is all of the string except for its last character, which is useful for removing the trailing newline from a string.
+
+<a id="section-14"></a>
+
+## How do I create a multidimensional list?
+
+You probably tried to make a multidimensional array like this.
+
+```pycon
+>>> A = [[None] * 2] * 3
+```
+
+This looks correct if you print it:
+
+```pycon
+>>> A
+[[None, None], [None, None], [None, None]]
+```
+
+But when you assign a value, it shows up in multiple places:
+
+```pycon
+>>> A[0][0] = 5
+>>> A
+[[5, None], [5, None], [5, None]]
+```
+
+The reason is that replicating a list with `*` doesn't create copies, it only creates references to the existing objects. The `*3` creates a list containing 3 references to the same list of length two. Changes to one row will show in all rows, which is almost certainly not what you want.
+
+The suggested approach is to create a list of the desired length first and then fill in each element with a newly created list.
+
+```text
+A = [None] * 3
+for i in range(3):
+    A[i] = [None] * 2
+```
+
+This generates a list containing 3 different lists of length two. You can also use a list comprehension.
+
+```text
+w, h = 2, 3
+A = [[None] * w for i in range(h)]
+```
+
+<a id="section-15"></a>
+
+## What is a class?
+
+A class is the particular object type created by executing a class statement. Class objects are used as templates to create instance objects, which embody both the data (attributes) and code (methods) specific to a datatype.
+
+A class can be based on one or more other classes, called its base class(es). It then inherits the attributes and methods of its base classes. This allows an object model to be successively refined by inheritance. You might have a generic `Mailbox` class that provides basic accessor methods for a mailbox, and subclasses such as `MboxMailbox`, `MaildirMailbox`, `OutlookMailbox` that handle various specific mailbox formats.
+
+<a id="section-16"></a>
+
+## What is a method?
+
+A method is a function on some object `x` that you normally call as `x.name(arguments...)`. Methods are defined as functions inside the class definition.
+
+```text
+class C:
+    def meth(self, arg):
+        return arg * 2 + self.attribute
+```
+
+<a id="section-17"></a>
+
+## What is self?
+
+Self is merely a conventional name for the first argument of a method. A method defined as `meth(self, a, b, c)` should be called as `x.meth(a, b, c)` for some instance `x` of the class in which the definition occurs; the called method will think it is called as `meth(x, a, b, c)`.
+
+See [Why must self be used explicitly?](python-faq-design.en.md#section-3).

@@ -2,6 +2,7 @@
 #include "emu98/runtime.hpp"
 #include "emu98/sd_catalog.hpp"
 #include <QTimer>
+#include <QElapsedTimer>
 #include <QWidget>
 #include <QStringList>
 
@@ -68,6 +69,8 @@ class StoragePanel final : public QWidget {
     void import_sd_root();
     void handle_file_drop(QDropEvent& event, const QPoint& global, bool commit);
     void clear_file_drop_target();
+    void track_file_drag(const QDropEvent& event);
+    void end_file_drag();
     bool busy() const;
 
   protected:
@@ -104,6 +107,9 @@ class StoragePanel final : public QWidget {
     u64 catalog_revision_ = 0;
     bool refresh_pending_ = false;
     bool catalog_stale_ = false;
+    QElapsedTimer main_checked_;
+    std::optional<std::future<std::vector<StorageFile>>> main_probe_;
+    void check_main_memory(const RuntimeObservation& state);
     void update_refresh_indicator();
     QString sd_filename_;
     CapacityChart* capacity_chart_ = nullptr;
@@ -125,6 +131,9 @@ class StoragePanel final : public QWidget {
     QAction* optimize_ = nullptr;
     QAction* mount_ = nullptr;
     QTimer timer_;
+    QTimer drag_timer_;
+    QStringList drag_paths_;
+    std::optional<QPoint> drag_position_;
     struct Inspection {
         std::optional<StorageCatalog> internal;
         std::vector<StorageFile> main_files;

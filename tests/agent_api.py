@@ -219,6 +219,10 @@ def verify(exe: Path, rom: Path) -> None:
         require(calc.status()["cycles"] == 2, "Explicit snapshot replacement")
         picture = rom.parent / "captured image.png"
         picture.write_bytes(b"old")
+        for extension in ("pbm", "raw", "PNG"):
+            target = rom.parent / f"encoded.{extension}"
+            calc.screenshot(target, replace=True)
+            require(target.read_bytes() == calc.capture(extension.lower()), "LCD file encoding")
         calc.screenshot(picture, replace=True)
         require(picture.read_bytes().startswith(b"\x89PNG"), "Explicit screenshot replacement")
         require(not (rom.parent / "export.bin").exists(), "Refused storage export has no output")

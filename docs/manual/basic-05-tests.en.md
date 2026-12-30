@@ -1,35 +1,13 @@
-# 5. Conditional execution
+# 4. Conditional statements
 
-A condition determines whether to execute a statement or a group of statements. Comparisons produce numbers, so a program can store the result of a comparison or use it in another expression.
-
-## Truth values
-
-The comparisons `=`, `≠`, `<`, `>`, `≤` and `≥` yield 1 for true and 0 for false. In a numeric condition zero is false and every other value is true. `A=3` compares two values. To change A, write `3→A`.
-
-| Expression | True when |
-| --- | --- |
-| `Not (A=0)` | A is nonzero |
-| `(A≥0) And (A≤1)` | A lies in the closed interval [0, 1] |
-| `(A<0) Or (A>1)` | A lies outside that interval |
-| `(A=0) Xor (B=0)` | Exactly one of A and B is zero |
-
-## Guarding one statement
+## If, Then and Else
 
 ```text
-guard ::= expression "⇒" statement
+if_stmt ::= "If" expression sep "Then" suite
+            [sep "Else" suite] sep "IfEnd"
 ```
 
-`A<0⇒0→A:B+1→B` replaces a negative A with zero. B increases by one in either case, since the colon ends the guarded statement. A newline or display separator also ends it.
-
-## If
-
-```text
-if_stmt ::= "If" expression sep "Then" suite [sep "Else" suite] sep "IfEnd"
-```
-
-The expression after `If` is evaluated once on entry. A true result selects the `Then` branch and a false result selects the `Else` branch. When `Else` is omitted a false result continues after `IfEnd`. Each nested `If` has its own `IfEnd`.
-
-This program puts the smaller input in A and the larger in B. The three assignments needed for the exchange belong to the same branch.
+The condition is evaluated once on entry. A true condition selects the suite after `Then` and a false one selects the suite after `Else`. When `Else` is omitted and the test fails, execution continues after `IfEnd`.
 
 ```basic
 ?→A
@@ -39,11 +17,27 @@ Then A→T
 B→A
 T→B
 IfEnd
-A◢
-B◢
+B-A◢
 ```
 
-## Evaluating an expression only in its domain
+The variables are exchanged if A exceeds B. Even if the second assignment makes `A>B` false, the third still executes. On exit B holds the larger value and the difference is nonnegative.
+
+## Nesting
+
+Each `If` has its own `IfEnd`. An inner selection is evaluated only on entering the enclosing branch.
+
+```basic
+?→A
+If A=0
+Then "ZERO"
+Else If A>0
+Then "POSITIVE"
+Else "NEGATIVE"
+IfEnd
+IfEnd
+```
+
+Put an expression with a restricted domain in the appropriate branch. For example, handle a zero input before taking a reciprocal.
 
 ```basic
 ?→A
@@ -52,5 +46,3 @@ Then "UNDEFINED"
 Else 1÷A◢
 IfEnd
 ```
-
-When A is zero the reciprocal is never evaluated. Placing the division inside `Else` expresses the precondition for that calculation. The same construction can check an index before reading a [list element](basic-10-arrays.en.md).

@@ -38,6 +38,7 @@ class DebugWorkspace {
     std::vector<QDockWidget*> panels() const;
     void update_available();
     void refresh_on_stop();
+    void run_test(const QString& source);
     std::size_t python_frame_depth() const;
     void set_busy(bool busy);
     void retranslate();
@@ -140,6 +141,5 @@ class DebugWorkspace {
     void set_trace();
     void edit_timer();
     void edit_port();
-    void run_test();
 };
 } // namespace emu98::desktop

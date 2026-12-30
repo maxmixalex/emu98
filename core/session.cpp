@@ -158,8 +158,41 @@ void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
     machine().configure_file_sd(std::move(image));
     ++media_generation_;
 }
+namespace {
+// Keep host edits in the same sector as the temporary name. Restoring a
+// newly occupied directory end marker to zero could hide new files after
+// it, so retire that slot as deleted and keep its new end marker intact.
+void restore_mount_label(std::span<u8> block, std::span<const u8> old, std::span<const u8> staged) {
+    for (const auto offset : {43u, 71u}) {
+        if (old[offset - 5] == 0x29 &&
+            !std::ranges::equal(old.subspan(offset, 11), staged.subspan(offset, 11)) &&
+            std::ranges::equal(old.first(offset), staged.first(offset)) &&
+            std::ranges::equal(old.subspan(offset + 11), staged.subspan(offset + 11))) {
+            if (std::ranges::equal(block.subspan(offset, 11), staged.subspan(offset, 11)))
+                std::ranges::copy(old.subspan(offset, 11), block.subspan(offset).begin());
+            return;
+        }
+    }
+    for (std::size_t pos = 0; pos < 512; pos += 32) {
+        const auto entry = staged.subspan(pos, 32);
+        auto row = block.subspan(pos, 32);
+        if (entry[11] != 8 || entry.front() == 0 || entry.front() == 0xe5 ||
+            std::ranges::equal(entry, old.subspan(pos, 32)) ||
+            !std::ranges::equal(row.first(12), entry.first(12)))
+            continue;
+        std::ranges::copy(old.subspan(pos, 32), row.begin());
+        if (!row.front())
+            row.front() = 0xe5;
+    }
+}
+} // namespace
+
 bool Session::apply_sd_mount(const std::filesystem::path& path, u64 generation,
                              const std::string& digest) {
+    return apply_sd_mount(path, generation, digest, {});
+}
+bool Session::apply_sd_mount(const std::filesystem::path& path, u64 generation,
+                             const std::string& digest, const SdSectorChanges& mount_labels) {
     auto& m = machine();
     require_legacy_storage(m);
     if (!m.sd_ || !m.sd_->present() || !m.sd_->writable() || m.sd_->busy() || m.serial_attached() ||
@@ -176,6 +209,7 @@ bool Session::apply_sd_mount(const std::filesystem::path& path, u64 generation,
     // Stream the logical disk. Only changed sectors and their rollback data
     // must be resident, even for a multi-gigabyte card.
     SdSectorChanges changes;
+    bool modified = false;
     constexpr std::size_t chunk = 1024 * 1024;
     std::vector<u8> before(chunk), after(chunk);
     for (u64 offset = 0; offset < original.capacity(); offset += chunk) {
@@ -184,13 +218,20 @@ bool Session::apply_sd_mount(const std::filesystem::path& path, u64 generation,
         if (before == after)
             continue;
         for (std::size_t index = 0; index < chunk; index += 512) {
-            const auto block = std::span(after).subspan(index, 512);
-            if (std::ranges::equal(block, std::span(before).subspan(index, 512)))
-                continue;
-            std::ranges::copy(block, changes[(offset + index) / 512].begin());
+            const auto lba = (offset + index) / 512;
+            const auto old = std::span(before).subspan(index, 512);
+            auto block = std::span(after).subspan(index, 512);
+            if (const auto it = mount_labels.find(lba); it != mount_labels.end()) {
+                const auto staged = std::span(it->second);
+                modified |= !std::ranges::equal(block, staged);
+                restore_mount_label(block, old, staged);
+            } else if (!std::ranges::equal(block, old))
+                modified = true;
+            if (!std::ranges::equal(block, old))
+                std::ranges::copy(block, changes[lba].begin());
         }
     }
-    if (changes.empty())
+    if (!modified || changes.empty())
         return false;
     original.apply_media_changes(changes);
     ++media_generation_;
@@ -360,9 +401,15 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory,
                              const std::function<void(std::size_t)>& progress,
                              std::span<const std::string> replace_existing) {
+    import_storage(files, directory, progress, replace_existing, {});
+}
+void Session::import_storage(std::span<const StorageFile> files, std::string_view directory,
+                             const std::function<void(std::size_t)>& progress,
+                             std::span<const std::string> replace_existing,
+                             const std::function<bool()>& cancelled) {
     if (!machine().uses_usb_mass_storage())
         detail::validate_storage_import(files, directory, native_storage_capacity);
-    import_storage_files(files, directory, progress, {}, replace_existing);
+    import_storage_files(files, directory, progress, cancelled, replace_existing);
 }
 void Session::import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                                    const std::function<void(std::size_t)>& progress,

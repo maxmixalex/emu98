@@ -1,20 +1,41 @@
-# Frequently asked questions
+# Python Frequently Asked Questions
 
-<a id="section-1"></a>
+- [General Python FAQ](python-faq-general.en.md)
+  - [What is Python?](python-faq-general.en.md#section-1)
+  - [What is the Python Software Foundation?](python-faq-general.en.md#section-2)
+  - [What is Python good for?](python-faq-general.en.md#section-3)
+  - [Why is it called Python?](python-faq-general.en.md#section-4)
+  - [Do I have to like "Monty Python's Flying Circus"?](python-faq-general.en.md#section-5)
 
-## What does an error message tell me?
+- [Programming FAQ](python-faq-code.en.md)
+  - [What are the rules for local and global variables in Python?](python-faq-code.en.md#section-1)
+  - [Why do lambdas defined in a loop with different values all return the same result?](python-faq-code.en.md#section-2)
+  - [Why are default values shared between objects?](python-faq-code.en.md#section-3)
+  - [How can I pass optional or keyword parameters from one function to another?](python-faq-code.en.md#section-4)
+  - [What is the difference between arguments and parameters?](python-faq-code.en.md#section-5)
+  - [How do you make a higher order function in Python?](python-faq-code.en.md#section-6)
+  - [What's up with the comma operator's precedence?](python-faq-code.en.md#section-7)
+  - [Is there an equivalent of C's "?:" ternary operator?](python-faq-code.en.md#section-8)
+  - [How do I specify hexadecimal and octal integers?](python-faq-code.en.md#section-9)
+  - [Why does -22 // 10 return -3?](python-faq-code.en.md#section-10)
+  - [How do I convert a string to a number?](python-faq-code.en.md#section-11)
+  - [How do I convert between tuples and lists?](python-faq-code.en.md#section-12)
+  - [What's a negative index?](python-faq-code.en.md#section-13)
+  - [How do I create a multidimensional list?](python-faq-code.en.md#section-14)
+  - [What is a class?](python-faq-code.en.md#section-15)
+  - [What is a method?](python-faq-code.en.md#section-16)
+  - [What is self?](python-faq-code.en.md#section-17)
 
-An import can execute quite a bit of code. Suppose `main.py` starts with `import table`, and one of the values in a table in `table.py` comes from `int("1.5")`. The traceback in the shell leads through two files and ends in `ValueError`. The calculator has already found `table.py`. The failure is in reading a string containing a decimal point as an integer. Changing directories or renaming the file will not help.
-
-The same `import table` may raise `ImportError`. A last source location on the import in `main.py` suggests a missing `table` module. A location on `import units` in `table.py` points instead to a missing `units`. There is a further step in `from table import rate`. After initialization the interpreter must fetch `rate` from the module. Defining only `RATE` will cause that step to fail.
-
-A `SyntaxError` occurs while the interpreter is still reading the program. The indicated token is often the first one that cannot follow what came before. A closing parenthesis missing from the end of one line may make an assignment on the next look like a function argument. See [syntax errors](python-terrors.en.md#section-1) and [exception propagation](python-09-errors.en.md#section-3).
-
-<a id="section-2"></a>
-
-## Where to start
-
-File and execution questions cover the file list, editor and shell. Programming questions address data representation, names, return values and iteration. For a program that imports and plots on another calculator or computer but fails on this one, see the group on models and tools.
+- [Design and History FAQ](python-faq-design.en.md)
+  - [Why does Python use indentation for grouping of statements?](python-faq-design.en.md#section-1)
+  - [Why are Python strings immutable?](python-faq-design.en.md#section-2)
+  - [Why must 'self' be used explicitly in method definitions and calls?](python-faq-design.en.md#section-3)
+  - [Why is join() a string method instead of a list or tuple method?](python-faq-design.en.md#section-4)
+  - [Why can't lambda expressions contain statements?](python-faq-design.en.md#section-5)
+  - [Why are there separate tuple and list data types?](python-faq-design.en.md#section-6)
+  - [Why doesn't list.sort() return the sorted list?](python-faq-design.en.md#section-7)
+  - [Why are colons required for the if/while/def/class statements?](python-faq-design.en.md#section-8)
+  - [Why does Python allow commas at the end of lists and tuples?](python-faq-design.en.md#section-9)
 
 - [Files and execution FAQ](python-faq-files.en.md)
   - [Why does a stored file not appear in PYTHON?](python-faq-files.en.md#section-1)
@@ -22,17 +43,7 @@ File and execution questions cover the file list, editor and shell. Programming 
   - [Why does indentation fail after a transfer?](python-faq-files.en.md#section-3)
   - [Why does an edited module still return the old result?](python-faq-files.en.md#section-4)
   - [Why do function definitions produce no output?](python-faq-files.en.md#section-5)
-
-- [Programming FAQ](python-faq-code.en.md)
-  - [Why does adding 3 to an input of 12 fail?](python-faq-code.en.md#section-1)
-  - [Why does changing one cell change an entire column?](python-faq-code.en.md#section-2)
-  - [Why did sorting leave my variable equal to None?](python-faq-code.en.md#section-3)
-  - [Why does a second iteration yield no values?](python-faq-code.en.md#section-4)
-  - [Why do default arguments retain values between calls?](python-faq-code.en.md#section-5)
-  - [Why is a decimal result slightly different from the expected value?](python-faq-code.en.md#section-6)
-  - [Why do lambdas defined in a loop all return the same result?](python-faq-code.en.md#section-7)
-  - [What are negative indices?](python-faq-code.en.md#section-8)
-  - [Why does -22 // 10 return -3?](python-faq-code.en.md#section-9)
+  - [What does an error message tell me?](python-faq-files.en.md#section-6)
 
 - [Calculator, graphics and tools FAQ](python-faq-model.en.md)
   - [Why does importing turtle or pyplot fail?](python-faq-model.en.md#section-1)

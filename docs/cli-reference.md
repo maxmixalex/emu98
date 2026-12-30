@@ -164,7 +164,7 @@ status
 shot result.pbm
 ```
 
-`status` returns JSON including registers, PC, SR, model cycles, interrupts, exceptions, and unknown MMIO counts. Output frames are 128×64 MSB-first, 16 bytes per row; `shot` writes PBM. `down`, `up`, `release-all`, `break`, `clear-break`, `peek ADDRESS WIDTH`, `flash-save PATH` and `wait CYCLES` are also supported. `step N` currently advances N model cycles rather than exactly N retired instructions. Close stdin to terminate. Existing output files are not overwritten. Faults are reported as JSON to stderr with nonzero exit status; `--strict-mmio` turns otherwise recorded unknown MMIO accesses into faults. Strict mode is not yet a complete boot mode.
+`status` returns JSON including registers, PC, SR, model cycles, interrupts, exceptions, and unknown MMIO counts. For `--frame`, `frame` and `shot`, the suffix selects the output format. Use `.png` for PNG, `.pbm` for binary PBM or `.raw` and `.bin` for 128×64 pixels packed MSB-first, 16 bytes per row. Unknown extensions are rejected. CLI replay is a line-oriented command stream separate from e98 BASIC files. `down`, `up`, `release-all`, `break`, `clear-break`, `peek ADDRESS WIDTH`, `flash-save PATH` and `wait CYCLES` are also supported. `step N` currently advances N model cycles rather than exactly N retired instructions. Close stdin to terminate. Existing output files are not overwritten. Faults are reported as JSON to stderr with nonzero exit status; `--strict-mmio` turns otherwise recorded unknown MMIO accesses into faults. Strict mode is not yet a complete boot mode.
 
 ## Virtual storage and I/O
 

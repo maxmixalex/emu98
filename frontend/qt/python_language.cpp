@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QUrl>
+#include <set>
 namespace emu98::desktop {
 namespace {
 using Obj = QJsonObject;
@@ -166,6 +167,60 @@ QString as_text(const QJsonValue& value) {
         .replace("&amp;", "&")
         .replace("\\_", "_")
         .trimmed();
+}
+// ty intentionally omits hints for obvious literal assignments. Use its
+// semantic tokens to recover the type of a simple unannotated binding without
+// changing ty's flow-sensitive types at uses or its own inferred hints.
+struct LiteralBinding {
+    int row, column, end;
+    QString type;
+};
+std::vector<LiteralBinding> literal_bindings(const QStringList& legend, const Array& tokens,
+                                             const QString& source) {
+    std::vector<LiteralBinding> result;
+    const auto lines = QStringView(source).split('\n');
+    int row = 0, col = 0;
+    for (qsizetype i = 0; i + 9 < tokens.size(); i += 5) {
+        row += tokens[i].toInt();
+        col = (tokens[i].toInt() ? 0 : col) + tokens[i + 1].toInt();
+        if (legend.value(tokens[i + 3].toInt()) != "variable" || tokens[i + 5].toInt())
+            continue;
+        const auto text = lines.value(row);
+        const int end = col + tokens[i + 2].toInt();
+        const int start = col + tokens[i + 6].toInt();
+        const int size = tokens[i + 7].toInt();
+        if (start < end || start + size > text.size() || !text.left(col).trimmed().isEmpty())
+            continue;
+        const auto gap = text.mid(end, start - end).toString().simplified();
+        const auto rest = text.mid(start + size).trimmed();
+        if (!gap.startsWith('=') || (!rest.isEmpty() && !rest.startsWith('#')))
+            continue;
+        const auto literal = text.mid(start, size);
+        const auto kind = legend.value(tokens[i + 8].toInt());
+        QString type;
+        if (kind == "number") {
+            const auto sign = gap.mid(1).trimmed();
+            if (!sign.isEmpty() && sign != "+" && sign != "-")
+                continue;
+            const auto value = literal.toString().toLower();
+            if (value.endsWith('j'))
+                type = "complex";
+            else if (!value.startsWith("0x") && (value.contains('.') || value.contains('e')))
+                type = "float";
+            else
+                type = "int";
+        } else if (gap != "=")
+            continue;
+        else if (kind == "string") {
+            const auto prefix = literal.left(2).toString().toLower();
+            type = prefix.startsWith('b') || prefix == "rb" ? "bytes" : "str";
+        } else if (literal == u"True" || literal == u"False")
+            type = "bool";
+        else
+            continue;
+        result.push_back({row, col, end, type});
+    }
+    return result;
 }
 // Normalize ty's semantic token legend to the editor's language-independent roles.
 Obj semantic(const QStringList& legend, const Array& data, const QString& source,
@@ -688,7 +743,26 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
                       {"character", int(source.size() - source.lastIndexOf('\n') - 1)}};
         const Obj whole{{"start", Obj{{"line", 0}, {"character", 0}}}, {"end", end}};
         params["range"] = pos.contains("start") && pos.contains("end") ? pos : whole;
-        return rpc("textDocument/inlayHint", params);
+        auto hints = rpc("textDocument/inlayHint", params).toArray();
+        const auto point = [](const QJsonValue& p) {
+            return std::pair{p["line"].toInt(), p["character"].toInt()};
+        };
+        const auto from = point(params.value("range")["start"]);
+        const auto until = point(params.value("range")["end"]);
+        std::set<std::pair<int, int>> seen;
+        for (const QJsonValue hint : std::as_const(hints))
+            if (hint["kind"].toInt() == 1)
+                seen.insert(point(hint["position"]));
+        const auto tokens = raw_tokens(params["textDocument"].toObject());
+        for (const auto& binding : literal_bindings(legend_, tokens, source)) {
+            const auto at = std::pair{binding.row, binding.end};
+            if (at < from || at >= until || seen.contains(at))
+                continue;
+            hints.append(Obj{{"position", Obj{{"line", binding.row}, {"character", binding.end}}},
+                             {"kind", 1},
+                             {"label", ": " + binding.type}});
+        }
+        return hints;
     }
     if (!pos.isEmpty() && method != "semanticTokens/full" && method != "diagnostic" &&
         method != "documentSymbol")
@@ -1061,7 +1135,16 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
             if (hint.signature.endsWith(" -> Unknown"))
                 apply_result(hint.signature, return_at(params));
             doc.remove(0, code.capturedLength());
-            if (!hint.signature.contains(name) && !name.isEmpty())
+            const bool literal = hint.signature.startsWith("Literal[");
+            if (literal && !name.isEmpty()) {
+                const auto tokens = raw_tokens(params["textDocument"].toObject());
+                for (const auto& binding : literal_bindings(legend_, tokens, sources_.value(uri)))
+                    if (binding.row == line && col >= binding.column && col <= binding.end) {
+                        hint.signature = binding.type;
+                        break;
+                    }
+            }
+            if (!name.isEmpty() && (literal || !hint.signature.contains(name)))
                 hint.signature = name + " : " + hint.signature;
         }
         if (code.hasMatch() && !native && !hint.description.isEmpty()) {

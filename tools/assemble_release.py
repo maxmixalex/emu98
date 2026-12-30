@@ -84,7 +84,7 @@ def verify_windows(windows: Path) -> None:
         "data/hotkey/fx-fd10.e98hotkey",
         "data/lcds/01-classic-green.e98lcd",
         "data/skins/fx9860gii.e98skin",
-        "data/macro/01-examination.e98macro",
+        "data/macro/01-examination.e98bas",
         "LICENSE",
     ):
         require((windows / name).is_file(), f"Missing Windows package file: {name}")

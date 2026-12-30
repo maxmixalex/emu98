@@ -1,55 +1,36 @@
-# 8. Subprograms and termination
+# 7. Program calls and termination
 
 ```text
-call   ::= "Prog" quoted_name
-exit   ::= "Return" | "Stop"
+call ::= "Prog" quoted_name
+exit ::= "Return" | "Stop"
 ```
 
-| Command | Next instruction |
-| --- | --- |
-| `Prog "AREA"` | First statement of AREA in main memory. |
-| `Return` | After Prog in the caller. In the main program this ends the run. |
-| `Stop` | End the entire run at any call depth. |
+## Prog
 
-## Passing values in variables
+`Prog` saves the continuation point and starts the named program. Its quoted name is looked up in the PROGRAM group of main memory. There is no formal parameter list. The caller and callee exchange data through shared storage.
 
-Prog takes a quoted program name. Here A carries the radius and S carries the resulting area. First save this subprogram as **AREA** and send it to main memory.
+Save these two lines as `DIST`. The inputs are X and Y. The result in D is the distance from the origin.
 
 ```basic
-π×A²→S
+(X²+Y²)^(1÷2)→D
 Return
 ```
 
-Create the caller as a separate program. Enter 2 to display the value of 4π.
+Save the caller as a separate program. Both calls use D, so copy the first result to T.
 
 ```basic
-?→A
-Prog "AREA"
-S◢
+3→X:4→Y
+Prog "DIST"
+D→T
+5→X:12→Y
+Prog "DIST"
+D-T◢
 ```
 
-Reaching the end of a subprogram also returns. All calls share variables. Reusing a caller's counter changes its loop. For Go ERROR, check the [name encoding](basic-02-tokens.en.md).
+The two distances are 5 and 13. The difference is 8. X, Y and D retain their values from the last call.
 
-## Calls and returns
+## Return and Stop
 
-A call to `Prog` saves the position following the call and begins at the first statement of the named program. Reaching its end or executing `Return` resumes at the saved position. A subprogram can in turn call another program.
+Executing `Return` or reaching the end of a called program resumes the caller at its next statement. `Stop` terminates the entire run. `Goto` transfers control within one program and cannot return to the caller.
 
-Suppose RING needs the area between circles of outer radius A and inner radius B. Use AREA twice, saving the first result before making the second call.
-
-```basic
-"OUTER"?→A
-"INNER"?→B
-Prog "AREA"
-S→T
-B→A
-Prog "AREA"
-T-S◢
-```
-
-With inputs 5 and 3, the first call sets S to 25π and the second sets S to 9π. T preserves the first result, so the program displays the numerical value of 16π. A now holds the inner radius. Save the outer radius before `B→A` if a later calculation needs it.
-
-## Nesting and shared variables
-
-Calls can be nested ten levels deep. The two calls to AREA use the same level because the first has returned before the second begins. Calling the main program again with `Prog` consumes another level and repeated calls eventually raise Nesting ERROR. Use `Return` to go back one level.
-
-Changes to variables, lists, matrices and display settings survive a return. In particular, avoid overwriting an active [loop variable](basic-06-loops.en.md#for) in a subprogram.
+Calls may nest up to 10 levels deep. Two successive calls to `DIST` use only one level. Calling the caller again with `Prog` adds a level each time and can lead to Nesting ERROR.

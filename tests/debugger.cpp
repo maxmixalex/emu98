@@ -132,6 +132,9 @@ void data_watchpoints() {
                 m.watchpoint_hit() ==
                     WatchpointHit{0xa0000000, ram, 4, 0x12345678, WatchAccess::write},
             "Overlapping write watchpoint stops after completed instruction");
+    m.remove_watchpoint(1);
+    require(m.watchpoint_hit() == WatchpointHit{0xa0000000, ram, 4, 0x12345678, WatchAccess::write},
+            "Removing an unrelated watchpoint preserves the hit");
     session.run(100);
     require(m.cpu.cycles == 1, "Watchpoint hit is latched until resume");
     m.clear_watchpoints();
@@ -637,15 +640,29 @@ void debugger_tools() {
     m.cpu.r[0] = 0x12345678;
     m.cpu.r[1] = ram;
     const auto before_test = session.save_snapshot();
-    const auto result =
-        run_debug_test(session, "run 2\nassert-reg R2 12345678\nassert-mem 88001000 12345678\n");
+    const auto run = [&](std::vector<TestStep> steps, bool cancel = false) {
+        std::size_t i = 0;
+        return run_debug_test(
+            session.fork(),
+            [&](const Machine&) -> std::optional<TestStep> {
+                if (i == steps.size())
+                    return {};
+                return steps[i++];
+            },
+            [cancel] { return cancel; });
+    };
+    using Op = TestStep::Op;
+    const auto result = run({{Op::run, 1, 2},
+                             {Op::reg, 2, 0, {"R2", "12345678"}},
+                             {Op::memory, 3, 0, {"88001000", "12345678"}}});
     require(result.passed && result.assertions == 2 && session.save_snapshot() == before_test,
             "Autotester runs real guest instructions on isolated state");
-    require(!run_debug_test(session, "assert-reg R0 0").passed,
-            "Autotester reports assertion failure");
-    require(!run_debug_test(session, "run 200000001").passed, "Autotester bounds guest work");
-    require(run_debug_test(session, "run 1", [] { return true; }).cancelled,
-            "Autotester cancellation");
+    const auto mismatch = run({{Op::reg, 5, 0, {"R0", "0"}}});
+    require(!mismatch.passed && mismatch.line == 5 && mismatch.expected == "0" &&
+                mismatch.actual == "12345678",
+            "Autotester reports the actual value from the isolated machine");
+    require(!run({{Op::run, 1, 200000001}}).passed, "Autotester bounds guest work");
+    require(run({{Op::run, 1, 1}}, true).cancelled, "Autotester cancellation");
     m.configure_trace(true, true);
     // CPU writes and reads a real timer register; host reads are excluded.
     m.cpu.r[1] = 0xa449000c;
@@ -819,6 +836,12 @@ int main() {
         require(session.baseline_identity().sha256 == identity.sha256,
                 "Session exposes the original baseline identity");
         auto& m = session.machine();
+        m.write(0x88000000, 4, 0xf800b107);
+        m.write(0x88000004, 2, 0x0009);
+        const auto packet = inspect_disassembly(m, 0x88000000, 2);
+        require(packet[0].text == "padd x0,y0,a0" && packet[1].address == 0x88000004 &&
+                    packet[1].text == "nop",
+                "One DSP packet consumes both halfwords");
         m.add_breakpoint(0xa0000004);
         m.add_breakpoint(0xa0000000);
         m.add_breakpoint(0xa0000004);

@@ -336,6 +336,9 @@ SerialRuntimeLink::SerialRuntimeLink(SessionRuntime& left, SessionRuntime& right
         throw Fault("Pause both unlinked runtimes before connecting");
     const auto& a = left_.session_.machine();
     const auto& b = right_.session_.machine();
+    if (!a.debug_freezes().empty() || !b.debug_freezes().empty())
+        throw Fault(!a.debug_freezes().empty() ? "Clear frozen values on the left calculator"
+                                               : "Clear frozen values on the right calculator");
     if (a.serial_attached() || b.serial_attached() || a.has_debug_stops() || b.has_debug_stops())
         throw Fault("Virtual cable requires unplugged peers with no breakpoints");
     pair_clock_.emplace(a.profile.model_ips, b.profile.model_ips, a.cpu.cycles, b.cpu.cycles);

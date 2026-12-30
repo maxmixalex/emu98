@@ -84,6 +84,27 @@ int main() {
         fails([&] { cache.write(0x0000000c, 4, 0x00800000); });
         check(cache.nor_status()->rejected == 2 && std::ranges::equal(cache.flash_image(), rom),
               "Uncached and write-through stores obey NOR command checks");
+        // Force eviction with four other physical tags in the same set.
+        // The chip observes bus commands, not a direct store into the array.
+        const auto evict = [](Machine& guest, u32 address) {
+            for (u32 i = 1; i <= 4; ++i)
+                (void)guest.read(address + i * 0x2000, 2);
+        };
+        Machine evicted(rom);
+        for (auto* target : {&cache, &evicted}) {
+            target->write(0xff00001c, 4, 0x0d);
+            target->write(a - 0x20000000, 4, 0x12345678);
+            evict(*target, a - 0x20000000);
+            check(target->read(a - 0x20000000, 4) == 0xffffffff &&
+                      std::ranges::equal(target->flash_image(), rom),
+                  "Dirty NOR eviction without unlock completes without programming");
+        }
+        check(cache.nor_status()->rejected == 18, "Decode all sixteen x16 writeback cycles");
+        evicted.write(a - 0x20000000, 4, 0x56781234);
+        unlock(evicted);
+        evicted.write(0xa0000aaa, 2, 0xa0);
+        evict(evicted, a - 0x20000000);
+        check(evicted.peek(a, 4) == 0x5678ffff, "An armed x16 program consumes only one beat");
         Machine m(rom, false, profile);
         loop(m);
         program(m, a, 0x00f0);

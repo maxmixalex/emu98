@@ -3,6 +3,7 @@
 #include "debug_workspace.hpp"
 #include "python_project.hpp"
 #include "guest_task.hpp"
+#include "macro_script.hpp"
 #include "workbench.hpp"
 #include "localization.hpp"
 #include "emu98/disassembly.hpp"
@@ -863,13 +864,13 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     auto* test_layout = page(tester_);
     label(test_layout, "Tests run on an isolated copy of the current session.");
     script_ = text_view(test_layout, "debug-test-script");
-    script_->setReadOnly(false);
-    script_->setPlaceholderText(
-        QStringLiteral("# run <cycles>\n# tap/down/up <key>\n# assert-reg PC A0000000\n# "
-                       "assert-mem 88000000 1234\n# assert-lcd <sha256>"));
+    script_->setReadOnly(true);
+    script_->setPlaceholderText(QStringLiteral("e98 BASIC"));
     auto* test_row = new QHBoxLayout;
     test_layout->addLayout(test_row);
     auto* open_test = button(test_row, "Open test…");
+    auto* create_test = button(test_row, "New…", "debug-new-test");
+    auto* edit_test = button(test_row, "Editor", "debug-edit-test");
     run_test_ = button(test_row, "Run test", "debug-run-test");
     cancel_test_ = button(test_row, "Cancel", "debug-cancel-test");
     cancel_test_->setEnabled(false);
@@ -878,19 +879,28 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     test_line_ = field(result_fields, "Line");
     test_assertions_ = field(result_fields, "Assertions");
     test_message_ = label(test_layout);
+    QObject::connect(create_test, &QPushButton::clicked, &window_, [this] {
+        window_.edit_script({}, QStringLiteral("RUN 1\nASSERT REG PC = 00000000\n"), 1, true);
+    });
+    QObject::connect(edit_test, &QPushButton::clicked, &window_, [this] {
+        window_.edit_script({}, script_->toPlainText(), std::max(1, test_line_->text().toInt()),
+                            true);
+    });
     QObject::connect(open_test, &QPushButton::clicked, &window_, [this] {
         const auto path =
-            QFileDialog::getOpenFileName(&window_, ui("Open test…"), file_dialog_directory());
+            QFileDialog::getOpenFileName(&window_, ui("Open test…"), file_dialog_directory(),
+                                         QStringLiteral("e98 BASIC (*.e98bas)"));
         if (path.isEmpty())
             return;
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly) || file.size() > 65536) {
-            window_.report_error(ui("Test file exceeds limit or cannot be read."));
-            return;
+        try {
+            window_.edit_script(path, macros::source(read_resource(path, macros::max_bytes)), 1,
+                                true);
+        } catch (const std::exception& e) {
+            window_.report_error(localized_error(e.what()));
         }
-        script_->setPlainText(QString::fromUtf8(file.readAll()));
     });
-    QObject::connect(run_test_, &QPushButton::clicked, &window_, [this] { run_test(); });
+    QObject::connect(run_test_, &QPushButton::clicked, &window_,
+                     [this] { run_test(script_->toPlainText()); });
     QObject::connect(cancel_test_, &QPushButton::clicked, &window_, [this] {
         if (cancelled_)
             cancelled_->store(true);
@@ -942,7 +952,8 @@ void DebugWorkspace::update_available() {
     update_variable_actions();
     update_array_actions();
     update_string_actions();
-    run_test_->setEnabled(ready && !test_ && !window_.serial_connected());
+    run_test_->setEnabled(ready && !test_ && !window_.serial_connected() &&
+                          !script_->document()->isEmpty());
     cancel_test_->setEnabled(test_.has_value());
     capture_instructions_->setEnabled(ready && !window_.serial_connected());
     capture_ports_->setEnabled(ready && !window_.serial_connected());
@@ -2005,12 +2016,19 @@ void DebugWorkspace::set_trace() {
     });
     refresh();
 }
-void DebugWorkspace::run_test() {
-    if (!available() || test_ || window_.serial_connected())
+void DebugWorkspace::run_test(const QString& source) {
+    if (!available() || test_ || window_.serial_connected()) {
+        window_.report_error(ui("Test unavailable"));
         return;
+    }
+    tester_->show();
+    tester_->raise();
+    script_->setPlainText(source);
+    test_line_->setText(QStringLiteral("-"));
+    test_assertions_->setText(QStringLiteral("-"));
     try {
-        window_.set_running(false);
-        const auto source = script_->toPlainText().toStdString();
+        auto program = macros::compile(source, {}, nullptr, false);
+        // Fork on the machine's owner thread. The user's original run state is untouched.
         auto copy = window_.runtime_.call([](Session& session) {
             if (session.machine().serial_attached() ||
                 (session.machine().usb() && session.machine().usb()->attached()))
@@ -2018,10 +2036,48 @@ void DebugWorkspace::run_test() {
             return session.fork();
         });
         cancelled_ = std::make_shared<std::atomic_bool>(false);
-        test_.emplace(std::async(
-            std::launch::async, [copy = std::move(copy), source, flag = cancelled_]() mutable {
-                return run_debug_test(copy, source, [flag] { return flag->load(); });
-            }));
+        test_.emplace(std::async(std::launch::async, [copy = std::move(copy),
+                                                      program = std::move(program),
+                                                      flag = cancelled_]() mutable {
+            macros::Cursor cursor;
+            const auto next = [&](const Machine& machine) -> std::optional<TestStep> {
+                const auto& p = machine.profile;
+                const auto series = p.id == giii_sh4a_research.id                           ? "GIII"
+                                    : p.id == fx_sh3_boot.id || p.id == fx_sh3_slim_boot.id ? "G"
+                                                                                            : "GII";
+                const auto step =
+                    cursor.next(program, {machine.lcd_display_enabled() && !machine.deep_standby(),
+                                          QString::fromLatin1(series)});
+                if (!step)
+                    return {};
+                using Op = TestStep::Op;
+                TestStep out{Op::wait, unsigned(step->line), u64(step->milliseconds)};
+                const auto& args = step->keys;
+                if (step->op == macros::Op::test) {
+                    const auto& op = args.front();
+                    if (op == "RUN") {
+                        out.op = Op::run;
+                        out.amount = args.at(1).toULongLong();
+                    } else {
+                        out.op = op == "DOWN"  ? Op::down
+                                 : op == "UP"  ? Op::up
+                                 : op == "REG" ? Op::reg
+                                 : op == "MEM" ? Op::memory
+                                               : Op::lcd;
+                        for (qsizetype i = 1; i < args.size(); ++i)
+                            out.operands.push_back(args.at(i).toStdString());
+                    }
+                } else {
+                    out.op = step->op == macros::Op::tap    ? Op::tap
+                             : step->op == macros::Op::hold ? Op::hold
+                                                            : Op::wait;
+                    for (const auto& key : args)
+                        out.operands.push_back(key.toStdString());
+                }
+                return out;
+            };
+            return run_debug_test(std::move(copy), next, [flag] { return flag->load(); });
+        }));
         test_result_->setText(ui("Running"));
         test_line_->setText(QStringLiteral("-"));
         test_assertions_->setText(QStringLiteral("-"));
@@ -2047,7 +2103,12 @@ void DebugWorkspace::refresh() {
                                                      : ui("Failed"));
             test_line_->setText(dec(result.line));
             test_assertions_->setText(dec(result.assertions));
-            test_message_->setText(QString::fromStdString(result.message));
+            auto message = localized_error(result.message.c_str());
+            if (!result.expected.empty())
+                message += QLatin1Char('\n') + ui("Expected %1, got %2")
+                                                   .arg(QString::fromStdString(result.expected),
+                                                        QString::fromStdString(result.actual));
+            test_message_->setText(message);
         } catch (const std::exception& error) {
             test_result_->setText(ui("Failed"));
             test_message_->setText(localized_error(error.what()));
@@ -2454,29 +2515,64 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
         };
         QObject::connect(read, &QPushButton::clicked, panel, inspect);
         QObject::connect(location, &QLineEdit::returnPressed, panel, inspect);
-        QObject::connect(
-            search, &QPushButton::clicked, panel,
-            [this, location, input_bytes, range, output, status] {
-                if (!available())
-                    return;
-                try {
-                    const auto start = address_of(location->text());
-                    auto bytes = input_bytes();
-                    const auto matches =
-                        window_.runtime_.call([start, size = std::size_t(range->value()),
-                                               bytes = std::move(bytes)](Session& session) {
-                            return debug_search_array(session.machine(), start, size, bytes);
-                        });
-                    QString text;
-                    for (auto hit : matches)
-                        text += hx(hit) + QLatin1Char('\n');
-                    output->setPlainText(text);
-                    status->setText(ui("%1 matches (up to 256)").arg(dec(matches.size())));
-                } catch (const std::exception& error) {
-                    output->clear();
-                    status->setText(localized_error(error.what()));
+        auto* more = button(search_row, "Next", "debug-extra-next");
+        more->hide();
+        struct Search {
+            u64 resume = 0, end = 0;
+            std::size_t offset = 0;
+        };
+        const auto page = std::make_shared<Search>();
+        const auto reset = [page, more] {
+            *page = {};
+            more->hide();
+        };
+        for (auto* field : {location, pattern})
+            QObject::connect(field, &QLineEdit::textChanged, panel, reset);
+        QObject::connect(search_mode, &QComboBox::currentIndexChanged, panel, reset);
+        QObject::connect(range, &QSpinBox::valueChanged, panel, reset);
+        QObject::connect(read, &QPushButton::clicked, panel, reset);
+        QObject::connect(write, &QPushButton::clicked, panel, reset);
+        QObject::connect(location, &QLineEdit::returnPressed, panel, reset);
+        const auto find_page = [this, location, input_bytes, range, output, status, more, page,
+                                reset](bool first) {
+            if (!available())
+                return;
+            try {
+                if (first) {
+                    reset();
+                    page->resume = address_of(location->text());
+                    page->end = page->resume + u64(range->value());
                 }
-            });
+                auto matches = window_.runtime_.call([start = u32(page->resume),
+                                                      size = std::size_t(page->end - page->resume),
+                                                      bytes = input_bytes()](Session& session) {
+                    return debug_search_array(session.machine(), start, size, bytes, 257);
+                });
+                const bool next = matches.size() > 256;
+                if (next) {
+                    matches.pop_back();
+                    page->resume = u64(matches.back()) + 1;
+                }
+                QString text;
+                for (auto hit : matches)
+                    text += hx(hit) + QLatin1Char('\n');
+                output->setPlainText(text);
+                more->setVisible(next);
+                const auto from = page->offset + 1;
+                page->offset += matches.size();
+                status->setText(matches.empty() ? ui("No matches")
+                                                : QStringLiteral("%1–%2%3")
+                                                      .arg(qulonglong(from))
+                                                      .arg(qulonglong(page->offset))
+                                                      .arg(next ? QStringLiteral("+") : QString{}));
+            } catch (const std::exception& error) {
+                reset();
+                output->clear();
+                status->setText(localized_error(error.what()));
+            }
+        };
+        QObject::connect(search, &QPushButton::clicked, panel, [find_page] { find_page(true); });
+        QObject::connect(more, &QPushButton::clicked, panel, [find_page] { find_page(false); });
         QObject::connect(
             write, &QPushButton::clicked, panel, [this, location, input_bytes, inspect, status] {
                 if (!available() || window_.serial_connected())

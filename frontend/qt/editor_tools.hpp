@@ -23,6 +23,7 @@ enum class ToolIcon : std::uint8_t {
     create,
     open,
     find,
+    wrap,
     upload,
     run,
     stop,

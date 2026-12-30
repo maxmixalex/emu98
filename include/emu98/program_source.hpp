@@ -27,5 +27,5 @@ std::vector<u8> basic_code(std::string_view text);
 std::vector<BasicSource> open_basic_archive(std::span<const u8> archive);
 StorageFile make_basic_program(std::string_view name, std::string_view source);
 StorageFile edit_basic_archive(const StorageFile& archive, std::size_t index,
-                               std::string_view source);
+                               std::string_view source, std::string_view name = {});
 } // namespace emu98
