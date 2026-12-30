@@ -300,7 +300,7 @@ Use View > Skin > Automatic (match ROM) to forget the current ROM's manual
 choice and recompute. A manual choice (including custom packages) is remembered
 locally by the complete backup digest, so reopening or renaming the same ROM
 retains its appearance without applying it to unrelated ROMs. Turn off automatic
-matching in Preferences > General to keep the globally chosen skin instead.
+matching in **Preferences → Appearance → Calculator** to keep the globally chosen skin instead.
 A stale custom package falls back to the inferred built-in appearance.
 
 Reference: [Cahute Protocol 7 hardware identifiers](https://cahute.org/topics/protocols/seven/hardware-identifiers.html),

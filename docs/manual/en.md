@@ -8,6 +8,8 @@ Choose **File → Open ROM** and select the backup. The calculator starts in the
 
 To make a backup, open **File → ROM wizard**. Follow the steps to save the dump program to your computer and read the calculator over USB.
 
+![Open or obtain a ROM in the setup wizard](images/wizard.en.png)
+
 ## Use the keypad
 
 Click the calculator’s keys or type on your computer. **F1** through **F6** select the six options along the bottom of the calculator display. **Enter** presses `EXE` and **Esc** presses `EXIT`.

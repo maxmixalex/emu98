@@ -103,6 +103,7 @@ QIcon topic_icon(bool book) {
 struct Topic {
     QString file, html;
     int parent;
+    QHash<QString, QImage> screenshots;
 };
 QList<Topic> pages(const QString& language) {
     QTemporaryDir scratch;
@@ -138,7 +139,17 @@ QList<Topic> pages(const QString& language) {
             // The home page and the three manuals are peers in the sidebar.
             const int parent = parents.size() < 2 ? -1 : parents.last();
             parents.append(int(result.size()));
-            result.append(Topic{file, html, parent});
+            Topic topic{file, html, parent, {}};
+            static const QRegularExpression screenshot(
+                R"re(<img src="(images/[-a-zA-Z0-9_.]+\.png)")re");
+            auto illustrations = screenshot.globalMatch(html);
+            while (illustrations.hasNext()) {
+                const auto path_in_book = illustrations.next().captured(1);
+                const auto image = QImage::fromData(read(path_in_book), "PNG");
+                if (!image.isNull())
+                    topic.screenshots.insert(path_in_book, image);
+            }
+            result.append(std::move(topic));
         } else if (toc.isEndElement() && !parents.isEmpty())
             parents.removeLast();
     }
@@ -544,6 +555,36 @@ class Manual final : public QDialog {
     QWidget* snippet_actions = nullptr;
     QToolButton *copy_snippet = nullptr, *open_snippet = nullptr;
     QString current_snippet;
+    struct Figure {
+        QTextCursor selection;
+        QSize pixels;
+    };
+    QHash<QTextDocument*, QList<Figure>> figures;
+    QRect text_column() const {
+        // setHtml can import margins into the root frame independently of
+        // documentMargin(). Use the title's actual inset on both sides.
+        const int inset = qCeil(reader->document()
+                                    ->documentLayout()
+                                    ->blockBoundingRect(reader->document()->begin())
+                                    .left());
+        return reader->viewport()->rect().adjusted(inset, 0, -inset, 0);
+    }
+    void fit_screenshots() {
+        auto* doc = reader->document();
+        if (!figures.contains(doc))
+            return;
+        const int available = std::max(1, text_column().width() - 4);
+        for (const auto& figure : figures.value(doc)) {
+            auto cursor = figure.selection;
+            auto format = cursor.charFormat().toImageFormat();
+            const int w = std::min(available, figure.pixels.width());
+            if (format.width() != w) {
+                format.setWidth(w);
+                format.setHeight(qreal(w) * figure.pixels.height() / figure.pixels.width());
+                cursor.setCharFormat(format);
+            }
+        }
+    }
     QPoint scroll_offset() const {
         return {reader->horizontalScrollBar()->value(), reader->verticalScrollBar()->value()};
     }
@@ -568,12 +609,16 @@ class Manual final : public QDialog {
                     continue;
                 current_snippet = entry.source;
                 open_snippet->setVisible(entry.runnable);
+                snippet_actions->layout()->activate();
                 snippet_actions->adjustSize();
+                // Long lines can extend the table beyond the visible text column.
+                const auto bounds = text_column().intersected(rect).adjusted(5, 1, -5, -1);
+                if (bounds.width() < snippet_actions->width() ||
+                    bounds.height() < snippet_actions->height())
+                    break;
                 snippet_actions->move(
-                    std::max(0, std::min(rect.right(), reader->viewport()->width()) -
-                                    snippet_actions->width() - 4),
-                    std::max(0, std::min(std::max(0, rect.top() + 3),
-                                         rect.bottom() - snippet_actions->height())));
+                    bounds.right() + 1 - snippet_actions->width(),
+                    bounds.top() + std::min(3, (bounds.height() - snippet_actions->height()) / 2));
                 snippet_actions->show();
                 snippet_actions->raise();
                 return;
@@ -592,7 +637,10 @@ class Manual final : public QDialog {
                     QTextCursor c(doc);
                     c.setPosition(pos);
                     c.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
-                    const auto id = c.charFormat().toImageFormat().name().mid(4);
+                    const auto url = c.charFormat().toImageFormat().name();
+                    if (!url.startsWith("key:"))
+                        return QDialog::eventFilter(watched, event);
+                    const auto id = url.mid(4);
                     auto tip = tips.value(id);
                     if (tip.isEmpty())
                         tip = id;
@@ -600,6 +648,8 @@ class Manual final : public QDialog {
                     return true;
                 }
             }
+            if (event->type() == QEvent::Resize)
+                fit_screenshots();
             if (event->type() == QEvent::MouseMove)
                 hover_code(static_cast<QMouseEvent*>(event)->position().toPoint());
             else if (event->type() == QEvent::Leave || event->type() == QEvent::Resize)
@@ -609,7 +659,7 @@ class Manual final : public QDialog {
     }
     QString python_examples(QTextDocument* doc, const QString& html) {
         static const QRegularExpression sample(
-            R"re(<div class="highlight-(python|text)"><pre>(.*?)</pre>\s*</div>)re",
+            R"re(<div class="highlight-(python|pycon|text)"><pre>(.*?)</pre>\s*</div>)re",
             QRegularExpression::DotMatchesEverythingOption);
         auto matches = sample.globalMatch(html);
         QString result;
@@ -627,10 +677,34 @@ class Manual final : public QDialog {
                 .replace("&gt;", ">")
                 .replace("&quot;", "\"")
                 .replace("&amp;", "&");
+            const bool runnable = match.captured(1) == "python";
             CodeHint hint;
-            hint.example = raw;
-            const auto syntax = match.captured(1) == "python" ? hints::markup(hint, language, true)
-                                                              : match.captured(2);
+            QString syntax;
+            if (runnable) {
+                hint.example = raw;
+                syntax = hints::markup(hint, language, true);
+            } else if (match.captured(1) == "pycon") {
+                // Only user input is Python. Preserve printed output and tracebacks verbatim.
+                auto lines = raw.split('\n');
+                for (auto& line : lines) {
+                    if (line == ">>>" || line.startsWith(">>> ") || line == "..." ||
+                        line.startsWith("... ")) {
+                        const auto prompt = line.left(3).toHtmlEscaped();
+                        const auto input = line.mid(3);
+                        const auto stripped = input.trimmed();
+                        const auto spaces =
+                            stripped.isEmpty() ? input.size() : input.indexOf(stripped);
+                        hint.example = input.mid(spaces);
+                        line = QStringLiteral("<span style=\"color:%1\">%2</span>")
+                                   .arg(color(Ink::comment), prompt) +
+                               QStringLiteral("&nbsp;").repeated(spaces) +
+                               hints::markup(hint, language, true);
+                    } else
+                        line = line.toHtmlEscaped();
+                }
+                syntax = lines.join("<br>");
+            } else
+                syntax = match.captured(2);
             result +=
                 QStringLiteral(
                     "<table width=\"100%\" cellpadding=\"6\" cellspacing=\"0\" bgcolor=\"%1\"><tr>"
@@ -639,7 +713,7 @@ class Manual final : public QDialog {
                     "<td width=\"58\" style=\"border:none\"></td></tr></table>")
                     .arg(color(Ink::background), color(Ink::text), syntax,
                          color(Ink::inlay_background), ink_style(Ink::text, language).css());
-            list.append(Example{raw, match.captured(1) == "python"});
+            list.append(Example{raw, runnable});
         }
         return result + html.mid(last_end);
     }
@@ -694,6 +768,7 @@ class Manual final : public QDialog {
             snippet_actions->hide();
             if (reader->document() != documents[i])
                 reader->setDocument(documents[i]);
+            fit_screenshots();
             for (auto* parent = items.at(i)->parent(); parent; parent = parent->parent())
                 parent->setExpanded(true);
             contents->setCurrentItem(items.at(i));
@@ -974,6 +1049,7 @@ class Manual final : public QDialog {
                 expanded.insert(i);
         snippet_actions->hide();
         examples.clear();
+        figures.clear();
         contents->clear();
         items.clear();
         sections.clear();
@@ -991,6 +1067,7 @@ class Manual final : public QDialog {
                 QStringLiteral("h1 { font-size:%1pt; color:%3; margin:0px 0px 8px; }"
                                "h2 { font-size:%2pt; color:%3; margin:16px 0px 5px; }"
                                "p { line-height:135%; margin:7px 0px; }"
+                               "p.figure { line-height:100%; }"
                                "a { color:%4; text-decoration:underline; }"
                                "code { color:%5; }"
                                "pre { background-color:%6; margin:8px 0px; }"
@@ -1034,7 +1111,26 @@ class Manual final : public QDialog {
                         "dd{margin-left:24px;}p.admonition{margin:10px 0px 10px 18px;}"));
                 rich = python_examples(doc, rich);
             }
+            const auto& shots = topics.at(pageNumber).screenshots;
+            for (auto it = shots.cbegin(); it != shots.cend(); ++it)
+                doc->addResource(QTextDocument::ImageResource, QUrl(it.key()), it.value());
             doc->setHtml(rich);
+            if (!shots.isEmpty()) {
+                for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+                    for (auto it = block.begin(); !it.atEnd(); ++it) {
+                        const auto fragment = it.fragment();
+                        if (!fragment.charFormat().isImageFormat())
+                            continue;
+                        const auto name = fragment.charFormat().toImageFormat().name();
+                        if (!shots.contains(name))
+                            continue;
+                        QTextCursor selection(doc);
+                        selection.setPosition(fragment.position());
+                        selection.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+                        figures[doc].append({selection, shots.value(name).size()});
+                    }
+                }
+            }
 
             for (auto block = doc->begin(); block.isValid(); block = block.next()) {
                 const int level = block.blockFormat().headingLevel();

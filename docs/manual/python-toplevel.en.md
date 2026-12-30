@@ -1,6 +1,6 @@
 # 9. Top-level components
 
-The entry point determines how source is read, which namespace is used and when results appear. Files, interactive commands and evaluation functions share the [lexical rules](python-02-lexical.en.md) but accept different grammatical units.
+The interpreter accepts input from programs run from the file list, imported source modules, interactive commands and strings passed to `eval` or `exec`. This chapter describes the grammar and execution environment for each form of input.
 
 | Entry point | Unit of input | Result |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ print(round(area(2), 3))
 
 Save the program as `area.py` and run it. It prints `area` and then `12.566`. Renaming the file changes the first line. A suite guarded by `if __name__ == "__main__":` does not run with this entry point. To share `area` between programs, move the definition to a separate module so that importing it does not print the test results. See [module initialization](python-10-modules.en.md#section-2).
 
-The name `__file__` records the source file name. For example, running `A.py` from the root of storage memory on fx-9860GIII OS 3.50 gives `"A.py"` for `__file__` and `"A"` for `__name__`. If the same definition is moved to `areas.py`, importing the resulting function preserves its use of the defining module's global namespace.
+`__file__` records the source file name. Running `A.py` from the root of storage memory sets `__file__` to `"A.py"` and `__name__` to `"A"`. If a definition moves to `areas.py`, the imported function still uses the global namespace of its defining module.
 
 <a id="section-2"></a>
 
@@ -45,9 +45,9 @@ The interpreter compiles the whole module first. A syntax error in the final sta
 
 ## 9.3. Interactive input
 
-Press [[key:F4]] (SHELL) in the file list. In the transcript below, `>>>` is the prompt. Enter only the text to its right and press [[key:EXE]] after each command.
+Press [[key:F4]] (SHELL) in the file list for interactive input. Each command forms a separate code block. The interpreter displays the result of an expression statement unless it is `None`.
 
-```text
+```pycon
 >>> samples = [7, 9]
 >>> samples.append(11)
 >>> samples

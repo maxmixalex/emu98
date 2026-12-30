@@ -1,5 +1,7 @@
 # Editor
 
+![AREA.py open in the program editor with a breakpoint on line 4](images/program.en.png)
+
 <a id="section-1"></a>
 
 ## Source navigation
@@ -62,7 +64,7 @@ Select a scheme per language on the editor page in settings. The scheme manager 
 
 ## Inlay type hints
 
-Enable inlay type hints under **Settings → Editor → Python**. Open the current CASIO Python scheme under **Color schemes** to change hint foreground, background and font style. Hints follow analysis and are excluded from copied text, searches and program transfers.
+Enable inlay type hints under **Preferences → Editor → Python**. Open the current CASIO Python scheme under **Color schemes** to change hint foreground, background and font style. Hints follow analysis and are excluded from copied text, searches and program transfers.
 
 An inlay displays an inference. For example, `count` in `count = 3` is an integer, while `avg` in `avg = total / count` is normally a float even if the two integers divide evenly. Writing the displayed type into the source as `count: int = 3` changes the grammar of the program. See [runtime limitations](python-16-types.en.md#section-3) for variable annotations on the calculator.
 
@@ -74,7 +76,7 @@ Following `from` and `import` the editor offers [calculator modules](python-01-f
 
 A module alias changes the spelling at the use site. After `import math as m`, request members on `m.`. After `from math import sqrt`, type `sqrt(` directly. Saving a new local module alongside the entry gives it a directory from which the editor can discover its siblings. For a name that resolves in the editor but fails on the calculator, compare the declaration with the [transfer set](python-10-modules.en.md#section-4).
 
-With a Graph 35+E II ROM selected, typing `forw` can offer `forward` from the turtle module. Accepting the automatic import adds `from turtle import forward` and provides the function name at the insertion point. When no ROM is loaded, the editor also offers these model-specific modules. Loading an fx-9750GIII or fx-9860GIII ROM narrows the choices to the corresponding libraries.
+Completion follows the libraries on the current calculator. When `turtle` is available, type `forw` and accept `forward` to complete the name and add `from turtle import forward` at the top of the file. Without a ROM, the list includes modules from all supported calculators.
 
 A name can have several origins. The statement `from math import sqrt as root` binds `root` to a directly callable function. The statement `import math as root` binds a module, requiring `root.sqrt(9)`. After changing an import, use F12 for a project definition or F1 for a built-in function's parameters to distinguish the object denoted by the name.
 

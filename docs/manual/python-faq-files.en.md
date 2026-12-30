@@ -14,7 +14,7 @@ There is another distinction between a name in the file list and a name in an `i
 
 OPEN loads a script into an editor with fixed limits on lines and columns. RUN can pass it directly to the interpreter. For on-device editing, extract independent calculations into sibling modules and split long expressions inside parentheses. See [file format](python-transfer.en.md#section-1).
 
-In the 3.50 editor a line holds at most 127 characters and a file at most 150 lines. An expression spread over three physical lines occupies three editor lines even though the interpreter reads a single logical line. Here the interpreter joins adjacent string literals. The newline and indentation do not become part of the string.
+In the calculator editor a line holds at most 127 characters and a file at most 150 lines. An expression spread over three physical lines occupies three editor lines even though the interpreter reads a single logical line. Here the interpreter joins adjacent string literals. The newline and indentation do not become part of the string.
 
 ```python
 title = ("No.  Temp.  "

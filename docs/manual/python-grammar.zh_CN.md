@@ -105,7 +105,7 @@ argument   ::= expr [comp_for] | NAME "=" expr | "*" expr | "**" expr
 
 形参名必须唯一。在位置参数中，有默认值的形参之后不能再出现必需形参。单独的 `*` 引出仅限关键字传入的形参。具名的 `*args` 还会收集多余的位置实参。`**kwargs` 必须放在最后。`lambda` 的形参顺序相同，但不带注解。依赖实际调用才能确定的错误见[参数绑定](python-08-functions.zh_CN.md#section-2)。
 
-调用中的独立位置实参在普通关键字实参之前。生成器表达式若与其他实参并列，必须有自己的圆括号。OS 3.50 在同一参数列表中不接受第二个 `*expr` 或第二个 `**expr`。形参中的星号和实参中的星号含义见[调用与参数绑定](python-08-functions.zh_CN.md#section-2)。
+独立位置实参须在普通关键字实参之前。生成器表达式若与其他实参并列，必须有自己的圆括号。每个实参列表最多包含一个 `*expr` 和一个 `**expr`。见[调用与参数绑定](python-08-functions.zh_CN.md#section-2)。
 
 <a id="section-5"></a>
 

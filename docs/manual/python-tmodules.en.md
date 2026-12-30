@@ -1,74 +1,109 @@
 # 7. Modules
 
-A useful function soon finds its way into more than one program. Copying the definition is easy enough, but improving the algorithm then involves finding every copy. Python lets us keep the definitions in a file and use `import` to get at the objects defined there from other programs. Such a file is called a module.
+When you leave the interpreter and start it again, the functions and variables you defined are gone. Saving definitions in a file makes them available to scripts and interactive sessions. A longer program can be split across several files, with definitions imported where needed.
 
 <a id="section-1"></a>
 
-## 7.1. A first module
+## 7.1. Creating a module
 
-A surveyor records distances and bearings from a fixed point to a series of landmarks. Bearings are measured clockwise from north, so east has a bearing of 90 degrees. Converting a reading into displacements to the east and north is useful in several plotting programs. Save this listing as `survey.py`.
-
-```python
-import math
-
-def offset(distance, bearing):
-    a = bearing * math.pi / 180
-    east = distance * math.sin(a)
-    north = distance * math.cos(a)
-    return east, north
-```
-
-The file has no statements for reading or displaying data. This is natural, since we do not yet know which program will use it. The two expressions separated by a comma in the `return` statement form a tuple. The caller only needs to know that the angle is in degrees and the result gives the eastern and northern components in that order. Converting to radians is a detail the module can keep to itself.
-
-Create `map1.py` in the same directory and run it from the file list.
+A module is a file containing Python definitions and statements. Its filename is the module name with the suffix `.py`. Save the [two functions from Chapter 5](python-functions.en.md#section-1) together in `fibo.py`.
 
 ```python
-import survey
+def fib(n):
+    a, b = 0, 1
+    while a < n:
+        print(a, end=" ")
+        a, b = b, a + b
+    print()
 
-for angle in [0, 30, 60, 90]:
-    x, y = survey.offset(10, angle)
-    print(angle, "{:.2f} {:.2f}".format(x, y))
+def fib2(n):
+    result = []
+    a, b = 0, 1
+    while a < n:
+        result.append(a)
+        a, b = b, a + b
+    return result
 ```
 
-At 30 degrees the components are about 5.00 and 8.66. At 60 degrees they change places. We write `survey.offset` because `import survey` adds just the name `survey` to this program. A name after the dot belongs to the module. Likewise, the `import math` in `survey.py` defines `math` in that module.
+Press [[key:F4]] (SHELL) in the directory containing the file and import the module. The statement `import fibo` binds the module name `fibo` in the current namespace, giving access to its functions through that name.
+
+```pycon
+>>> import fibo
+>>> fibo.fib(50)
+0 1 1 2 3 5 8 13 21 34
+>>> fibo.fib2(100)
+[0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]
+>>> fibo.__name__
+'fibo'
+```
 
 <a id="section-2"></a>
 
-## 7.2. Where names come from
+## 7.2. Importing names
 
-For a function used frequently in a program, it can be convenient to import the name directly or give it a shorter name at import time. This example uses the same `survey.py`.
+Every module has its own namespace. Functions defined in it use that namespace as their global namespace. Two modules can use the same global name independently. Qualify an attribute with the module name to select it.
 
-```python
-from survey import offset as move
+An import with `from` binds the specified names directly in the current namespace. This statement does not itself bind the name `fibo`.
 
-x, y = move(20, 30)
-print("{:.1f}".format(x))
+```pycon
+>>> from fibo import fib, fib2
+>>> fib(30)
+0 1 1 2 3 5 8 13 21
+>>> fib2(5)
+[0, 1, 1, 2, 3]
 ```
 
-The alias is local to the importing program. Another program can still write `import survey` and use `survey.offset` as usual. Keeping the module name is often clearer when a program uses another function of the same name. Seeing `survey.offset` saves a trip back to the top of the file to discover its origin.
+An `as` clause following a module name binds the imported module to the given alias. The `from` form can likewise give an alias to an imported object.
+
+```pycon
+>>> import fibo as numbers
+>>> from fibo import fib2 as fibonacci
+>>> numbers.fib2(20) == fibonacci(20)
+True
+```
+
+The form `from fibo import *` may overwrite existing bindings by introducing many names at once. Listing the imported names also makes the origin of each function explicit.
 
 <a id="section-3"></a>
 
-## 7.3. What happens on import
+## 7.3. Module initialization
 
-When the interpreter first loads a module, it executes the statements at file level from beginning to end. In `survey.py` these import `math` and create a function object. If the file ended with `print(offset(10, 30))` the line would produce output on import even if all we wanted was the function definition. Keeping interaction with the user in a separate file lets us reuse this module in the SHELL and in other programs.
+A module can contain executable statements as well as function definitions. On the first import the interpreter executes top-level statements in file order to initialize the module. A function body runs only when the function is called.
 
-Press [[key:F4]] (SHELL) in the current directory to import this module interactively. The function `dir` lists names supplied by an object. The list can be long. If you know what you are looking for, ask about a particular name with `in`.
+For example, save these two lines in a separate file named `counter.py`.
 
-```text
->>> import survey
->>> "offset" in dir(survey)
-True
->>> survey.offset(10, 0)
-(0.0, 10.0)
+```python
+print("initializing")
+count = 0
 ```
+
+Repeated imports during one SHELL session normally retrieve the loaded module. Changes made to its attributes after the first import persist.
+
+```pycon
+>>> import counter
+initializing
+>>> counter.count += 1
+>>> import counter
+>>> counter.count
+1
+```
+
+After editing a module, leave and reopen the SHELL to load its definitions again. When two modules import each other, definitions that have yet to execute are unavailable. Shared definitions can be moved to a third module imported by both.
 
 <a id="section-4"></a>
 
-## 7.4. File and module names
+## 7.4. Module and file names
 
-Leave off `.py` when importing. What remains must be usable as a Python name, so it cannot begin with a digit. Avoid the names of built-in modules such as `math` and `random`. Files whose names differ only in case cannot coexist in one calculator directory. A name of up to eight letters and digits, starting with a letter, works well in both editors.
+Omit `.py` in an import statement and use a valid identifier. For example, `import fibo` imports `fibo.py`. A filename starting with a digit or containing a hyphen or space cannot be used directly in this form. Avoid naming files after built-in modules such as `math` and `random`.
 
-A SHELL session can reuse a module that has already been loaded. After editing a module, save it, leave the SHELL and start a new session from the directory containing the file. For how Emu98 finds and sends the files, see [file transfer and deployment](python-transfer.en.md).
+Place this entry script in the same directory as `fibo.py`. Running it calls the functions supplied by the module. Running `fibo.py` alone only defines them.
 
-Some modules contain only data. If `readings.py` holds a large table, importing just one constant from it still executes the whole source file on first import and constructs the table. If some calculations never need the table, a separate file allows the function that needs it to defer its import until then.
+```python
+from fibo import fib2
+
+terms = fib2(100)
+print(len(terms))
+print(sum(terms))
+```
+
+For the value of `__name__` when a file is run on the calculator, see [Program entry points](python-tportable.en.md#section-3).

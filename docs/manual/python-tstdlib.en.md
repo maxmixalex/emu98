@@ -1,12 +1,22 @@
-# 12. A tour of the standard library
+# 12. A brief tour of the standard library
 
-Some functions, such as `abs`, `sum` and `len`, are always at hand. Other facilities are collected in modules by purpose and brought into use by importing them. The calculator includes a small selection of modules, so a few examples give a fair idea of the tools available.
+Built-in functions such as `abs`, `sum` and `len` are always available. Mathematical functions, pseudorandom numbers and graphics operations are provided by separate modules. This chapter introduces some commonly used modules on the calculator and shows how they work with the built-in types.
 
 <a id="section-1"></a>
 
-## 12.1. Mathematical functions
+## 12.1. Mathematics
 
-Starting at a point, walk three kilometres east and then four north. Pythagoras gives the straight-line distance from the starting point. The direction takes a little more thought, as we have to know on which side of the origin we are.
+The `math` module provides functions and constants for real arithmetic. These expressions compute the cosine of 45 degrees and the base-two logarithm of 1024.
+
+```pycon
+>>> import math
+>>> print("{:.6f}".format(math.cos(math.pi / 4)))
+0.707107
+>>> math.log(1024, 2)
+10.0
+```
+
+The trigonometric functions of `math` take radians, and the inverse trigonometric functions return radians. Angle settings in other calculator modes have no effect. When calculating a direction from two components, `atan2` uses both signs to determine the quadrant.
 
 ```python
 import math
@@ -18,15 +28,13 @@ print(distance)
 print("{:.1f}".format(bearing % 360))
 ```
 
-The distance is 5 kilometres and the bearing about 36.9 degrees. Ordinarily `atan2(y, x)` gives an angle measured anticlockwise from the positive x axis. Supplying north as the second component and east as the first gives an angle measured from north towards east. The operation `% 360` replaces a negative angle with the equivalent nonnegative one. There is no bearing when the two points coincide.
-
-Trigonometric functions in `math` take radians regardless of the angle setting used in other calculator modes. Inverse trigonometric functions return radians as well. See [mathematical functions](python-13-math.en.md) for the complete list and argument ranges.
+Normally `atan2(y, x)` measures an angle anticlockwise from the positive `x` axis. Using north as the second argument and east as the first gives a bearing measured eastward from north. The expression `% 360` maps the result into the interval from 0 inclusive to 360 exclusive. A displacement of 3 km east and 4 km north gives a distance of 5 km and a bearing of about 36.9 degrees. When both components are zero the direction is undefined. See [Mathematical functions](python-13-math.en.md).
 
 <a id="section-2"></a>
 
 ## 12.2. Random choices
 
-The module `random` can choose an item from a nonempty sequence or draw a number in a specified interval. Consider a pair of dice. Each die has six possible faces, from 1 through 6. Choosing directly from 2 through 12 would make all totals equally likely, although there are clearly more ways of rolling 7 than of rolling 2.
+The `random` module provides tools for random selection. The call `random.choice(seq)` picks an item from a nonempty sequence. The call `random.randrange(6)` selects an integer from `range(6)`, giving a number from 0 through 5. The inclusive bounds of `random.randint(1, 6)` are convenient for simulating a die.
 
 ```python
 import random
@@ -40,13 +48,13 @@ for total in range(2, 13):
     print(total, counts[total])
 ```
 
-The first two slots in the list are deliberately unused so that indices agree with totals. Each ordered pair has probability 1/36. Six pairs total 7, so we expect 60 such throws in 360 trials, with some variation in any one run. For the endpoints used in drawing integers, see [pseudo-random numbers](python-13-random.en.md).
+Two dice have 36 equally likely ordered outcomes. Six give a total of 7 and only one gives 2. In 360 trials the corresponding expected counts are 60 and 10. Calling `random.randint(2, 12)` directly would assign equal probability to all the totals, producing a different distribution. See [Pseudorandom numbers](python-13-random.en.md).
 
 <a id="section-3"></a>
 
 ## 12.3. Complex numbers
 
-Complex numbers belong to the language’s numeric types. For a vector in the plane, multiplication by the imaginary unit `1j` is a compact way to rotate it anticlockwise through a right angle.
+The built-in complex type exposes its real and imaginary parts through the attributes `real` and `imag`. For a complex number representing a vector in the plane, multiplication by `1j` rotates the vector 90 degrees anticlockwise about the origin.
 
 ```python
 z = 3 + 4j
@@ -56,18 +64,18 @@ for i in range(4):
 print(abs(z))
 ```
 
-The points begin at `(3, 4)` and continue through `(-4, 3)`, `(-3, -4)` and `(4, -3)`. Four rotations take us back to the starting point with length still 5. The built-in function `abs` takes the modulus of a complex number. The real functions in `math` expect real values, so you cannot pass a complex number directly to `math.sqrt`.
+The points are `(3, 4)`, `(-4, 3)`, `(-3, -4)` and `(4, -3)`. Four rotations return to the starting point. The built-in `abs` accepts a complex number and returns its magnitude, here `5.0`. Real functions such as `math.sqrt` require real arguments.
 
 <a id="section-4"></a>
 
-## 12.4. Finding available modules
+## 12.4. Inspecting module names
 
-To learn whether a module has the function you need, import it in the SHELL and examine the names it provides. The following expression lists just the names starting with `s`.
+The built-in function `dir` lists names defined by a module. This generator expression selects names in `math` beginning with `si` and the call to `sorted` displays them alphabetically.
 
-```text
+```pycon
 >>> import math
->>> sorted(name for name in dir(math) if name.startswith("s"))
-['sin', 'sinh', 'sqrt']
+>>> sorted(name for name in dir(math) if name.startswith("si"))
+['sin', 'sinh']
 ```
 
-The result of `dir` gives names. For argument order and return values consult the [library reference](python-library.en.md). The Graph 35+E II also provides `turtle` and `matplotlib.pyplot`. For graphics you can carry to either of the other models, `casioplot` provides direct access to pixels on all three.
+The list of names does not give function signatures. Consult the [Library Reference](python-library.en.md) for arguments, return values and exceptions. For the graphics modules available on each calculator, see [Graphics and display](python-graphics.en.md).

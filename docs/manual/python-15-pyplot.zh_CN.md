@@ -1,6 +1,6 @@
 # 统计绘图 matplotlib.pyplot
 
-**适用机型** Graph 35+E II，OS 3.50 和 3.71。使用 `from matplotlib import pyplot as plt` 导入。模块为一幅图收集数据系列和标注。设置显示范围和网格后，调用 `show` 显示。所有坐标都以数据本身的单位表示。
+[可选模块](python-versions.zh_CN.md) `matplotlib.pyplot` 使用数据坐标绘图。每次调用 `plot`、`scatter` 等函数都在当前图上添加一个数据系列。坐标轴范围、网格和文字标注也应用于这幅图。调用 `show` 显示绘图结果。
 
 ```python
 from matplotlib import pyplot as plt
@@ -14,11 +14,6 @@ plt.show()
 ```
 
 四个点分别为 `(0, 0)`、`(1, 1)`、`(2, 4)` 和 `(3, 9)`。最大值、最小值与坐标轴边界之间预留空间，使端点清晰可见。每个完整示例应分别运行。绘图库代码、数据系列和中间列表共用解释器堆，同时保留多幅图的数据会增加导入或绘图时发生 `MemoryError` 的风险。
-
-| 分类 | 条目 |
-| --- | --- |
-| 数据系列 | [plot](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.plot) · [scatter](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.scatter) · [bar](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.bar) · [hist](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.hist) · [boxplot](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.boxplot) |
-| 坐标轴、标注与显示 | [axis](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.axis) · [grid](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.grid) · [text](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.text) · [arrow](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.arrow) · [show](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.show) |
 
 <a id="section-1"></a>
 
@@ -36,7 +31,7 @@ plt.show()
 
 只对横坐标排序会破坏配对关系。若要用无序坐标对画函数图，应先按第一分量对完整坐标对排序，再提取两列坐标。若绘制随时间变化的轨迹，即使横坐标递减也要保留原始顺序。
 
-`fmt` 为格式字符串。OS 3.50 接受 `"-"` 表示连线，`"o"`、`"+"` 和 `"."` 指定不同的点标记。颜色字母可放在标记之前，例如 `"ro"`。黑白屏上可用标记形状区分数据系列。格式 `"x"` 在此版本引发 `ValueError`。
+`fmt` 为格式字符串。用 `"-"` 表示连线，`"o"`、`"+"` 和 `"."` 指定不同的点标记。颜色字母可放在标记之前，例如 `"ro"`。黑白屏上可用标记形状区分数据系列。格式 `"x"` 引发 `ValueError`。
 
 <a id="api-matplotlib.pyplot.scatter"></a>
 
@@ -66,7 +61,7 @@ plt.show()
 
 `matplotlib.pyplot.hist(values[, bins])`
 
-把非空样本分组并添加直方图，返回二元组 `(counts, edges)`。每个频数对应两个相邻边界之间的观测次数。边界列表比频数列表多一项。OS 3.50 默认分为 10 组。传入正整数可等宽分组，传入递增的边界列表可自行指定分界点。
+把非空样本分组并添加直方图，返回二元组 `(counts, edges)`。每个频数对应两个相邻边界之间的观测次数。边界列表比频数列表多一项。默认分为 10 组。传入正整数可等宽分组，传入递增的边界列表可自行指定分界点。
 
 ```python
 from matplotlib import pyplot as plt
@@ -77,13 +72,13 @@ print(edges)
 plt.show()
 ```
 
-频数为 `[1, 3]`，边界为 `[1, 2, 3]`。第一组覆盖 `1 <= x < 2`。第二组包含 2，也包含最右端的 3。将同一组观测值和边界 `[1, 2, 4]` 传给 `hist` 时，第二组更宽，频数不变。在 OS 3.50 上，分组数为零引发 `ValueError`，空样本引发 `IndexError`。
+频数为 `[1, 3]`，边界为 `[1, 2, 3]`。第一组覆盖 `1 <= x < 2`。第二组包含 2，也包含最右端的 3。将同一组观测值和边界 `[1, 2, 4]` 传给 `hist` 时，第二组更宽，频数不变。分组数为零引发 `ValueError`，空样本引发 `IndexError`。
 
 <a id="api-matplotlib.pyplot.boxplot"></a>
 
 `matplotlib.pyplot.boxplot(values)`
 
-添加箱线图，以概括样本的位置和离散程度。参数是原始观测值。箱体表示分布的中间部分，箱内的线标记中位数。返回 `None`。在 OS 3.50 上，空列表引发 `IndexError`。若每个观测值要保留配对的横坐标，使用 `scatter`。
+添加箱线图，以概括样本的位置和离散程度。参数是原始观测值。箱体表示分布的中间部分，箱内的线标记中位数。返回 `None`。空列表引发 `IndexError`。若每个观测值要保留配对的横坐标，使用 `scatter`。
 
 <a id="section-2"></a>
 
@@ -99,7 +94,7 @@ plt.show()
 
 `matplotlib.pyplot.axis(limits)`
 
-用四个数设置范围。横轴和纵轴都按下界在前、上界在后的顺序给出，函数返回实际采用的四个边界。两端相等时，绘图模块会把区间展开。例如 OS 3.50 上 `axis([0, 0, 1, 2])` 返回 `[-0.05, 0.05, 1, 2]`。
+用四个数设置范围。横轴和纵轴都按下界在前、上界在后的顺序给出，函数返回实际采用的四个边界。两端相等时，绘图模块会把区间展开。例如 `axis([0, 0, 1, 2])` 返回 `[-0.05, 0.05, 1, 2]`。
 
 `matplotlib.pyplot.axis(mode)`
 

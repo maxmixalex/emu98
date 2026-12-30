@@ -43,7 +43,7 @@ print(length(0, 0))   # 0.0
 
 进行数值试验时，先给随机数生成器设置一次种子，再用已知界限检验计算结果。在横纵坐标都为 `[-1, 1]` 的正方形内，随机点到中心的距离最大为 `sqrt(2)`。若只统计内切单位圆内的点，直接比较距离平方与 1 即可，每次迭代可省去一次开方。
 
-坐标来自两次观测时，`x` 和 `y` 可以取两个时刻之间的位置差。两者同时为零表示没有位移。距离仍然是零，但没有唯一方向，`math.atan2(0, 0)` 在 fx-9860GIII OS 3.50 上引发 `ValueError`。若要把方向记录为一周内的度数，可在换算后用 `angle % 360` 处理负角。
+若 `x` 和 `y` 表示两次观测之间的坐标差，`distance` 就是位移的大小。当两者均为零时，距离为零，方向无定义。求方向前用 `if x or y:` 排除这种情况。要把角度值限制在一周内，可用 `angle % 360` 将负角折算为正角。
 
 随机数也可用于数值估计。若在正方形 `[0, 1] × [0, 1]` 中均匀取点，满足 `x*x + y*y <= 1` 的区域为单位圆的四分之一。每个点只需保留到完成这一次判断为止。
 
@@ -71,18 +71,5 @@ print(estimate(500))
 ## 模块
 
 - [数学函数 math](python-13-math.zh_CN.md)
-  - [数论与表示](python-13-math.zh_CN.md#section-1)
-  - [幂函数与对数函数](python-13-math.zh_CN.md#section-2)
-  - [三角函数](python-13-math.zh_CN.md#section-3)
-  - [双曲函数](python-13-math.zh_CN.md#section-4)
-  - [常量](python-13-math.zh_CN.md#section-5)
-  - [定义域和错误](python-13-math.zh_CN.md#section-6)
-  - [由角度计算分量](python-13-math.zh_CN.md#section-7)
 
 - [伪随机数 random](python-13-random.zh_CN.md)
-  - [生成器状态](python-13-random.zh_CN.md#section-1)
-  - [整数和序列](python-13-random.zh_CN.md#section-2)
-  - [实值分布](python-13-random.zh_CN.md#section-3)
-  - [常见区间](python-13-random.zh_CN.md#section-4)
-  - [不放回抽样](python-13-random.zh_CN.md#section-5)
-  - [统计多次试验的结果](python-13-random.zh_CN.md#section-6)

@@ -1,80 +1,88 @@
 # 10. 类
 
-到目前为止，程序常常把数据放在列表里，再把列表传给函数。有时几项数据总是一起使用，而且只有少数几种操作对它们有意义。例如里程表既要记住出发时的读数，又要记住当前读数，还要在每一程开始时重新确定起点。把这些数据和相应的操作放在一起，就很适合用类。
+类将数据和操作这些数据的函数组织在一起。定义一个类就创建了一种新的对象类型，可以由它生成多个实例。每个实例可以有自己的属性来维护状态，也可以使用类定义的方法来改变状态。
 
 <a id="section-1"></a>
 
-## 10.1. 类和实例
+## 10.1. 类对象和实例对象
 
-`class` 语句建立一个新类型。下面的 `Trip` 描述一个以千米计的里程表。写出 `Trip(120)` 就能取得这个类型的一个对象，称为实例。
+执行 `class` 语句时，解释器为类体创建一个新的命名空间。类体执行完毕后，解释器创建类对象并将类名绑定到这个对象。类对象支持属性引用和实例化两种操作。
 
 ```python
-class Trip:
-    def __init__(self, reading):
-        self.start = reading
-        self.current = reading
+class Complex:
+    def __init__(self, realpart, imagpart):
+        self.r = realpart
+        self.i = imagpart
 
-    def add(self, km):
-        self.current += km
-
-    def distance(self):
-        return self.current - self.start
-
-a = Trip(120)
-b = Trip(900)
-a.add(7)
-a.add(5)
-b.add(3)
-print(a.distance(), b.distance())
+x = Complex(3.0, -4.5)
+print(x.r, x.i)
 ```
 
-`__init__` 是个有特殊用途的方法。创建实例时，解释器把这个实例和调用处的实参交给它。在 `a = Trip(120)` 中，`reading` 是 120，`self` 就是稍后要称为 `a` 的那个对象。给 `self.start` 赋值会在这个对象上建立一个名为 `start` 的属性。
+类的实例化使用函数调用的写法。`Complex(3.0, -4.5)` 创建一个实例。如果类定义了 `__init__` 方法，实例化时就会自动调用它。上例将新实例传给 `self`，其余两个实参分别传给 `realpart` 和 `imagpart`。
 
-两次创建得到两个实例。它们都能调用 `add`，各自却有自己的 `current`。在 `a` 上加了两次以后，它的当前读数为 132。`b` 上只加过一次，读数为 903。末行显示的是两段行程各自走过的距离，分别为 12 和 3。
+实例的数据属性在首次赋值时产生。这里的 `self.r` 和 `self.i` 分别保存实部和虚部。示例类只说明如何初始化属性。实际的复数运算可以直接使用内置的 `complex` 类型。
 
 <a id="section-2"></a>
 
-## 10.2. 方法怎样取得实例
+## 10.2. 方法对象
 
-`Trip.add` 是类中定义的函数。通过实例读取 `a.add` 时，函数和实例结合起来，产生一个绑定方法。调用 `a.add(7)` 与显式调用 `Trip.add(a, 7)` 有相同的效果。这就是为什么定义里写了两个形参，调用时却只给了一个数。`self` 是第一个形参的惯用名字。
-
-方法本身也可以保存在变量中。下面把列表的方法保存起来。在循环中，`put` 始终向同一张列表追加数据，尽管调用处没有再写出列表名。用户定义的方法具有同样的用法。
+方法是绑定到对象上的函数。类中的普通函数通过实例访问时，会得到一个方法对象。调用方法时，实例自动作为函数的第一个实参传入。依照惯例，相应的形参命名为 `self`。
 
 ```python
-distances = []
-put = distances.append
-for d in [7, 5, 3]:
-    put(d)
-print(distances)
+class Counter:
+    def __init__(self):
+        self.value = 0
+
+    def add(self, amount):
+        self.value += amount
+        return self.value
+
+c = Counter()
+print(c.add(3))
+print(Counter.add(c, 4))
+increment = c.add
+print(increment(1))
 ```
+
+三次调用依次输出 `3`、`7` 和 `8`。`c.add(3)` 和 `Counter.add(c, 3)` 调用同一个函数，实参也相同。方法对象可以保存在变量中，稍后再调用。例如，`increment` 保留了对实例 `c` 和函数 `Counter.add` 的引用。
 
 <a id="section-3"></a>
 
 ## 10.3. 类变量和实例变量
 
-如果所有的里程表都以千米为单位，就可以在类体中写一次 `unit = "km"`。每一程经过的地点则各不相同。将列表的创建放在 `__init__` 里面，每个实例才会得到自己的一张表。
+一般来说，实例变量用于每个实例独有的数据，类变量用于所有实例共享的属性。下例中的 `kind` 是类变量，`name` 和 `tricks` 是实例变量。
 
 ```python
-class Route:
-    unit = "km"
+class Dog:
+    kind = "canine"
 
-    def __init__(self, origin):
-        self.stops = [origin]
+    def __init__(self, name):
+        self.name = name
+        self.tricks = []
 
-local = Route("Pier")
-express = Route("Pier")
-local.stops.append("Market")
-print(local.unit, local.stops)
-print(express.unit, express.stops)
+    def add_trick(self, trick):
+        self.tricks.append(trick)
+
+d = Dog("Fido")
+e = Dog("Buddy")
+d.add_trick("roll over")
+e.add_trick("play dead")
+print(d.kind, d.name, d.tricks)
+print(e.kind, e.name, e.tricks)
 ```
 
-读取 `local.unit` 时，实例没有这个属性，于是从类中找到它。若把 `stops = []` 也写在类体中，然后只用 `self.stops.append(origin)` 记录起点，两条路线就会把地点都加进同一张表。类体在建立类时执行一次，这和[可变的默认参数](python-08-functions.zh_CN.md#section-5)很相似。
+```text
+canine Fido ['roll over']
+canine Buddy ['play dead']
+```
+
+读取 `d.kind` 时，解释器在实例中找不到这个属性，便从类中取得它。如果把 `tricks = []` 写在类体中，省去 `__init__` 中相应的赋值，所有实例就会向同一列表追加元素。这类问题也会出现在[可变的默认值](python-functions.zh_CN.md#section-3)中。
 
 <a id="section-4"></a>
 
 ## 10.4. 继承
 
-有些路线要折返，走过的路程是单程的两倍。可以先定义一个单程的类，再从它派生一个往返的类。派生类只需改写有区别的方法。
+在类名后面的圆括号内给出基类，就可以定义派生类。派生类继承基类的属性，也可以重写基类的方法。以下两个类用同一组路段长度计算单程和往返距离。
 
 ```python
 class Journey:
@@ -93,13 +101,15 @@ for trip in [Journey(road), ReturnTrip(road)]:
     print(trip.distance())
 ```
 
-`ReturnTrip` 继承了 `Journey` 的初始化方法，却提供了自己的 `distance`。同一行 `trip.distance()` 根据对象不同先返回 15，再返回 30。在派生类的方法中，`super().distance()` 让查找继续到基类。若直接写 `self.distance()`，就会一次又一次调用当前这个方法。
+`ReturnTrip` 继承了 `Journey` 的初始化方法，重写了 `distance`。循环中的 `trip.distance()` 根据实例所属的类分别返回 `15` 和 `30`。派生类中的 `super().distance()` 将查找继续到基类。在这个位置调用 `self.distance()` 会再次调用当前方法，形成递归。
+
+内置函数 `isinstance` 判断对象是否为指定类或其派生类的实例，`issubclass` 判断类之间的继承关系。`isinstance(ReturnTrip(road), Journey)` 和 `issubclass(ReturnTrip, Journey)` 都为真。
 
 <a id="section-5"></a>
 
-## 10.5. 使新类型适用于已有的操作
+## 10.5. 特殊方法
 
-为对象定义 `__len__` 和 `__getitem__`，程序就可以用 `len(obj)` 和 `obj[i]` 访问它。例如里程表可以只保存各站的累计读数，在取出某一段时再作减法。
+特殊方法使用户定义的类可以参与已有的操作。例如，`len(obj)` 和 `obj[i]` 可以分别由 `__len__` 和 `__getitem__` 实现。下面的类用累计里程表示一条路线，取某一段的长度时才计算相邻读数的差。
 
 ```python
 class Legs:
@@ -118,4 +128,4 @@ route = Legs([120, 127, 132, 135])
 print(len(route), route[1])
 ```
 
-给 `Legs` 的列表至少要有一个起始读数。本例有四个读数，故有三段路，中间一段长 5。这个类只接受非负整数下标。要实现负下标和切片，还须为它们规定相应的含义。更多关于特殊方法的说明见[数据模型](python-03-collections.zh_CN.md)。
+`Legs` 要求至少有一个起始读数。四个读数确定三段路程，`route[1]` 返回中间一段的长度 `5`。这个类只接受非负整数索引。负索引和切片需要另行定义。有关特殊方法，参阅[数据模型](python-03-collections.zh_CN.md)。

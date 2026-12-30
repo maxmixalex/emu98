@@ -1,6 +1,6 @@
 # 7. Simple statements
 
-A simple statement fits on one logical line. Semicolons separate simple statements on the same line. An expression statement evaluates its expression. A script does not automatically display the value.
+A simple statement is contained within a single logical line. Several simple statements can occupy the same logical line, separated by semicolons.
 
 ```text
 assignment ::= (targets "=")+ expression_list
@@ -16,7 +16,9 @@ return_stmt ::= "return" [expression_list]
 
 `target = expression`
 
-Evaluate the right side, then store into targets from left to right. A name binds an object. Attribute and subscript targets ask an existing object to change. The statement itself yields no expression value.
+Assignment binds names to values or modifies attributes and items of mutable objects. The expression list on the right is evaluated first. The resulting single object is then assigned to each target list from left to right.
+
+Assignment is defined recursively by the form of the target. For an attribute or subscription, the corresponding object performs the assignment and decides whether it is valid. Assignments to earlier targets can affect the evaluation of later ones.
 
 ```python
 items = [10, 20]
@@ -25,7 +27,7 @@ i, items[i] = 1, items[0] + 3
 print(items)  # [10, 13]
 ```
 
-The two results are 1 and 13. The second target uses the new i, so the write goes to items[1]. An unpacking length mismatch raises ValueError.
+The right-hand side produces `(1, 13)`. The second target’s index is evaluated after `i` has been assigned, so the assignment changes `items[1]`. A mismatch in the number of items during unpacking raises `ValueError`.
 
 **Slice assignment**　A contiguous list slice can be replaced by a sequence of a different length. Assigning to an empty slice inserts items. Assigning an empty list deletes the selected region. The list retains its identity and all aliases see the new length.
 
@@ -38,13 +40,15 @@ a[1:3] = []
 print(b)  # [10, 40]
 ```
 
-On OS 3.50, lists and tuples work directly as replacements for contiguous slices. For a generator, collect the items with `list` first. Supplying the generator itself raises `TypeError`. Reading `a[::2]` succeeds, but assigning to that slice or executing `del a[::2]` raises `NotImplementedError`.
+A contiguous slice accepts a list or tuple as the replacement sequence. Assigning a generator directly raises `TypeError`. Convert it first with `list`. Reading `a[::2]` is supported, but assigning to it or executing `del a[::2]` raises `NotImplementedError`.
 
 <a id="section-2"></a>
 
 ## 7.2. Augmented assignment
 
-`target += expression` locates the target once. A list can grow in place, making the change visible through aliases. Integer addition produces a new integer. `-=`, `*=` and `//=` use their respective operations.
+Augmented assignment combines a binary operation and an assignment in one statement. It evaluates the target, evaluates the expression list on the right, performs the binary operation and assigns the result back to the original target. There is a single target, evaluated only once.
+
+The effects of `x += y` and `x = x + y` may differ. The former operates in place when the object supports it. For example, it extends a list in place, whereas integer addition produces a new value.
 
 ```python
 a = [1]
@@ -73,7 +77,9 @@ The `TypeError` leaves the appended item in place. Use `row[0].extend([2])` to e
 
 ## 7.3. del
 
-`del name` unbinds a name. `del seq[i]` removes an item of a mutable sequence and shifts later items left. `del mapping[key]` deletes a pair or raises KeyError. Other names can still refer to the same object.
+Deletion of a target list recursively deletes each target from left to right. Deleting a name removes its binding from the corresponding namespace. Attempting to delete an unbound name raises `NameError`. Other names can still refer to the same object.
+
+Deletion of an attribute or subscription is delegated to its object. `del seq[i]` removes a list item and shifts subsequent elements left. `del mapping[key]` removes one entry, raising `KeyError` if the key is absent.
 
 When deleting several known positions, process them from highest to lowest. Deleting a smaller index changes all larger indices. For example, deleting positions 1 and 3 in that order from a four-item list leaves the second index outside the shortened list.
 
@@ -91,7 +97,7 @@ The statement `del a[:]` removes all items from a list. The statement `del a` re
 
 ## 7.4. pass
 
-`pass` does nothing. It fills a required suite. The rest of the iteration still runs after pass. Use `continue` to skip it.
+The `pass` statement is a null operation. It can serve as a placeholder where syntax requires a statement but no action is needed. Inside a loop, `pass` does not affect the remaining statements in the iteration.
 
 ```text
 pass_stmt ::= "pass"
@@ -141,7 +147,7 @@ nonlocal_stmt ::= "nonlocal" identifier ("," identifier)*
 
 `raise` takes an exception class or instance. Omitting its argument while handling an exception raises the active exception again. See [Exceptions](python-09-errors.en.md) for propagation and handler matching.
 
-`global` and `nonlocal` declare the scope of a name throughout the containing block. The first directs assignments to the defining module. The second targets the nearest existing binding in an enclosing function. With no such function binding `nonlocal` raises `SyntaxError` during compilation. See [Resolution of names](python-04-scope.en.md#section-3).
+A `global` or `nonlocal` declaration applies to the whole block. `global` directs references to the named module globals. `nonlocal` refers to existing bindings in enclosing function scopes. If several scopes bind the same name, the nearest binding is used. If none exists, compilation raises `SyntaxError`. See [Name resolution](python-04-scope.en.md#section-3).
 
 `import m as n` binds the module to `n`. `from m import v as n` binds the current value of `m.v` to `n`. Failure of a later import leaves earlier successful imports in effect. See [The import system](python-10-modules.en.md) for search and initialization.
 

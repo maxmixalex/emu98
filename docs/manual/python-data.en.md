@@ -1,132 +1,183 @@
 # 6. Data structures
 
-A list can keep measurements in the order they arrive. Once we attach names, times or places, remembering which index means what becomes difficult. The choice of container often depends on the question most frequently asked. What arrived last? What was the highest temperature at station three today? Which stations reported on both days?
+Lists, tuples and strings are sequences, with indexing by position and slicing. Dictionaries retrieve values by key. Sets hold distinct items and support membership tests and set operations. The appropriate structure depends on the operations performed most often and whether the contents need to change.
 
 <a id="section-1"></a>
 
-## 6.1. Using lists as stacks
+## 6.1. List methods and stacks
 
-Some calculations need the most recent result first. In reverse Polish notation `(4 + 5) * 3` becomes `4 5 + 3 *`. Reading from left to right, store numbers as they arrive. For each operator take the last two numbers, combine them and put the result back. A collection with this last-in, first-out behaviour is called a stack.
+A list can serve as a last-in, first-out stack. The `append` method pushes an item onto the stack. Calling `pop` without an index removes and returns the top item.
 
-```python
-stack = []
-for token in "4 5 + 3 *".split():
-    if token in ("+", "*"):
-        b = stack.pop()
-        a = stack.pop()
-        if token == "+":
-            stack.append(a + b)
-        else:
-            stack.append(a * b)
-    else:
-        stack.append(int(token))
-print(stack.pop())
+```pycon
+>>> stack = [3, 4, 5]
+>>> stack.append(6)
+>>> stack.append(7)
+>>> stack
+[3, 4, 5, 6, 7]
+>>> stack.pop()
+7
+>>> stack
+[3, 4, 5, 6]
+>>> stack.pop()
+6
+>>> stack.pop()
+5
+>>> stack
+[3, 4]
 ```
 
-The method `append` adds to the end and `pop` removes and returns the last item. Addition leaves just 9 on the stack. Reading 3 makes it `[9, 3]`. Multiplication leaves a single value, 27. Operand order matters if you extend this to subtraction or division. The first value off the stack, `b`, goes on the right.
+The call `pop(i)` removes and returns the item at index `i`. The call `remove(x)` deletes the first item equal to `x`. The `del` statement can also delete an item by index. Methods such as `insert`, `remove` and `sort` that only modify the list return `None`.
+
+```pycon
+>>> a = [3, 1, 2, 1]
+>>> a.remove(1)
+>>> a
+[3, 2, 1]
+>>> a.sort()
+>>> a
+[1, 2, 3]
+>>> del a[0]
+>>> a
+[2, 3]
+```
+
+A list can also serve as a first-in, first-out queue. Appending and popping at the end are fast. Inserting or deleting at the front shifts the remaining items. For a long queue, one strategy is to advance a head index and occasionally discard the processed prefix in one slice.
 
 <a id="section-2"></a>
 
-## 6.2. Tuples, unpacking and comprehensions
+## 6.2. Tuples, sequence unpacking and list comprehensions
 
-Store the run number and elapsed time as a pair in a tuple. Keep a list of these rows in acquisition order. The `append` method changes the list in place. Each iteration unpacks one row into two names.
+A tuple consists of values separated by commas. The statement `t = 12345, 54321, "hello!"` packs three values into a tuple. The reverse operation, sequence unpacking, works with many iterables. Without a starred target, the number of variables on the left must match the number of items on the right.
+
+```pycon
+>>> t = 12345, 54321, "hello!"
+>>> t[0]
+12345
+>>> x, y, z = t
+>>> z
+'hello!'
+```
+
+Write an empty tuple as `()`. A one-item tuple requires a trailing comma. The items of a tuple cannot be reassigned, although they can themselves be mutable objects such as lists.
+
+```pycon
+>>> empty = ()
+>>> singleton = 'hello',
+>>> len(empty)
+0
+>>> len(singleton)
+1
+>>> singleton
+('hello',)
+```
+
+List comprehensions commonly apply an operation to each item or select items that meet a condition. The brackets contain an expression followed by a `for` clause and zero or more additional `for` or `if` clauses. A tuple in the expression needs parentheses.
+
+```pycon
+>>> vec = [-4, -2, 0, 2, 4]
+>>> [x * 2 for x in vec]
+[-8, -4, 0, 4, 8]
+>>> [x for x in vec if x >= 0]
+[0, 2, 4]
+>>> [abs(x) for x in vec]
+[4, 2, 0, 2, 4]
+>>> [(x, x**2) for x in range(6)]
+[(0, 0), (1, 1), (2, 4), (3, 9), (4, 16), (5, 25)]
+```
+
+The clauses occur in the same order as in the corresponding loops. For example, this comprehension is equivalent to the program that follows.
+
+```pycon
+>>> [(x, y) for x in [1,2,3] for y in [3,1,4] if x != y]
+[(1, 3), (1, 4), (2, 3), (2, 1), (2, 4), (3, 1), (3, 4)]
+```
 
 ```python
-rows = [(1, 1010), (2, 945), (3, 1020)]
-rows.append((4, 970))
-times = [ms for run, ms in rows if ms >= 950]
-print(rows[-1])
-print(times)
+combs = []
+for x in [1, 2, 3]:
+    for y in [3, 1, 4]:
+        if x != y:
+            combs.append((x, y))
+print(combs)
 ```
-
-The results are `(4, 970)` and `[1010, 1020, 970]`. A comprehension creates a new list. Use `sorted(times)` to keep acquisition order intact. Calling `times.sort()` changes the list itself.
-
-A list index identifies a position, while a run number belongs to the measurement. Sorting by duration changes the position of a row. Keeping the run number in the tuple lets you identify the slowest run even after sorting.
-
-```python
-rows = [(1, 1010), (2, 945), (3, 1020), (4, 970)]
-ordered = sorted(rows, key=lambda row: row[1])
-run, ms = ordered[-1]
-print(run, ms)
-print(rows[0], ordered[0])
-```
-
-The key function selects the second field for comparisons. The last element is still the complete pair `(3, 1020)`. To find only that record, `max(rows, key=lambda row: row[1])` needs a single pass and no sorted list. For empty input test `if rows:` before selecting an element.
-
-**Keeping rejected records**　The first example tests only the lower bound with `ms >= 950`. To apply [both limits](python-decisions.en.md#section-5), split the complete records into two lists. Keeping the identifiers lets you locate each reading that needs checking.
-
-```text
->>> rows = [(1, 1010), (2, 945), (3, 1020), (4, 970)]
->>> good = [r for r in rows if 950 <= r[1] <= 1050]
->>> bad = [r for r in rows if not 950 <= r[1] <= 1050]
->>> bad
-[(2, 945)]
->>> len(good) + len(bad) == len(rows)
-True
-```
-
-`r` denotes the whole row and `r[1]` the duration. Both comprehensions keep `r`, preserving two fields on every result. Append `(5, 1090)` to `rows` and evaluate both comprehensions again to see record 5 in `bad`. Appending to `rows` alone leaves the previously computed lists unchanged.
 
 <a id="section-3"></a>
 
-## 6.3. Grouping data with dictionaries
+## 6.3. Dictionaries
 
-Group readings in intervals of 100 milliseconds. A dictionary maps the lower endpoint of each interval to its count. The second argument to `get` supplies the initial count for a missing key.
+The main operations on a dictionary are storing a value under a key and retrieving it by that key. Keys are unique within a dictionary. Assigning to an existing key replaces its value. Use `del` to delete a key-value pair.
+
+```pycon
+>>> tel = {'jack': 4098, 'sape': 4139}
+>>> tel['guido'] = 4127
+>>> tel['jack']
+4098
+>>> del tel['sape']
+>>> sorted(tel)
+['guido', 'jack']
+>>> 'jack' in tel
+True
+>>> print(tel.get('irv'))
+None
+```
+
+Looking up an absent key with `d[key]` raises `KeyError`. In that case `d.get(key, default)` returns the default, which is `None` if omitted. Membership testing with `in` distinguishes an absent key from one whose value happens to be `None`.
+
+To count occurrences, use zero as the default for a missing key. Iterating over a dictionary yields keys. Its `items()` method yields pairs of keys and values. To present a specific order, sort the keys.
 
 ```python
 counts = {}
-for ms in [1010, 945, 1020, 970, 1000]:
-    start = ms // 100 * 100
-    counts[start] = counts.get(start, 0) + 1
-for start in sorted(counts):
-    print(start, counts[start])
+for letter in "abracadabra":
+    counts[letter] = counts.get(letter, 0) + 1
+for key in sorted(counts):
+    print(key, counts[key])
 ```
-
-This prints `900 2` followed by `1000 3`. Iterating over a dictionary yields keys. Explicit sorting gives a predictable display order.
-
-To retain run identifiers within each group, associate a list with each key. `groups.setdefault(start, [])` creates an entry on the first encounter with a key and returns the stored list on subsequent calls. Calling `append(run)` on it preserves the order of acquisition.
-
-```text
->>> groups = {}
->>> groups.setdefault(1000, []).append(1)
->>> groups.setdefault(900, []).append(2)
->>> groups.setdefault(1000, []).append(3)
->>> groups[1000]
-[1, 3]
->>> len(groups[900])
-1
-```
-
-A dictionary looks up a key where a list looks up a position. The expression `groups[900]` selects the group labelled 900. It requires no preceding 900 entries. Use `for start, runs in groups.items():` to visit both keys and values, or sort the keys first when order matters.
 
 <a id="section-4"></a>
 
-## 6.4. Sets and membership
+## 6.4. Sets
 
-Sometimes all that matters is whether a name has occurred. A set contains distinct items and supports union, intersection and difference. The spelling for an empty set is `set()` because `{}` already denotes an empty dictionary.
+A set is an unordered collection of distinct items. Typical uses include membership testing and removing duplicates. Sets also support union, intersection, difference and symmetric difference. Use `set()` to create an empty set, since `{}` creates an empty dictionary.
 
-```python
-monday = {"Bay", "Hill", "Town"}
-tuesday = {"Bay", "Town", "Farm"}
-print(sorted(monday & tuesday))
-print(sorted(monday - tuesday))
-print("Hill" in tuesday)
+```pycon
+>>> a = set("abracadabra")
+>>> b = set("alacazam")
+>>> sorted(a)
+['a', 'b', 'c', 'd', 'r']
+>>> sorted(a - b)
+['b', 'd', 'r']
+>>> sorted(a & b)
+['a', 'c']
+>>> sorted(a | b)
+['a', 'b', 'c', 'd', 'l', 'm', 'r', 'z']
+>>> sorted(a ^ b)
+['b', 'd', 'l', 'm', 'r', 'z']
 ```
 
-Bay and Town reported on both days. Hill appears only on Monday. The calls to `sorted` turn results into lists ordered by name. A set has no first position. To count how often each station reported we would need the original records, as a set keeps each name only once.
+Sets have no positional indices. Here `sorted` displays each result in alphabetical order. The expression `a ^ b` contains the items that occur in exactly one of the two sets.
 
 <a id="section-5"></a>
 
 ## 6.5. Nested lists
 
-For a rectangular table, each element of the outer list can be a row. The comprehension below builds a fresh row at every pass. Assigning to `table[1][2]` changes only the third column of the second row.
+The initial expression of a list comprehension can be any expression, including another list comprehension. Here three lists of length four represent a matrix. The nested comprehension transposes its rows and columns.
 
 ```python
-table = [[0] * 3 for i in range(2)]
-table[1][2] = 7
-print(table)
-columns = [[row[j] for row in table] for j in range(3)]
-print(columns)
+matrix = [
+    [1, 2, 3, 4],
+    [5, 6, 7, 8],
+    [9, 10, 11, 12]
+]
+transposed = [[row[i] for row in matrix] for i in range(4)]
+print(transposed)
+print(list(zip(*matrix)))
 ```
 
-The outer part of the second comprehension visits column indices. The inner part selects the corresponding entry from each row, so `columns[2]` is `[0, 7]`. Starting with `[[0] * 3] * 2` would instead put references to a single row in both positions. An assignment through either position would show up in both.
+```text
+[[1, 5, 9], [2, 6, 10], [3, 7, 11], [4, 8, 12]]
+[(1, 5, 9), (2, 6, 10), (3, 7, 11), (4, 8, 12)]
+```
+
+For each column index `i`, the inner comprehension selects item `i` from each row. In `zip(*matrix)` the rows are [unpacked as arguments](python-functions.en.md#section-5). Each step returns a tuple for one column. With unequal row lengths, `zip` stops at the end of the shortest row.
+
+The expression `[[0] * 4] * 3` repeats a reference to a single row. The comprehension `[[0] * 4 for i in range(3)]` creates a separate list for each row. To copy each row of an existing matrix use `[row[:] for row in matrix]`.

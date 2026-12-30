@@ -8,6 +8,8 @@ program ::= [statement] (separator [statement])*
 
 在 **工具 → 程序编辑器** 中选择 CASIO BASIC。程序名占 **1 至 8 个计算器字节**。双字节符号占两个位置。程序保存在主存储器的 PROGRAM 组中。
 
+![CASIO BASIC 编辑器和命令栏](images/basic.zh_CN.png)
+
 | 格式 | 行为 |
 | --- | --- |
 | `.g1m` | 一个容器可含多个程序。打开时选定条目，保存时保留其他条目。 |

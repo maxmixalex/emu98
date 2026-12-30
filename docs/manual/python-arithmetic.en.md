@@ -1,126 +1,197 @@
 # 3. Numbers, strings and lists
 
-The interactive interpreter is a convenient desk calculator. Its notation differs slightly from algebra. Write `*` for every multiplication, including the ones often left implicit on paper, and `**` for a power. Parentheses can change the order of evaluation or simply make the parts of a long expression easier to see.
+The examples so far have used integers, floating-point numbers and strings. The meaning of an operator depends on the types of its operands. For example, `+` can add two numbers, join two strings or concatenate two lists.
 
 <a id="section-1"></a>
 
-## 3.1. Integers and floating-point numbers
+## 3.1. Arithmetic
 
-```text
->>> 8 + 3 * 4
-20
->>> (8 + 3) * 4
-44
->>> -3 ** 2
+The operator `**` raises a number to a power. Exponentiation binds more tightly than a unary minus on its left, so `-3**2` means `-(3**2)`. Put parentheses around a negative base to square it.
+
+```pycon
+>>> 5 ** 2
+25
+>>> 2 ** 7
+128
+```
+
+```pycon
+>>> -3**2
 -9
->>> (-3) ** 2
+>>> (-3)**2
 9
->>> 2 ** 3 ** 2
-512
+>>> 4 * 3.75 - 1
+14.0
 ```
 
-Multiplication takes precedence over addition. Exponentiation binds more tightly than a minus sign on its left. The last expression groups from the right, giving `2 ** 9`. Adding, subtracting and multiplying integers gives another integer. A decimal point, as in `2.0`, introduces a floating-point number. Dividing two integers with `/` also gives a floating-point result even when they divide evenly.
+In mixed arithmetic with integers and floats the integer is converted to a float. Many decimal fractions have no exact representation as binary floating-point numbers. See [Floating-point arithmetic](python-tfloats.en.md) for the consequences when comparing values.
 
-Suppose you time twelve cycles in milliseconds. Divide the elapsed time by the cycle count to find the average period. True division `/` retains the fractional part. Floor division `//` drops it for this positive value.
+Floor division rounds towards negative infinity. For integers `a` and `b` with `b` nonzero, `a == (a // b) * b + a % b` always holds. A nonzero remainder has the sign of the divisor.
 
-```python
-elapsed = 12150
-cycles = 12
-print(elapsed / cycles)
-print(elapsed // cycles, elapsed % cycles)
+```pycon
+>>> divmod(-17, 3)
+(-6, 1)
+>>> divmod(17, -3)
+(-6, -1)
 ```
 
-The results are `1012.5` and `1012 6`. The 6 is the difference between the total and `1012 * 12`. Divide the average by `1000` to express it in seconds.
-
-For an integer difference the choice of division matters even at a resolution of two milliseconds. Consider the signed error relative to a target. Floor division chooses the next integer toward negative infinity. Conversion with `int` discards the fractional part toward zero.
-
-```python
-for error in [-3, -2, -1, 0, 1, 2, 3]:
-    q, r = divmod(error, 2)
-    print(error, q, r, int(error / 2))
-```
-
-For `-3` the four columns read `-3 -2 1 -1`. Both `-3` and `-4` belong to the bin beginning at `-4`. A bin of width 2 with index `q` covers values from `2*q` up to, but excluding, `2*q + 2`. The remainder is the offset into that bin.
-
-**Keeping track of units**　Both expressions below produce a period in seconds. The first calculates a period in milliseconds first. The second converts the total elapsed time to seconds first. Try each at the shell prompt.
-
-```text
->>> 12150 / 12 / 1000
-1.0125
->>> 12150 / (12 * 1000)
-1.0125
->>> 12150 // 12 / 1000
-1.012
-```
-
-The floor division in the third expression discards half a millisecond per period. Scale the result back to total milliseconds to find the total loss. `12150 - (12150 // 12) * 12` gives 6, the same remainder as in the first calculation.
-
-True division produces a floating-point result. Some decimal fractions have no exact finite binary representation. For example, `0.1 + 0.2 == 0.3` gives `False` on the fx-9860GIII with OS 3.50. When measurements are in whole milliseconds, keep integer milliseconds through filtering and accumulation and convert to seconds for display.
+Python also has a built-in complex type. The suffix `j` or `J` denotes an imaginary number. For example, `abs(3 + 4j)` gives the magnitude `5.0`.
 
 <a id="section-2"></a>
 
-## 3.2. Representing data as text
+## 3.2. Strings
 
-Single and double quotes both delimit strings. The choice often depends on what is inside. The apostrophe in `"It's late"` is an ordinary character. With single quotes the same text is written `'It\'s late'`. A backslash can also introduce a newline, written `\n`.
+Text is represented by strings of type `str`. A string literal can use single or double quotes. To include the delimiting quote in the string, escape it with a backslash or use the other kind of quote as the delimiter.
 
-Digits in quotes are characters. The `+` operator joins two strings. It cannot concatenate a string and an integer. Convert the number to text or use a format field.
-
-```python
-run = 3
-label = "run" + str(run)
-print(label)
-print("{}: {} ms".format(label, 1012.5))
-print(label[0], label[1:], len(label))
+```pycon
+>>> print('doesn\'t')
+doesn't
+>>> print("doesn't")
+doesn't
 ```
 
-The last line prints `r un3 4`. Index 0 selects the first character. The slice `[1:]` returns a new string from index 1 to the end. The original `label` is unchanged.
+The representation of a string in the SHELL can differ from its printed form. The `print()` function omits the enclosing quotes and writes special characters represented by escape sequences.
 
-A field width sets a minimum number of characters. With `"R{:02d}".format(3)` the leading zero aligns run numbers 1 to 99. Run 100 prints as `R100` and occupies an extra column. A decimal precision controls only the generated text. Keep the numeric result if it will be used in a later calculation.
-
-Consider the fields of a combined label. The `0` before the colon selects the first argument. After the colon, `02d` requests at least two decimal digits with zero padding. The second argument gives the duration to one decimal place.
-
-```text
->>> label = "R{0:02d} {1:.1f}ms".format(3, 1012.5)
->>> label
-'R03 1012.5ms'
->>> label[:3]
-'R03'
->>> label[-2:]
-'ms'
+```pycon
+>>> s = 'First line.\nSecond line.'
+>>> s
+'First line.\nSecond line.'
+>>> print(s)
+First line.
+Second line.
 ```
 
-`label[:3]` stops just before position 3. `label[-2:]` starts two characters from the end. For identifiers of varying length split at the first space with `label.split(" ", 1)` to avoid assuming a fixed width.
+Use `+` for concatenation and `*` for repetition. Adjacent string literals in source code are joined automatically. This rule applies only to literals. To combine a variable with a literal, use `+`.
+
+```pycon
+>>> 3 * 'un' + 'ium'
+'unununium'
+>>> 'Py' 'thon'
+'Python'
+```
+
+Strings support indexing, starting at zero. A single character is a string of length one. Negative indices count from the right, with `-1` referring to the last character.
+
+```pycon
+>>> word = 'Python'
+>>> word[0]
+'P'
+>>> word[5]
+'n'
+>>> word[-1]
+'n'
+>>> word[-2]
+'o'
+>>> word[-6]
+'P'
+```
+
+The slice `s[i:j]` selects the substring from position `i` up to but excluding `j`. An omitted start defaults to the beginning, and an omitted end to the end of the string. The half-open interval ensures that `s[:i] + s[i:]` always equals `s`.
+
+```pycon
+>>> word[0:2]
+'Py'
+>>> word[2:5]
+'tho'
+>>> word[:2]
+'Py'
+>>> word[4:]
+'on'
+>>> word[-2:]
+'on'
+>>> word[:2] + word[2:]
+'Python'
+>>> word[:4] + word[4:]
+'Python'
+```
+
+An out-of-range index raises `IndexError`. Slice boundaries are clipped to the string. Strings are immutable. Assigning to `word[0]` raises `TypeError`. To replace a character, construct a new string.
+
+```pycon
+>>> word[4:42]
+'on'
+>>> word[42:]
+''
+>>> 'J' + word[1:]
+'Jython'
+>>> word[:2] + 'py'
+'Pypy'
+```
 
 <a id="section-3"></a>
 
-## 3.3. Sequences you can change
+## 3.3. Lists
 
-Put a few readings inside square brackets to make a list. Strings and lists share many operations, such as taking a length, indexing, slicing and concatenating with `+`. Both number their elements from zero. Negative indices count from the right, with `-1` denoting the last element.
+Compound data types group several values together. The most common is the list, written as comma-separated values between square brackets. The items can have different types. Lists support indexing, slicing and concatenation just as strings do.
 
-```text
->>> levels = [12, 17, 31, 24]
->>> levels[1:3]
-[17, 31]
->>> levels[:2] + levels[2:]
-[12, 17, 31, 24]
->>> levels[2] = 21
->>> levels
-[12, 17, 21, 24]
+```pycon
+>>> squares = [1, 4, 9, 16, 25]
+>>> squares
+[1, 4, 9, 16, 25]
+>>> squares[0]
+1
+>>> squares[-1]
+25
+>>> squares[-3:]
+[9, 16, 25]
+>>> squares + [36, 49, 64, 81, 100]
+[1, 4, 9, 16, 25, 36, 49, 64, 81, 100]
 ```
 
-The slice `[1:3]` includes indices 1 and 2 and stops just before 3. This lets us split a sequence anywhere and join the parts again without losing or duplicating elements. Correcting a mistyped reading takes a single assignment to a list position. Strings do not permit this assignment. To change the last character of `"R03"`, for instance, use `"R03"[:2] + "4"` to build a new string.
+Lists are mutable. The fourth item below should be the cube of 4. An assignment corrects this item in place. The `append` method adds a new item at the end.
+
+```pycon
+>>> cubes = [1, 8, 27, 65, 125]
+>>> 4 ** 3
+64
+>>> cubes[3] = 64
+>>> cubes
+[1, 8, 27, 64, 125]
+>>> cubes.append(216)
+>>> cubes.append(7 ** 3)
+>>> cubes
+[1, 8, 27, 64, 125, 216, 343]
+```
+
+The built-in function `len` returns the number of items. Since an item can itself be a list, successive indices can select elements in a nested list.
+
+```pycon
+>>> a = ['a', 'b', 'c']
+>>> n = [1, 2, 3]
+>>> x = [a, n]
+>>> x
+[['a', 'b', 'c'], [1, 2, 3]]
+>>> x[0]
+['a', 'b', 'c']
+>>> x[0][1]
+'b'
+```
 
 <a id="section-4"></a>
 
-## 3.4. Two names for one list
+## 3.4. Assignment and shallow copies
 
-```python
-a = [12, 17, 21]
-b = a
-c = a[:]
-b.append(24)
-print(a)
-print(c)
+Simple assignment in Python does not copy data. Assigning a list to another variable gives that variable a reference to the existing list. Changes through one variable are visible through all references to the list. The `is` operator tests object identity.
+
+```pycon
+>>> rgb = ["Red", "Green", "Blue"]
+>>> rgba = rgb
+>>> rgb is rgba
+True
+>>> rgba.append("Alph")
+>>> rgb
+['Red', 'Green', 'Blue', 'Alph']
 ```
 
-The names `a` and `b` refer to the same list. After `b.append(24)` the change is visible when printing `a`. Omitting both slice bounds in `a[:]` produces a new list containing all the original elements. That leaves `c` with only three items. For lists containing other lists see [containers and references](python-03-collections.en.md#section-3).
+A slice returns a new list containing the selected items. The slice `rgba[:]` makes a shallow copy of the entire list. Replacing the last item in the copy leaves the original list unchanged.
+
+```pycon
+>>> correct_rgba = rgba[:]
+>>> correct_rgba[-1] = "Alpha"
+>>> correct_rgba
+['Red', 'Green', 'Blue', 'Alpha']
+>>> rgba
+['Red', 'Green', 'Blue', 'Alph']
+```
+
+A shallow copy duplicates only the outer list. An item that is itself a list still refers to the same object in the original and the copy. For independent copies of matrix rows, see [Nested lists](python-data.en.md#section-5).

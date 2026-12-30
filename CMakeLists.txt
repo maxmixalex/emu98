@@ -106,6 +106,7 @@ if(EMU98_QT)
     add_executable(emu98-desktop-assets tools/desktop_assets.cpp)
     target_link_libraries(emu98-desktop-assets PRIVATE Qt6::Gui)
     file(GLOB EMU98_MANUAL_SOURCES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/docs/manual/*.md")
+    file(GLOB EMU98_MANUAL_SCREENSHOTS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/docs/manual/images/*.png")
     set(EMU98_MANUAL_PAGES)
     foreach(source IN LISTS EMU98_MANUAL_SOURCES)
       get_filename_component(stem "${source}" NAME_WLE)
@@ -118,7 +119,7 @@ if(EMU98_QT)
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "${EMU98_QHELPGENERATOR}"
               manual.qhp -o manual.qch
       WORKING_DIRECTORY "${EMU98_ASSETS}"
-      DEPENDS emu98-desktop-assets ${EMU98_MANUAL_SOURCES}
+      DEPENDS emu98-desktop-assets ${EMU98_MANUAL_SOURCES} ${EMU98_MANUAL_SCREENSHOTS}
         "${EMU98_ICON_DIR}/emu98-16.png" "${EMU98_ICON_DIR}/emu98-32.png"
         "${EMU98_ICON_DIR}/emu98-64.png" "${EMU98_ICON_DIR}/emu98-128.png" VERBATIM)
     set(EMU98_UI_SOURCES frontend/qt/main.cpp frontend/cli/msc_mount.cpp frontend/qt/host_usb_rom.cpp frontend/qt/rom_dialogs.cpp frontend/qt/workbench.cpp frontend/qt/keyboard_macros.cpp frontend/qt/code_editor.cpp frontend/qt/editor_tools.cpp frontend/qt/character_picker.cpp frontend/qt/token_editor.cpp frontend/qt/language_server.cpp frontend/qt/python_language.cpp frontend/qt/types.qrc frontend/qt/basic_language.cpp frontend/qt/program_editor.cpp frontend/qt/desktop_shell.cpp frontend/qt/workspace_library.cpp frontend/qt/resource_library.cpp frontend/qt/resource_profiles.cpp frontend/qt/debug_workspace.cpp frontend/qt/storage_dialog.cpp frontend/qt/import_conflicts.cpp frontend/qt/skin.cpp frontend/qt/skin_svg.cpp frontend/qt/faceplate.cpp frontend/qt/display.cpp frontend/qt/localization.cpp frontend/qt/keybindings.cpp "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" frontend/qt/i18n.qrc frontend/qt/icons.qrc frontend/qt/manual.cpp)

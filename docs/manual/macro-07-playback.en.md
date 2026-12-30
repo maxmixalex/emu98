@@ -8,6 +8,8 @@ The recorder samples held keys in emulated milliseconds. A stable group becomes 
 
 Preview follows the state at opening without sending keys. Times accumulate HOLD and WAIT intervals before the first execution of a line. Without a ROM the display is treated as off and the family as unknown. Playback reads the state again at each condition.
 
+![Timing, conditions and physical keys in the examination mode macro](images/macro.en.png)
+
 The upper-right corner shows the current action and source line. Stop cancels queued keys and releases held keys. Actions already processed by the calculator remain in effect.
 
 The built-in OS ERROR macro requires a cold start. Self-tests and resets can erase data. Save a state before playback.

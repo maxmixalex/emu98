@@ -1,6 +1,6 @@
 # Built-in functions
 
-The following functions and types are available in the built-in namespace. Entries are in alphabetical order. Square brackets enclose optional arguments. `*args` collects positional arguments and `**kwargs` collects keyword arguments. A bare `*` marks the parameters that follow as keyword-only. `=...` denotes an optional argument whose omission is described in the entry. See [Built-in types](python-12-methods.en.md) for methods.
+The following functions and types are built into the interpreter and available without an import. They are listed alphabetically. Multiple signatures under a name describe alternative call forms. Arguments in brackets can be omitted. For instance methods see [Built-in types](python-12-methods.en.md).
 
 A name found in the local or global scope takes precedence over a built-in with the same spelling. After `sum = 4`, the expression `sum([1, 2])` attempts to call the integer 4. The qualified form `builtins.sum([1, 2])` remains available after `import builtins`. See [name resolution](python-04-scope.en.md#section-3).
 
@@ -25,23 +25,44 @@ A name found in the local or global scope takes precedence over a built-in with 
 
 `abs(x)`
 
-Return the absolute value of a number, or the magnitude of a complex number.
+Return the absolute value of a number. The argument can be an integer, a floating-point number or a complex number. For a complex number the result is its magnitude.
 
-An integer argument gives an integer. A floating-point argument gives a float. For `z = 3 + 4j`, `abs(z)` gives `5.0`, the distance from zero in the complex plane. For a signed measurement error use `abs(observed - expected)` when either direction counts against a tolerance.
+```pycon
+>>> abs(-12)
+12
+>>> abs(3 + 4j)
+5.0
+```
 
 <a id="api-all"></a>
 
 `all(iterable)`
 
-Return `True` if all items are true. Stop at the first false item. An empty iterable gives `True`.
+Return `True` if all elements of `iterable` are true or the iterable is empty. Equivalent to the following definition.
 
-The result for empty input follows from the absence of any counterexample. For a sequence that must contain at least one reading, test `bool(data) and all(x > 0 for x in data)`. A generator object itself can be true even after exhaustion.
+```python
+def all(iterable):
+    for element in iterable:
+        if not element:
+            return False
+    return True
+```
+
+To require a nonempty sequence as well, use `bool(data) and all(x > 0 for x in data)`. The truth value of an iterator does not indicate whether it is exhausted.
 
 <a id="api-any"></a>
 
 `any(iterable)`
 
-Return `True` at the first true item. An empty iterable gives `False`.
+Return `True` if any element of `iterable` is true. If the iterable is empty, return `False`. Equivalent to the following definition.
+
+```python
+def any(iterable):
+    for element in iterable:
+        if element:
+            return True
+    return False
+```
 
 Both `all` and `any` advance their input through the decisive item. An exception from a later item is never reached if the result is already known.
 
@@ -57,13 +78,20 @@ print(all([]), any([]))   # True False
 
 Return a binary string with a `0b` prefix. A minus sign precedes the prefix.
 
+```pycon
+>>> bin(3)
+'0b11'
+>>> bin(-10)
+'-0b1010'
+```
+
 `bin(-5)` gives `"-0b101"`. For the low eight bits of a signed value, mask it before conversion. `bin(-5 & 255)` gives `"0b11111011"`. The conversion supplies no leading zeros to pad a positive value to a fixed width.
 
 <a id="api-bool"></a>
 
 `bool([x])`
 
-Apply a truth test to x. Omitting x gives `False`.
+Return a Boolean value, either `True` or `False`. The argument is converted according to the usual [truth value testing](python-12-methods.en.md#section-1) rules. Return `False` if it is false or omitted and `True` otherwise.
 
 The strings `"0"` and `"False"` are both nonempty and yield `True`. To accept a numeric flag from the keyboard, convert the text to an integer before testing it, or compare the text directly with `"1"`.
 
@@ -79,7 +107,7 @@ Build immutable bytes from a sequence of byte values. An integer specifies a cou
 
 Values outside the byte range raise `ValueError`. To combine a high and a low byte into an integer, pass the result to [int.from_bytes](python-12-methods.en.md#api-int.from_bytes).
 
-The empty call produces `b""`. Compare `bytes(3)` with `bytes([3])`. The first has length 3 and contains three zero bytes. The second has length 1 and stores the value 3. A byte occupies the unsigned range 0 through 255.
+`bytes(3)` contains three zero bytes. `bytes([3])` contains one byte whose value is 3. Byte values range from 0 to 255.
 
 `bytes(text, encoding)`
 
@@ -89,7 +117,7 @@ Convert text to bytes. For example, `bytes("AB", "utf-8")` gives `b"AB"`. The ca
 
 `callable(obj)`
 
-Test whether obj supports calls. Argument compatibility is checked at call time.
+Return `True` if `obj` is callable and `False` otherwise. A call can still fail with unsuitable arguments even when the result is `True`.
 
 `callable(int)` is true and `callable(3)` is false. A bound method such as `items.append` is callable. Evaluating `items.append(x)` performs the mutation immediately and produces `None`, which cannot be called.
 
@@ -97,17 +125,24 @@ Test whether obj supports calls. Argument compatibility is checked at call time.
 
 `chr(i)`
 
-Return a one-character string with code i. `chr(65)` gives `"A"`.
+Return the one-character string with code `i`. This is the inverse of [ord](python-11-builtins.en.md#api-ord).
 
-The fx-9860GIII running OS 3.50 accepts codes from 0 through 255. `ord(chr(255))` returns 255 and `chr(256)` raises `ValueError`. The printable ASCII subset is the range 32 through 126.
+The calculator accepts codes from 0 through 255. Values outside that range raise `ValueError`. Printable ASCII characters have codes 32 through 126.
 
-For printable digits use `chr(ord("0") + d)` with `0 <= d <= 9`. A character code and the number the glyph represents are distinct. For example, `ord("7")` is 55 while `int("7")` is 7.
+```pycon
+>>> chr(97)
+'a'
+>>> ord('7')
+55
+>>> int('7')
+7
+```
 
 <a id="api-classmethod"></a>
 
 `classmethod(function)`
 
-Wrap a function as a class method. The implicit first argument is the class.
+Transform a function into a class method. A class method receives the class as its implicit first argument.
 
 Access through an instance supplies its class too. A common use is an alternate constructor. The constructor below accepts seconds and stores minutes. Invoking it through a subclass passes that subclass as `cls`.
 
@@ -137,23 +172,28 @@ Parse a complex number from a string. `complex("3j")` has real part `0.0` and im
 
 Construct a complex number with an imaginary part defaulting to zero.
 
-The empty call gives complex zero. For real inputs, `complex(3, -4)` equals `3 - 4j`. Complex values support arithmetic and equality. Ordering them with `<` or `>` raises `TypeError`. Compare magnitudes with `abs` if that is the order required.
+`complex(3, -4)` equals `3 - 4j`. Complex numbers support arithmetic and equality tests. Ordering comparisons raise `TypeError`. Use `sorted(values, key=abs)` to sort by magnitude.
 
 <a id="api-dict"></a>
 
 `dict([source], **kwargs)`
 
-Entries may also be given by keyword. Each keyword name becomes a string key. Positional input is processed first. `dict([("x", 1)], x=2, y=3)` maps `"x"` to 2 and `"y"` to 3.
+Create a new dictionary from a mapping or iterable. Each item in an iterable of pairs must contain exactly two elements. The first is the key and the second the value. If a key occurs more than once, the last value is retained.
 
-Build a dictionary from a mapping or a sequence of pairs. The last value for each key wins.
+Keyword arguments are incorporated after the positional argument. Their names become string keys, replacing values already stored under those keys.
 
-The new mapping has its own entries. Keys must be hashable. Values are stored by reference. In `dict([("x", 1), ("x", 4)])` the result contains one key with value 4. Omitting the source is equivalent to an empty dictionary display `{}`.
+```pycon
+>>> dict([('x', 1)], x=2)
+{'x': 2}
+>>> dict([('x', 1), ('x', 4)])
+{'x': 4}
+```
 
 <a id="api-dir"></a>
 
 `dir([obj])`
 
-List names in the current namespace or on obj. Use `dir(math)` to inspect the imported module.
+With no argument, return a list of names in the current local scope. With an argument, attempt to return a list of valid attributes for that object.
 
 The result is a list of strings. Use `"sqrt" in dir(math)` to test the presence of a listed member. A listed function can still reject a particular call form. For the value of a known attribute, use `getattr`.
 
@@ -161,7 +201,7 @@ The result is a list of strings. Use `"sqrt" in dir(math)` to test the presence 
 
 `divmod(a, b)`
 
-For integers return `(a // b, a % b)`. A zero divisor raises `ZeroDivisionError`.
+Take two non-complex numbers and return their quotient and remainder as a pair. For integers this is `(a // b, a % b)`. A zero divisor raises `ZeroDivisionError`.
 
 If `q, r = divmod(a, b)` then `a == b*q + r`. For `b > 0` the remainder is nonnegative and less than `b`. For example, `divmod(-1, 60)` gives `(-1, 59)`. This places the value one second before zero in the preceding minute.
 
@@ -171,7 +211,7 @@ Real operands may include floats. `divmod(3.5, 1.5)` has quotient 2 and remainde
 
 `eval(expression[, globals[, locals]])`
 
-Parse an expression string and return its value. Use `exec` for statements.
+Parse the string `expression` as a Python expression list, evaluate it in the supplied global and local namespaces and return the result. For statements see [exec](python-11-builtins.en.md#api-exec).
 
 The input is Python source. Arithmetic, name lookup and function calls have their usual effects. `eval("2 + 3")` returns 5. An assignment such as `"x = 3"` is a statement and raises `SyntaxError` here. For numeric input, `int` and `float` accept numeric text without executing arbitrary expressions.
 
@@ -181,7 +221,7 @@ If supplied, the `globals` dictionary provides global names. Omitting `locals` m
 
 `exec(source[, globals[, locals]])`
 
-Execute statements in the string on the calculator and return `None`.
+Parse `source` as a suite of Python statements and execute it. Normal completion returns `None`.
 
 The return value does not contain the values of expression statements. Put `print` in the string if output is required. Both `exec` and `eval` compile the supplied text at run time. An outer handler can therefore catch a syntax error in that text.
 
@@ -205,9 +245,9 @@ Return the floating-point number `0.0`.
 
 Convert a number or decimal string to floating point. `float("1e-3")` approximates 0.001.
 
-The empty call gives `0.0`. An invalid numeric string such as `"12 cm"` raises `ValueError`. A floating-point representation has finite precision. Converting an integer to a float and back can lose low digits for large values. Keep counts as integers until a calculation requires division.
+Strings that do not represent numbers, such as `"12 cm"`, raise `ValueError`. Converting a large integer to a float may discard low bits.
 
-On fx-9860GIII OS 3.50 the strings `"inf"`, `"-inf"` and `"nan"` are also accepted. A decimal input outside the floating-point range, such as `"1e400"`, can produce positive infinity. For a real number in a prescribed range, use `lo <= x <= hi` after conversion. With finite bounds this condition also excludes infinities and NaN.
+The strings `"inf"`, `"-inf"` and `"nan"` are accepted. A decimal input such as `"1e400"` can overflow to positive infinity. With finite bounds, `lo <= x <= hi` excludes both infinities and NaN.
 
 <a id="section-2"></a>
 
@@ -217,7 +257,7 @@ On fx-9860GIII OS 3.50 the strings `"inf"`, `"-inf"` and `"nan"` are also accept
 
 `getattr(obj, name[, default])`
 
-Fetch the attribute named by the string name. A missing attribute returns the supplied default or raises `AttributeError`.
+Return the value of the attribute named `name` on `obj`. The name must be a string. `getattr(x, "value")` is equivalent to `x.value`. If the attribute is missing, return `default` if supplied or raise `AttributeError`.
 
 A default applies only to the lookup. For example, `f = getattr(math, "sqrt", None)` retrieves a function if present. A subsequent `f(-1)` still raises `ValueError`. To distinguish an absent attribute from an attribute whose value is `None`, pass a unique `object()` as the default.
 
@@ -225,9 +265,7 @@ A default applies only to the lookup. For example, `f = getattr(math, "sqrt", No
 
 `globals()`
 
-Return the dictionary of the current module's global namespace.
-
-The mapping belongs to the module in which the running function was defined. A module imported under an alias keeps its own global dictionary. Inside a function, local parameters are separate from entries with the same names in this mapping.
+Return the dictionary implementing the current module namespace. For code inside a function, this is set when the function is defined and remains the same regardless of where it is called.
 
 Inside a function, `globals()["rate"]` retrieves the module's `rate` even if the function has a parameter of the same name. When binding a new name in the module, an explicit [global](python-04-scope.en.md#section-3) declaration makes the target of the assignment apparent in the source.
 
@@ -235,7 +273,7 @@ Inside a function, `globals()["rate"]` retrieves the module's `rate` even if the
 
 `hasattr(obj, name)`
 
-Test whether obj has the named attribute.
+Return `True` if the string `name` names an attribute of `obj` and `False` otherwise.
 
 The attribute name is a string. For dictionary entries use membership testing instead. With `d = {"x": 7}`, `"x" in d` is true while `hasattr(d, "x")` is false.
 
@@ -243,7 +281,7 @@ The attribute name is a string. For dictionary entries use membership testing in
 
 `hash(obj)`
 
-Return the hash of obj. Unhashable objects such as lists raise `TypeError`.
+Return the hash value of the object. Hash values are integers used to compare dictionary keys quickly during a lookup. An unhashable object such as a list raises `TypeError`.
 
 Equal keys must return equal hashes. Two unequal keys may also produce the same integer, so equality still decides whether they designate a single entry. For coordinate pairs use a tuple of integers as the key, retaining both coordinates.
 
@@ -251,7 +289,14 @@ Equal keys must return equal hashes. Two unequal keys may also produce the same 
 
 `hex(n)`
 
-Return the hexadecimal representation of n with a `0x` prefix.
+Convert an integer to a lowercase hexadecimal string prefixed with `0x`.
+
+```pycon
+>>> hex(255)
+'0xff'
+>>> hex(-42)
+'-0x2a'
+```
 
 `hex(31)` gives `"0x1f"`. Parsing the result with `int(text, 0)` recognizes the prefix and recovers the integer. For a negative input the sign precedes the prefix.
 
@@ -259,9 +304,9 @@ Return the hexadecimal representation of n with a `0x` prefix.
 
 `id(obj)`
 
-Return an integer identity unique during the lifetime of obj.
+Return the identity of an object as an integer. This value is unique and constant throughout the object’s lifetime. Objects with non-overlapping lifetimes may have the same `id`.
 
-Two references to the same live object have equal identities. A new object may reuse an identity after the previous object is gone. Use `is` to compare two current references and a separate run number to identify saved measurements.
+Use `is` to compare the identities of two live objects directly.
 
 <a id="api-input"></a>
 
@@ -271,7 +316,7 @@ Write the optional prompt, read a line and return a string without the final new
 
 Submitting a line with no characters returns `""`. Test for that value before conversion when an empty line ends a data set. The string `"0"` is nonempty. Pressing [[key:EXE]] after typing it supplies an ordinary reading of zero once converted.
 
-The prompt box on the fx-9860GIII 3.50 shows up to 16 characters. A longer prompt is shortened to the first 15 followed by `~`. Use a short prompt containing the unit and print longer directions first.
+The prompt box displays up to 16 characters. Longer prompts are truncated to the first 15 characters followed by `~`.
 
 <a id="api-int"></a>
 
@@ -283,7 +328,7 @@ Return the integer `0`.
 
 Truncate floats towards zero. Parse strings in the given base, decimal by default. `int("1f", 16)` returns 31. Invalid digits raise `ValueError`.
 
-With no argument the result is zero. A base of zero selects the radix from the string prefix. Supply the base by position. On OS 3.50 the call `int("ff", base=16)` raises `TypeError`.
+With base zero, the prefix determines the radix. The base must be passed positionally. `int("ff", base=16)` raises `TypeError`.
 
 ```python
 print(int("0b1011", 0))   # 11
@@ -297,7 +342,7 @@ Leading and trailing whitespace and a single sign before the digits are permitte
 
 `isinstance(obj, classinfo)`
 
-Test whether obj is an instance of the class or one of its subclasses.
+Return `True` if `obj` is an instance of the class represented by `classinfo` or of a direct or indirect subclass. Otherwise return `False`.
 
 A tuple of classes tests alternatives. For example, `isinstance(3, (int, float))` is true. This check is useful before a calculation that accepts either representation. A numeric string still needs conversion.
 
@@ -305,7 +350,7 @@ A tuple of classes tests alternatives. For example, `isinstance(3, (int, float))
 
 `issubclass(cls, classinfo)`
 
-Test whether cls is the given class or a subclass.
+Return `True` if `cls` is a direct or indirect subclass of `classinfo`. A class is considered a subclass of itself.
 
 Pass the class itself as the first argument. `issubclass(IndexError, LookupError)` is true. The same inheritance relation lets `except LookupError` handle an out-of-range list index.
 
@@ -323,7 +368,7 @@ The two-argument form `iter(callable, sentinel)` raises `TypeError` on the calcu
 
 `len(obj)`
 
-Return the number of items. A generator has no predetermined length.
+Return the length of an object, that is, the number of items it contains. The argument can be a sequence such as a string, bytes, tuple, list or range, or a collection such as a dictionary or set.
 
 Calling `len` on a generator raises `TypeError`. Counting an iterator with `sum(1 for x in it)` consumes its remaining items. For a dictionary, length counts distinct keys. For a two-dimensional list, it counts rows.
 
@@ -341,7 +386,7 @@ Without arguments the result is empty. `list("AB")` yields `["A", "B"]` and `lis
 
 Return the interpreter's current dictionary for local name lookup. Mutating the dictionary does not rebind an ordinary function's local variables.
 
-At module level `locals() is globals()` is true. In a class body the dictionary includes class attributes defined so far. In an ordinary module-level function on fx-9860GIII OS 3.50, `locals()` returns the module dictionary. The function's parameters and local variables do not appear as entries.
+At module level, `locals() is globals()` is true. In a class body, the dictionary contains the class attributes defined so far. In an ordinary module-level function the calculator returns the module dictionary, without entries for the function’s parameters and local variables.
 
 ```python
 level = 3
@@ -359,9 +404,9 @@ The direct references to local names print `8 16`. The dictionary lookup retriev
 
 `map(function, iterable, *others)`
 
-Return an iterator applying function to successive items from each input.
+Return an iterator that applies `function` to each item of `iterable` and yields the results. With additional iterables, `function` must accept one argument from each input. Iteration stops when the shortest input is exhausted.
 
-The function receives one item from each input per call. Evaluation stops at the shortest input. Invalid conversions occur when the result is requested, so put the handler around iteration if a conversion may fail.
+Each call takes place when its result is requested. Here the first call to `next` returns an integer. The conversion error occurs on the second call.
 
 ```python
 data = map(int, ["7", "x"])
@@ -391,7 +436,7 @@ print(max([-8, 2, 5], key=abs))  # -8
 print(max([], default=0))        # 0
 ```
 
-For empty input the default is returned without applying `key`. Thus `max([], key=abs, default=-3)` gives −3. On OS 3.50, `max([1, 2], key=None)` attempts to call `None` and raises `TypeError`. Omit `key` to compare the items themselves.
+The default value for empty input is returned without applying `key`. For example, `max([], key=abs, default=-3)` returns −3. Omit `key` to compare the items directly. Supplying `key=None` attempts to call `None` and raises `TypeError`.
 
 <a id="api-min"></a>
 
@@ -423,7 +468,7 @@ print(min([], default=None))            # None
 
 `next(iterator)`
 
-Return the next item. Exhaustion raises `StopIteration`. This implementation rejects a second, default argument.
+Retrieve the next item by calling `iterator`’s `__next__()` method. An exhausted iterator raises `StopIteration`. No second argument is accepted.
 
 A list is iterable but is not itself an iterator. Pass `iter(values)` once and keep that result for successive calls. Repeating `next(iter(values))` on a nonempty list retrieves the first item each time.
 
@@ -446,7 +491,7 @@ If the argument is already an iterator, `iter` returns that same iterator and th
 
 `object()`
 
-Create a new instance of the base class object.
+Return a new base object. `object` is the ultimate base of all classes. Its constructor takes no arguments.
 
 A fresh object can distinguish missing entries from entries that explicitly store `None`. Keep one reference and compare by identity.
 
@@ -463,15 +508,20 @@ print(d.get("y", missing) is missing)  # True
 
 Return an octal string prefixed by `0o`.
 
-For example, `oct(64)` gives `"0o100"`. The prefix contains a zero followed by the letter o. Use `int("100", 8)` to read octal digits without a prefix.
+```pycon
+>>> oct(8)
+'0o10'
+>>> oct(-56)
+'-0o70'
+```
 
 <a id="api-open"></a>
 
 `open(name[, mode])`
 
-On these calculators, `open("missing.txt")` returns `None`. The call supplies no stream on which to invoke `read` or `write`. Calling such a method on the result raises `AttributeError`. Load a sibling source module with [import](python-10-modules.en.md). For a fixed data set, put a list or tuple assignment in that module and access the exported value by name.
+This name is present in the built-in namespace but does not provide a file stream. Both `open("A.py")` and `open("A.py", "r")` return `None` whether or not the file exists, so the return value cannot be used to test for existence.
 
-On fx-9860GIII OS 3.50 both `open("A.py")` and `open("A.py", "r")` return `None` even while `A.py` itself is running. The function therefore cannot determine file existence, and `with open(...) as f:` has no context manager to enter. For keyboard input see [input](python-11-builtins.en.md#api-input). For fixed data see [obtaining a data set from a file](python-tio.en.md#section-4).
+For keyboard input, use [input](python-11-builtins.en.md#api-input). Fixed data can be defined in a source module and loaded with [import](python-10-modules.en.md). See [Reading data from a module](python-tio.en.md#section-4).
 
 <a id="api-ord"></a>
 
@@ -495,7 +545,7 @@ For nonnegative integer exponents and integer bases the result is an integer. A 
 
 `print(*objects, sep=" ", end="\n")`
 
-Convert objects to text, writing sep between items and end after the last item. With no objects, write only end.
+Convert the objects to text, separate them with `sep` and append `end`. With no objects, write only `end`.
 
 The keywords `sep` and `end` are strings. The result is `None`. Choosing an empty end string lets the next call continue on the same line. The final call below terminates the line after the unit.
 
@@ -527,7 +577,7 @@ A `range` supports length, indexing and slicing. Slicing gives another `range`. 
 
 `repr(obj)`
 
-Return a printable representation. Strings retain delimiting quotes and escapes.
+Return a string containing a printable representation of the object. The representation of a string retains its delimiters and escape sequences.
 
 `print(repr("a\nb"))` shows the escape sequence on one line. `print("a\nb")` sends an actual newline between the letters. Use `repr` to find unexpected tabs, line breaks or spaces when comparing input.
 
@@ -535,13 +585,20 @@ Return a printable representation. Strings retain delimiting quotes and escapes.
 
 `round(number[, ndigits])`
 
-Round to the requested decimal place. Omitting ndigits gives a nearest integer. Floating-point approximations may affect rounding.
+Return `number` rounded to `ndigits` places after the decimal point. With `ndigits` omitted, return the nearest integer. An exact tie between two integers is resolved in favor of the even one.
 
-On OS 3.50 an integer input retains its value even with negative `ndigits`. For example, `round(25, -1)` gives 25, while `round(25.0, -1)` gives 20.0. For a nonnegative count that must round up at a half, the integer expression `(n + 5) // 10 * 10` gives the nearest multiple of ten with that rule.
+An integer argument is unchanged even for negative `ndigits`. For a float, negative precision rounds to the left of the decimal point.
 
-Exactly halfway between integers, the even integer is selected. Thus `round(2.5)` is 2 and `round(3.5)` is 4. Use `"{:.2f}".format(x)` for a label with two decimal places. The number of digits requested for rounding does not fix the number of zeros printed.
+```pycon
+>>> round(25, -1)
+25
+>>> round(25.0, -1)
+20.0
+>>> round(2.5), round(3.5)
+(2, 4)
+```
 
-Numeric rounding and text formatting can give different results at a midpoint. On fx-9860GIII OS 3.50, `round(1.25, 1)` gives the float `1.2` and `"{:.1f}".format(1.25)` gives the text `"1.3"`. Likewise `round(-2.5)` gives −2 while `"{:.0f}".format(-2.5)` gives `"-3"`. When the display and later calculations must agree, first compute the required numeric value, then format that result.
+Numeric rounding and text formatting handle ties differently. `round(1.25, 1)` returns the float `1.2`, whereas `"{:.1f}".format(1.25)` returns the string `"1.3"`. To display the value used in subsequent calculations, round first and then format the result.
 
 <a id="section-4"></a>
 
@@ -559,7 +616,7 @@ The empty call returns an empty set. The empty display `{}` denotes a dictionary
 
 `setattr(obj, name, value)`
 
-Assign value to the attribute named by the string name.
+The counterpart of [getattr](python-11-builtins.en.md#api-getattr). Set the attribute named `name` on `obj` to `value`. The name can identify a new attribute if the object permits it.
 
 The operation returns `None`. For a writable attribute, `setattr(point, "x", 4)` has the effect of `point.x = 4`. To change a dictionary entry with string key `"x"` use `d["x"] = 4`.
 
@@ -567,19 +624,19 @@ The operation returns `None`. For a writable attribute, `setattr(point, "x", 4)`
 
 `slice`
 
-The built-in type for slice keys. On OS 3.50 and 3.71, calling `slice(3)`, `slice(1, 3)` or `slice(1, 3, 2)` raises `TypeError`. Use [slice notation](python-05-expressions.en.md#section-2) directly, as in `items[1:3]`.
+The built-in type of a slice subscript. Use [slice notation](python-05-expressions.en.md#section-2), as in `items[1:3]`. Calling `slice(3)`, `slice(1, 3)` or `slice(1, 3, 2)` directly raises `TypeError`.
 
 <a id="api-sorted"></a>
 
 `sorted(iterable, *, key=None, reverse=False)`
 
-Return a new sorted list. A key function supplies comparison values. A true reverse flag requests descending order.
+Return a new sorted list from the items in `iterable`. The function `key` extracts the comparison key from each item. A true `reverse` requests descending order.
 
 Supply `key` and `reverse` by keyword. Passing a second positional argument, as in `sorted([2, 1], None)`, raises `TypeError`. A descending sort of two integers can be written `sorted([1, 2], reverse=True)`.
 
 The source can be any iterable. A list argument retains its order. An iterator is consumed. To order two-field records by the second field and resolve ties by the first, supply `key=lambda row: (row[1], row[0])`. The original records appear in the output.
 
-Sorting on fx-9860GIII OS 3.50 is unstable. Items with equal keys can exchange positions. For instance, `sorted([2, -2], key=abs)` gives `[-2, 2]`. To keep records with the same key in their original order, append an increasing index to each comparison key.
+Sorting on the calculator is not stable. Items with equal comparison keys can exchange places. For example, `sorted([2, -2], key=abs)` can yield `[-2, 2]`. To preserve the original order within each group, append the original index to the comparison key.
 
 ```python
 values = [2, -1, -2, 1]
@@ -625,11 +682,11 @@ Interpret bytes as text using the specified encoding. The result of `str(b"AB", 
 
 `sum(iterable[, start])`
 
-Accumulate items by addition starting at start, which defaults to 0. Empty input returns the initial value.
+Sum the items of `iterable` from left to right, starting with `start`, which defaults to zero. Return `start` for an empty iterable.
 
 For a running balance use `sum([3, -2, 4], 10)`, which gives 15. For large generated inputs, `sum(x*x for x in values)` accumulates terms as they are generated. Joining a sequence of strings uses `str.join`.
 
-Supply `start` as the second positional argument. On fx-9860GIII OS 3.50, `sum([], 5)` returns 5 directly and `sum([], start=5)` raises `TypeError`. An initial value of `0.0` selects floating-point addition from the first term of an integer sequence.
+Pass `start` positionally. `sum([], 5)` returns 5 but `sum([], start=5)` raises `TypeError`. Use `0.0` as the initial value to start with floating-point addition.
 
 <a id="api-super"></a>
 
@@ -685,7 +742,12 @@ print(p.x)                 # 0
 
 `zip(*iterables)`
 
-Return an iterator yielding tuples of corresponding items. Stop at the shortest input.
+Iterate over several iterables in parallel, returning an iterator of tuples. The tuple at index `i` contains the item at index `i` from each input. Iteration stops when the shortest input is exhausted.
+
+```pycon
+>>> list(zip(range(3), ['fee', 'fi', 'fo', 'fum']))
+[(0, 'fee'), (1, 'fi'), (2, 'fo')]
+```
 
 Unequal lengths do not raise an exception. Check both lengths before pairing coordinates when every reading must have a partner. With one input, each result is a one-element tuple.
 

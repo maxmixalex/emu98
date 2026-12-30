@@ -88,6 +88,13 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             QRegularExpression::MultilineOption);
         markdown.remove(web_anchor);
     }
+    // QTextDocument drops the blank paragraph between consecutive fenced
+    // examples. Keep a separator while importing so a script and its output
+    // stay independent even when the two fences have the same language.
+    static const QRegularExpression adjacent_fences(R"(^```(?:\r?\n)+(?=```\w))",
+                                                    QRegularExpression::MultilineOption);
+    const QString separator(QChar(0x2063));
+    markdown.replace(adjacent_fences, "```\n\n" + separator + "\n\n");
     document.setMarkdown(markdown);
     const auto title = document.begin().text().toHtmlEscaped();
     if (title.isEmpty() || document.begin().blockFormat().headingLevel() != 1)
@@ -95,7 +102,7 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
     QString html =
         QStringLiteral(
             "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>%1</title>"
-            "<style>body{max-width:52em;margin:1em auto;padding:0 1em}"
+            "<style>"
             "table{border-collapse:collapse}th,td{vertical-align:top;text-align:left}"
             "pre{white-space:pre-wrap}a{text-decoration:underline}</style></head><body>\n")
             .arg(title);
@@ -109,6 +116,8 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
     bool definition = false;
     QSet<QString> signatures;
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        if (block.text() == separator)
+            continue;
         const int level = block.blockFormat().headingLevel();
         const auto paragraph = (python && !level) ? inline_html(block) : QString{};
         // Only standalone code spans in the reference define API symbols.
@@ -130,6 +139,16 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             if (level == 2 && python)
                 heading = QStringLiteral("<a name=\"%1\"></a>").arg(id) + heading;
             html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n").arg(level).arg(id, heading);
+        } else if (!block.begin().atEnd() &&
+                   block.begin().fragment().charFormat().isImageFormat()) {
+            const auto format = block.begin().fragment().charFormat().toImageFormat();
+            const auto path = format.name();
+            static const QRegularExpression screenshot(R"(^images/[-a-zA-Z0-9_.]+\.png$)");
+            if (!screenshot.match(path).hasMatch() || !source.exists(path))
+                throw std::runtime_error("Invalid manual screenshot: " + path.toStdString());
+            html += QStringLiteral("<p class=\"figure\"><img src=\"%1\" alt=\"%2\" /></p>\n")
+                        .arg(path,
+                             format.property(QTextFormat::ImageAltText).toString().toHtmlEscaped());
         } else if (auto* table = QTextCursor(block).currentTable()) {
             html += table_html(*table);
             block = table->lastCursorPosition().block();
@@ -137,7 +156,9 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             if (python) {
                 const auto lang =
                     block.blockFormat().stringProperty(QTextFormat::BlockCodeLanguage);
+                const bool shell = lang == "pycon" || block.text().startsWith(">>> ");
                 html += lang == "python" ? "<div class=\"highlight-python\">"
+                        : shell          ? "<div class=\"highlight-pycon\">"
                                          : "<div class=\"highlight-text\">";
             }
             html += QStringLiteral("<pre>") + block.text().toHtmlEscaped();
@@ -210,6 +231,15 @@ void manual(const QDir& source, const QDir& out) {
         if (!pending.isEmpty())
             throw std::runtime_error("Unlinked manual topic: " + pending.begin()->toStdString());
         sections += QStringLiteral("</section></section>");
+    }
+    const QDir images(source.filePath("images"));
+    for (const auto& name : images.entryList({"*.png"}, QDir::Files)) {
+        const auto path = "images/" + name;
+        QFile file(source.filePath(path));
+        if (!out.mkpath("images") || !file.open(QIODevice::ReadOnly))
+            throw std::runtime_error("Cannot read manual screenshot");
+        save(out.filePath(path), file.readAll());
+        files += QStringLiteral("<file>%1</file>").arg(path);
     }
     // Embed the same tree for the native reader, which uses QHelpEngineCore
     // without Qt's asynchronous indexing or a user-writable collection.

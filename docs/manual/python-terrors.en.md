@@ -1,80 +1,103 @@
 # 9. Errors and exceptions
 
-Some programs cannot start at all. Others stop only after reading several items of data. Consider what the interpreter does when given a file. It first analyses the source to determine which statements it contains. Only upon executing a statement does it learn the particular values involved in that operation.
+Python reports two main kinds of errors. Syntax errors are detected while parsing source code. Exceptions arise during execution. A program can handle particular kinds of exception and let the rest propagate.
 
 <a id="section-1"></a>
 
 ## 9.1. Syntax errors
 
-Suppose the colon is missing from `if n > 0:`. Even if `n` is negative the file cannot run, since the interpreter has yet to recognise the structure of the statement. It reports a `SyntaxError`. The cause and the point of detection may be several lines apart. After a missing closing parenthesis, for example, the following line may be read as a continuation of the expression.
+Syntax errors are also known as parsing errors. The following `while` statement lacks a colon after its condition.
 
-Indentation also contributes to the syntax. Each `else` must line up with the statement it belongs to and the first statement in a function body must be indented beyond `def`. Use `pass` for a suite that is to stay empty for now. A comment by itself cannot take the place of a statement.
+```text
+while True print("Hello world")
+```
+
+The parser detects the error when it reaches `print`. Its diagnostic identifies the point at which parsing failed. The text that needs changing can occur earlier. An unclosed parenthesis on one line can cause the parser to read the next line as part of the same expression.
+
+A syntax error in a file prevents the entire file from starting. A loop that prints a line on each iteration can be written as follows.
+
+```python
+n = 3
+while n > 0:
+    print("Hello world")
+    n -= 1
+```
 
 <a id="section-2"></a>
 
-## 9.2. Exceptions during execution
+## 9.2. Exceptions and their handlers
 
-The call `int(text)` is syntactically valid. With `text` equal to `"12"` it produces the integer 12. With `"1.2"` it raises `ValueError`. The interpreter looks along the chain of calls for code to handle that exception. If none is found, execution stops and the SHELL reports the exception type and location.
+Even a syntactically correct statement or expression may cause an error at run time. Errors detected during execution are called exceptions. For example, `10 * (1 / 0)` raises `ZeroDivisionError`, `"2" + 2` raises `TypeError`, and `int("2.5")` raises `ValueError`.
 
-When reading a sequence of values, a single typing error need not discard the work so far. Put the conversion that can fail in a `try` and follow it with the appropriate handler.
+An unhandled exception terminates the current program. The traceback gives the chain of calls leading to the exception, followed by the exception type and details. Inspect the failing statement in the innermost call, then follow the traceback to see how its arguments were supplied. See [Exception types](python-12-types-exceptions.en.md).
+
+Programs can handle selected exceptions. The following loop reads input until the user supplies a valid integer. A `KeyboardInterrupt` requested with [[key:AC/ON]] can still interrupt the program.
 
 ```python
-total = 0
 while True:
-    text = input("Points? ")
-    if not text:
-        break
     try:
-        score = int(text)
+        x = int(input("Integer? "))
+        break
     except ValueError:
-        print("Use digits")
-        continue
-    total += score
-print(total)
+        print("Invalid integer")
+print(x)
 ```
 
-An empty line ends the loop before conversion. A failed conversion does not complete the assignment, so `score` could still refer to the preceding score. The `continue` at the end of the handler goes straight to the next iteration, avoiding double counting. The `except ValueError` clause also leaves an interruption from [[key:AC/ON]] alone.
+The interpreter first executes the `try` clause. If no exception occurs, it skips the `except` clause. If an exception occurs, it skips the rest of the `try` clause and runs the handler whose type matches the exception. Here a failed conversion skips the `break` and the next iteration begins after the handler finishes.
 
 <a id="section-3"></a>
 
-## 9.3. Raising and handling exceptions
+## 9.3. Raising and propagating exceptions
 
-The author of a function may know which inputs make no sense without knowing what the caller would like to do about them. A `raise` statement lets the caller decide. The following function computes average speed over a course, using metres and seconds.
+Use `raise` to signal an exception explicitly. Its argument can be an exception instance or an exception class. This example uses `ValueError` for a time interval outside the domain of the function.
 
 ```python
 def speed(distance, elapsed):
     if elapsed <= 0:
-        raise ValueError("time must be positive")
+        raise ValueError("nonpositive time")
     return distance / elapsed
 
-for seconds in [80, 0, 64]:
+for seconds in [40, 0, 25]:
     try:
-        v = speed(400, seconds)
-    except ValueError as err:
-        print(err)
+        value = speed(100, seconds)
+    except ValueError as error:
+        print(error)
     else:
-        print(v, "m/s")
+        print(value)
 ```
 
-After raising the exception, `speed` does not continue with the division. Control transfers to the `except` clause around the call. The clause `as err` gives the handler access to the exception object. A normal return runs the output in `else`. An exception in that output would be handled further out. Keeping the `try` suite small makes it clear which operation was expected to fail.
+A handler can also catch exceptions raised inside functions called from the `try` clause. The clause `as error` binds the exception instance to `error`. Without a matching handler the exception propagates to an enclosing `try` statement until it is handled or escapes the program.
+
+The optional `else` follows all `except` clauses and runs only when the `try` suite finishes normally. Putting `print(value)` in `else` prevents an error during output from being mistaken for a rejected argument to `speed`.
+
+Handlers in the same `try` statement are tried in order. At most one executes. Put derived exception types before their base classes. A bare `raise` in a handler re-raises the current exception.
 
 <a id="section-4"></a>
 
-## 9.4. Cleaning up
+## 9.4. Defining clean-up actions
 
-Sometimes a program temporarily changes some state and has to restore it afterwards. To compute the mean without the final value, for instance, we might put that value aside. A `finally` suite runs on leaving the `try`, whether on a normal return or because of an exception.
+The optional `finally` clause of a `try` statement defines clean-up actions. It runs on the way out of the statement whether or not an exception occurred.
 
 ```python
-def prior_mean(values):
-    last = values.pop()
+def divide(x, y):
     try:
-        return sum(values) / len(values)
+        result = x / y
+    except ZeroDivisionError:
+        print("division by zero!")
+    else:
+        print("result is", result)
     finally:
-        values.append(last)
+        print("executing finally clause")
 
-scores = [10, 14, 25]
-print(prior_mean(scores))
-print(scores)
+divide(2, 1)
+divide(2, 0)
 ```
 
-The return value of 12 has already been computed before `finally` runs. The list is restored by the time the caller gets the result. With a single score the division would raise `ZeroDivisionError` and the score would still be put back. The exception is not caught here and reaches the caller as usual. A direct slice `values[:-1]` would avoid changing the list at the cost of copying its contents.
+```text
+result is 2.0
+executing finally clause
+division by zero!
+executing finally clause
+```
+
+Calling `divide("2", "1")` would raise `TypeError`. The handler matches only `ZeroDivisionError`, so `TypeError` propagates to the caller after `finally` runs. A `return`, `break` or `continue` also executes any intervening `finally` clause before transferring control.

@@ -4,6 +4,8 @@
 
 ## 6.1. Atoms and displays
 
+Atoms are the basic constituents of expressions. The simplest atoms are names, built-in constants and literals. More complex atoms are enclosed in paired delimiters. The syntax for constructing a list, set or dictionary is called a display.
+
 ```text
 atom    ::= identifier | literal | "(" [expression_list] ")"
           | list_display | dict_display | set_display
@@ -40,7 +42,7 @@ last = {values[i]: i for i in range(len(values))}
 print(last[2], last[3])            # 2 1
 ```
 
-OS 3.50 rejects `[*seq]` and `{**d}` in container displays. Use `list(seq)` or `dict(d)` to copy a container. To merge several dictionaries, copy the first and call [update](python-12-methods.en.md#api-dict.update) on the copy for each remaining mapping.
+Unpacking in container displays such as `[*seq]` and `{**d}` is unavailable. Use `list(seq)` or `dict(d)` to make a shallow copy. To merge dictionaries, call [update](python-12-methods.en.md#api-dict.update) on a copy of the first dictionary for each remaining mapping.
 
 <a id="section-2"></a>
 
@@ -88,7 +90,9 @@ For positive `y` the integer remainder is in `0 <= r < y`. For negative `y` it i
 
 ## 6.4. Comparisons and Boolean operations
 
-Comparisons chain. `a < b <= c` evaluates `b` once and evaluates `c` only if the first comparison succeeds. `in` tests membership. For dictionaries it tests keys.
+Comparisons share a single precedence level below arithmetic, shifts and bitwise operations. They can be chained arbitrarily. For example, `x < y <= z` is equivalent to `x < y and y <= z` except that `y` is evaluated only once. In both forms, `z` is not evaluated if `x < y` is false.
+
+Only adjacent operands are compared. The chain `x < y > z` implies no relationship between `x` and `z`. The operators `in` and `not in` test membership. For dictionaries, they test the keys.
 
 The Boolean operators `and` and `or` return the last operand evaluated. `not` always returns a Boolean. The conditional expression `x if test else y` evaluates `test` first and evaluates only the selected branch.
 
@@ -138,7 +142,9 @@ A `lambda` expression has lower precedence than a conditional expression. `lambd
 
 ## 6.6. Evaluation order
 
-The operands of a binary operator are evaluated from left to right. Precedence determines which operands an operator combines. Exponentiation associates to the right. A unary minus on its left is applied after the power. Thus `-2**2` is `-4` and `2**-2` is `0.25`.
+Python evaluates expressions from left to right. In an assignment, the right-hand side is evaluated before the targets on the left.
+
+Binding determines how operands are grouped. Exponentiation binds more tightly than a unary operator to its left and less tightly than a unary operator to its right. Thus `-2**2` means `-(2**2)` and yields `-4`, whereas `2**-2` means `2**(-2)` and yields `0.25`.
 
 A call evaluates the callable before the arguments. For example, `f(g(), h())` looks up `f`, calls `g` and `h` in order and finally calls `f`. Assignment evaluates its right-hand side before writing to any [targets](python-06-statements.en.md#section-1).
 
@@ -155,7 +161,7 @@ print(seen)    # [2, 3, 1]
 print(answer)  # 8
 ```
 
-**Evaluation in dictionaries**　On fx-9860GIII OS 3.50, entries in a dictionary display are processed in source order, but within each `key: value` the value is evaluated before the key. This affects the resulting associations if the two expressions draw from the same iterator.
+**Dictionary displays**　Entries are evaluated in source order. Within a `key: value` pair the calculator evaluates the value before the key. The order matters when both expressions draw from the same iterator.
 
 ```python
 items = iter([1, 2, 3, 4])
@@ -216,7 +222,9 @@ print((value >> 2) & 7)   # 2
 expression_list ::= expression ("," expression)* [","]
 ```
 
-Commas and parentheses determine the number of arguments. `f(1, 2)` passes two integers, `f((1, 2))` passes one pair and `f((1,))` passes a one-item tuple. In `f(1,)` the comma terminates the argument list and the argument is still an integer.
+Expressions in a list are evaluated from left to right. On the right of an assignment or after `return`, an expression list containing at least one comma yields a tuple. Its length is the number of expressions.
+
+In a call, commas normally separate arguments. `f(1, 2)` passes two integers, `f((1, 2))` one pair and `f((1,))` a one-item tuple. In `f(1,)` the comma ends the argument list, so the argument is an integer.
 
 A comma in a subscription groups expressions into a single key. A dictionary keyed by integer pairs can use this syntax for a sparse table. A list requires an integer or slice. Index a nested list with two successive subscriptions.
 

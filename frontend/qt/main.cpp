@@ -1320,6 +1320,32 @@ void auto_skin_test() {
                             preview->setCurrentItem(child);
                             child->setSelected(true);
                             inspected = inspected && uniform_row();
+                            // The highlighted WAIT must keep its own colour. Sample the
+                            // rendered pixels, since ForegroundRole alone cannot detect
+                            // the style substituting HighlightedText.
+                            const auto frame = macro_viewport->grab().toImage();
+                            const auto scale = frame.devicePixelRatio();
+                            const auto expected = child->foreground(2).color();
+                            bool found_ink = false;
+                            for (int y = qRound(rowRect.top() * scale);
+                                 y < qRound(rowRect.bottom() * scale) && !found_ink; ++y) {
+                                for (int x = qRound(spot.x() * scale); x < frame.width(); ++x) {
+                                    const auto pixel = frame.pixelColor(x, y);
+                                    if (qAbs(pixel.red() - expected.red()) < 34 &&
+                                        qAbs(pixel.green() - expected.green()) < 34 &&
+                                        qAbs(pixel.blue() - expected.blue()) < 34) {
+                                        found_ink = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            const auto background = [&](QTreeWidgetItem* item) {
+                                return frame.pixelColor(
+                                    qRound((macro_viewport->width() - 16) * scale),
+                                    qRound(preview->visualItemRect(item).center().y() * scale));
+                            };
+                            inspected = inspected && found_ink &&
+                                        background(group) != background(group->child(0));
                             if (!preview_image.isEmpty())
                                 dialog->grab().save(preview_image);
                         }
@@ -3431,7 +3457,7 @@ void rom_wizard_test() {
                 contents->topLevelItem(0)->childCount() == 0 &&
                 contents->topLevelItem(1)->childCount() >= 7 &&
                 contents->topLevelItem(2)->childCount() >= 12 &&
-                contents->topLevelItem(3)->childCount() >= 10,
+                contents->topLevelItem(3)->childCount() == 9,
             "Native Qt Help contents, index and search");
     toggle_sidebar->trigger();
     require(sidebar->isHidden(), "Hide manual navigation");
@@ -3533,6 +3559,28 @@ void rom_wizard_test() {
                 reader->toPlainText().contains(QChar::ObjectReplacementCharacter) &&
                 !reader->toPlainText().contains("[[key:"),
             "Python instructions use physical key images");
+    auto* python_book = contents->currentItem();
+    require(python_book->childCount() > 0 &&
+                python_book->child(0)->text(0) == QStringLiteral("Python 教程"),
+            "Tutorial first in Python contents");
+    capture_dialog(book, "EMU98_QT_TEST_PYTHON_HOME");
+    contents->itemActivated(python_book->child(0), 0);
+    capture_dialog(book, "EMU98_QT_TEST_PYTHON_TUTORIAL");
+    reader->anchorClicked(QUrl(QStringLiteral("python-17-editor.zh_CN.html")));
+    const auto text_inset = [&] {
+        return reader->cursorRect(QTextCursor(reader->document())).left() +
+               reader->horizontalScrollBar()->value();
+    };
+    const auto image_cursor = reader->document()->find(QString(QChar::ObjectReplacementCharacter));
+    const auto figure = image_cursor.charFormat().toImageFormat();
+    const auto screenshot = reader->document()
+                                ->resource(QTextDocument::ImageResource, QUrl(figure.name()))
+                                .value<QImage>();
+    require(figure.name() == QStringLiteral("images/program.zh_CN.png") && !screenshot.isNull() &&
+                figure.width() > 0 && figure.width() <= screenshot.width() &&
+                figure.width() + 2 * text_inset() <= reader->viewport()->width(),
+            "Local screenshot fits the manual text column");
+    capture_dialog(book, "EMU98_QT_TEST_MANUAL_SCREENSHOT");
     reader->anchorClicked(QUrl(QStringLiteral("basic-01-program.zh_CN.html")));
     require(!exe_key().isNull() &&
                 reader->toPlainText().contains(QChar::ObjectReplacementCharacter),
@@ -3569,6 +3617,14 @@ void rom_wizard_test() {
                           Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(reader->viewport(), &over_code);
     require(copy_example->isVisible() && open_example->isVisible(), "Hover Python example");
+    const auto aligned_actions = [&] {
+        const auto* panel = copy_example->parentWidget();
+        const auto margin = text_inset();
+        return panel->x() >= margin &&
+               panel->geometry().right() < reader->viewport()->width() - margin;
+    };
+    require(aligned_actions(), "Python example actions stay inside the reading column");
+    capture_dialog(book, "EMU98_QT_TEST_CODE_HOVER");
     self_test_report("Code example clipboard and editor");
     copy_example->click();
     require(QApplication::clipboard()->text().contains("import casioplot as cp\n") &&
@@ -3585,15 +3641,32 @@ void rom_wizard_test() {
     require(!example_editor->isWindowModified(), "Cleared example");
     example_editor->close();
     book->raise();
-    reader->anchorClicked(QUrl(QStringLiteral("python-index.zh_CN.html")));
-    require(reader->toPlainText().contains("math.sqrt"), "Alphabetical Python API index");
+    reader->anchorClicked(QUrl(QStringLiteral("python-shell.zh_CN.html")));
+    auto shell = reader->document()->find("import math");
+    require(!shell.isNull(), "Python SHELL transcript");
+    shell.setPosition(shell.selectionStart() + 1);
+    require(shell.charFormat().foreground().color() == ink(Ink::keyword, "casio-python"),
+            "Highlight Python input in SHELL transcripts");
+    reader->setTextCursor(shell);
+    reader->ensureCursorVisible();
+    const QPointF shell_point = reader->cursorRect(shell).center();
+    QMouseEvent over_shell(QEvent::MouseMove, shell_point,
+                           reader->viewport()->mapToGlobal(shell_point.toPoint()), Qt::NoButton,
+                           Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &over_shell);
+    require(copy_example->isVisible() && !open_example->isVisible() && aligned_actions(),
+            "SHELL transcripts can be copied but are not scripts");
+    capture_dialog(book, "EMU98_QT_TEST_SHELL");
+    copy_example->click();
+    require(QApplication::clipboard()->text().startsWith(">>> import math\n"),
+            "Copy original SHELL prompts");
+    reader->anchorClicked(QUrl(QStringLiteral("python-library.zh_CN.html")));
     reader->anchorClicked(QUrl(QStringLiteral("python-13-math.zh_CN.html#api-math.sqrt")));
     require(reader->textCursor().selectedText() == "math.sqrt" &&
                 contents->currentItem()->parent()->parent() == library,
-            "A symbol in the index opens the exact library definition");
+            "Open an exact library definition");
     go_back->trigger();
-    require(contents->currentItem()->text(0) == QStringLiteral("总索引"),
-            "Return to the Python index");
+    require(contents->currentItem() == library, "Return to the Python library");
     reader->anchorClicked(QUrl(QStringLiteral("python-11-builtins.zh_CN.html")));
     auto* scroll = reader->verticalScrollBar();
     const int middle = scroll->maximum() / 2;
@@ -6039,6 +6112,10 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         // Exercise the real preferences dialog and each page without mutating user settings.
         auto* pref = window.findChild<QAction*>(QStringLiteral("preferences-action"));
         require(pref && !pref->icon().isNull(), "Preferences toolbar action");
+        const auto capture_directory = qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
+        const auto pref_language = active_language();
+        if (!capture_directory.isEmpty())
+            require(set_ui_language("zh_CN", false), "Capture localized preferences");
         std::exception_ptr pref_error;
         bool inspected = false;
         QTimer::singleShot(0, &window, [&] {
@@ -6046,38 +6123,46 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             try {
                 require(dialog && dialog->objectName() == QStringLiteral("preferences-dialog"),
                         "Unified preferences dialog");
-                auto* nav =
-                    dialog->findChild<QListWidget*>(QStringLiteral("preferences-navigation"));
-                auto* pages = dialog->findChild<QStackedWidget*>();
-                require(nav && pages && nav->count() == 9 && pages->count() == 9 &&
+                auto* tabs = dialog->findChild<QTabWidget*>("preferences-navigation");
+                require(tabs && tabs->count() == 7 &&
                             !dialog->findChild<QTableWidget*>("bindings-table"),
                         "All preferences pages");
-                require(nav->item(1)->text() == ui("Appearance") &&
+                auto* kind = dialog->findChild<QComboBox*>("battery-type");
+                auto* speed = dialog->findChild<QComboBox*>("preferences-speed");
+                require(tabs->tabText(1) == ui("Emulation") &&
+                            tabs->tabText(2) == ui("Appearance") &&
                             dialog->findChild<QWidget*>("scaling-section") &&
-                            dialog->findChild<QComboBox*>("preferences-layout") &&
-                            dialog->findChild<QComboBox*>("preferences-speed") &&
+                            dialog->findChild<QComboBox*>("preferences-layout") && kind && speed &&
                             dialog->findChild<QCheckBox*>("preferences-auto-refresh") &&
                             dialog->findChild<QCheckBox*>("macro-skin-keys") &&
                             dialog->findChild<QComboBox*>("preferences-lcd-colors") &&
                             dialog->findChild<QComboBox*>("preferences-skin"),
                         "Menu and toolbar choices in preferences");
-                const auto capture_directory =
-                    qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
-                for (int i = 0; i < nav->count(); ++i) {
-                    nav->setCurrentRow(i);
+                for (int i = 0; i < tabs->count(); ++i) {
+                    tabs->setCurrentIndex(i);
                     QApplication::processEvents();
-                    require(pages->currentIndex() == i, "Preference navigation");
-                    auto* order = dialog->findChild<QListWidget*>(QStringLiteral("status-order"));
-                    require(order && order->isVisible() == (i == 2),
-                            "Status order belongs to its own page");
+                    require(tabs->currentIndex() == i, "Preference navigation");
+                    auto* order = dialog->findChild<QListWidget*>("status-order");
+                    require(order && order->isVisible() == (i == 0), "Status order under General");
+                    require(kind->isVisible() == (i == 1) && speed->isVisible() == (i == 1),
+                            "Power and speed under Emulation");
                     auto* filter_picker = dialog->findChild<QComboBox*>("pixel-scaling");
-                    auto* preview_lcd_view = dialog->findChild<QWidget*>("scaling-lcd");
-                    auto* glyphs = dialog->findChild<QWidget*>("scaling-glyphs");
-                    require(filter_picker && filter_picker->count() == 6 && preview_lcd_view &&
-                                glyphs && preview_lcd_view->isVisible() == (i == 1) &&
-                                glyphs->isVisible() == (i == 1),
-                            "Dedicated scaling previews");
-                    if (i == 1) {
+                    require(filter_picker && filter_picker->count() == 6, "Scaling algorithm list");
+                    for (int column = 0; column < 3; ++column) {
+                        auto* screen_sample = dialog->findChild<QWidget*>(
+                            QStringLiteral("scaling-lcd-%1").arg(column));
+                        auto* glyph_sample = dialog->findChild<QWidget*>(
+                            QStringLiteral("scaling-glyphs-%1").arg(column));
+                        require(screen_sample && glyph_sample &&
+                                    screen_sample->isVisible() == (i == 2) &&
+                                    glyph_sample->isVisible() == (i == 2) &&
+                                    screen_sample->size() ==
+                                        QSize(128, 64) * (1.0 + column * 0.5) &&
+                                    glyph_sample->size() == QSize(60, 8) * (1.0 + column * 0.5),
+                                "Matching LCD and glyph magnifications under Appearance");
+                    }
+                    if (i == 2) {
+                        auto* glyphs = dialog->findChild<QWidget*>("scaling-glyphs-1");
                         const auto saved = pixels::filter();
                         filter_picker->setCurrentIndex(int(pixels::Filter::nearest));
                         const auto raw = glyphs->grab().toImage();
@@ -6102,6 +6187,18 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                             dialog->grab().save(
                                 QDir(capture_directory).filePath(QStringLiteral("%1.png").arg(i))),
                             "Capture preferences page");
+                    if (i == 1) {
+                        auto* curve = dialog->findChild<QWidget*>("battery-curve");
+                        const int original = kind->currentIndex();
+                        kind->setCurrentIndex(Battery::nimh);
+                        QApplication::processEvents();
+                        require(curve && curve->isVisible(), "Battery curve in Emulation");
+                        if (!capture_directory.isEmpty())
+                            require(dialog->grab().save(
+                                        QDir(capture_directory).filePath("battery.png")),
+                                    "Capture battery preview");
+                        kind->setCurrentIndex(original);
+                    }
                 }
                 inspected = true;
             } catch (...) {
@@ -6111,6 +6208,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 dialog->reject();
         });
         pref->trigger();
+        if (!capture_directory.isEmpty())
+            require(set_ui_language(pref_language, false), "Restore preferences language");
         if (pref_error)
             std::rethrow_exception(pref_error);
         require(inspected, "Preferences test executed");

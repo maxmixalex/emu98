@@ -4,7 +4,11 @@
 
 ## 3.1. Objects, values and types
 
-Every object has an identity, a type and a value. Identity is fixed during its lifetime. `is` compares identities and `==` compares values. Rebinding a name leaves the object formerly bound to it unchanged.
+Objects are Python’s abstraction for data. All data in a Python program is represented by objects or relations between objects.
+
+Every object has an identity, a type and a value. Identity never changes after creation. The `is` operator compares identities and `id()` returns an integer representing an identity. An object’s type determines its operations and possible values. The built-in function `type()` returns the type, which is itself an object.
+
+The type also determines whether the value can change. Objects whose values can change are mutable. Those whose values are fixed at creation are immutable. The mutability of a container concerns the identities of the objects it directly references.
 
 ```python
 a = [2]
@@ -22,7 +26,11 @@ Identity and equality answer different questions for mutable values. Two lists c
 
 `None` is returned by functions that produce no explicit result. The Boolean values are `True` and `False`. Integers support exact integer arithmetic. Floats have finite precision. Complex numbers have real and imaginary parts.
 
-Sequences are indexed by position. Strings, bytes, tuples and ranges are immutable. Lists are mutable. A tuple fixes its references but may refer to mutable objects. Mappings retrieve values by key. Sets hold distinct hashable elements and do not support positional indexing.
+**Sequences**　A sequence is a finite ordered collection indexed by nonnegative integers. A sequence of length `n` has indices from `0` to `n-1`. A negative index is interpreted by adding the length, so `a[-2]` and `a[n-2]` select the same item. Strings, bytes, tuples and ranges are immutable. Lists are mutable.
+
+**Mappings**　`a[k]` selects the item with key `k` in a mapping `a`. A subscription can be an expression or the target of assignment or `del`. The built-in mapping type is `dict`.
+
+**Sets**　A set contains distinct hashable objects and has no positional indices. Sets support iteration, membership tests, intersection, union, difference and symmetric difference.
 
 | Object | Meaning of `x in obj` | Result of `obj[0]` |
 | --- | --- | --- |
@@ -219,4 +227,4 @@ end = start + 25
 print(start.ms, end.ms)  # 900 925
 ```
 
-On the fx-9860GIII with OS 3.50 the reversed expression `25 + start` raises `TypeError`. This operation does not fall back to the right operand’s `__radd__`. Place the instant on the left to use the addition provided by this type.
+The reverse expression `25 + start` raises `TypeError`. Addition on the calculator does not fall back to the right operand’s `__radd__` method.

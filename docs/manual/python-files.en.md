@@ -1,6 +1,6 @@
 # Creating and running a script
 
-The labels below refer to the English interface on the fx-9750GIII and fx-9860GIII. Check the current labels along the bottom of the screen before using a function key.
+The bottom line of the display shows the commands assigned to the six function keys in the file list and the script editor.
 
 <a id="section-1"></a>
 
@@ -30,7 +30,7 @@ else:
 
 In the script editor [[key:F4]] (CHAR) opens the letter, symbol and operator menu. The catalog also supplies functions and imports. For the conditional here, press [[key:F6]], [[key:F1]] (COM), then [[key:F2]] (ifelse). The cursor is placed at the condition of `if`. The two branch bodies are each indented automatically by two spaces.
 
-SAVE in the FILE menu overwrites the current file. SV·AS saves under a different name. To keep the original area formula, save a separate file with SV·AS before editing the conversion.
+SAVE in the FILE menu overwrites the current file. To keep the original formula, save the file under a different name before editing it.
 
 Both branch bodies begin one level to the right of `if` and `else` lines up with `if`. To execute `print("Done")` after either branch, start it in the first column. Aligning it with `print(pi * r * r)` puts it in the `else` suite and displays the message only for a nonnegative radius.
 

@@ -1,8 +1,8 @@
 # 海龟绘图 turtle
 
-**适用机型** Graph 35+E II，OS 3.50 和 3.71。使用 `import turtle as t` 导入。三个机型共用的像素绘图接口见 [casioplot](python-14-plot.zh_CN.md)。
+想象有一只海龟位于坐标系的原点，面朝右方。在程序中写下 `t.forward(15)`，它就向前移动 15 个单位，沿途画出一条直线。`t.left(90)` 使它原地向左转 90 度。交替使用移动和转向命令，就能画出多边形。
 
-模块维护一只海龟。命令可改变位置、朝向、画笔状态或已有的图形。初始位置为 `(0, 0)`。朝向 0 指向右方，90 指向上方，角度单位为度。落笔移动会留下线条，抬笔后可以移动而不画线。移动和转向命令返回 `None`，查询函数读取操作后的状态。
+`turtle` 是[可选模块](python-versions.zh_CN.md)。以下示例用 `import turtle as t` 导入。要直接访问单个像素，参见 [casioplot](python-14-plot.zh_CN.md)。
 
 ```python
 import turtle as t
@@ -16,11 +16,6 @@ print(t.position(), t.heading())
 
 正方形有四条等长的边，每个外角为 90 度。第四次转向后，海龟正好转过一周，位置和朝向都回到起始状态。下列命令的简写和全名操作同一只海龟。
 
-| 分类 | 条目 |
-| --- | --- |
-| 移动和方向 | [forward](python-15-graph.zh_CN.md#api-turtle.forward) · [fd](python-15-graph.zh_CN.md#api-turtle.fd) · [backward](python-15-graph.zh_CN.md#api-turtle.backward) · [back](python-15-graph.zh_CN.md#api-turtle.back) · [bk](python-15-graph.zh_CN.md#api-turtle.bk) · [goto](python-15-graph.zh_CN.md#api-turtle.goto) · [setpos](python-15-graph.zh_CN.md#api-turtle.setpos) · [setposition](python-15-graph.zh_CN.md#api-turtle.setposition) · [setx](python-15-graph.zh_CN.md#api-turtle.setx) · [sety](python-15-graph.zh_CN.md#api-turtle.sety) · [left](python-15-graph.zh_CN.md#api-turtle.left) · [lt](python-15-graph.zh_CN.md#api-turtle.lt) · [right](python-15-graph.zh_CN.md#api-turtle.right) · [rt](python-15-graph.zh_CN.md#api-turtle.rt) · [setheading](python-15-graph.zh_CN.md#api-turtle.setheading) · [seth](python-15-graph.zh_CN.md#api-turtle.seth) · [circle](python-15-graph.zh_CN.md#api-turtle.circle) · [home](python-15-graph.zh_CN.md#api-turtle.home) · [position](python-15-graph.zh_CN.md#api-turtle.position) · [pos](python-15-graph.zh_CN.md#api-turtle.pos) · [xcor](python-15-graph.zh_CN.md#api-turtle.xcor) · [ycor](python-15-graph.zh_CN.md#api-turtle.ycor) · [heading](python-15-graph.zh_CN.md#api-turtle.heading) · [distance](python-15-graph.zh_CN.md#api-turtle.distance) · [towards](python-15-graph.zh_CN.md#api-turtle.towards) |
-| 画笔与外观 | [penup](python-15-graph.zh_CN.md#api-turtle.penup) · [pu](python-15-graph.zh_CN.md#api-turtle.pu) · [up](python-15-graph.zh_CN.md#api-turtle.up) · [pendown](python-15-graph.zh_CN.md#api-turtle.pendown) · [pd](python-15-graph.zh_CN.md#api-turtle.pd) · [down](python-15-graph.zh_CN.md#api-turtle.down) · [isdown](python-15-graph.zh_CN.md#api-turtle.isdown) · [pensize](python-15-graph.zh_CN.md#api-turtle.pensize) · [width](python-15-graph.zh_CN.md#api-turtle.width) · [pencolor](python-15-graph.zh_CN.md#api-turtle.pencolor) · [showturtle](python-15-graph.zh_CN.md#api-turtle.showturtle) · [st](python-15-graph.zh_CN.md#api-turtle.st) · [hideturtle](python-15-graph.zh_CN.md#api-turtle.hideturtle) · [ht](python-15-graph.zh_CN.md#api-turtle.ht) · [isvisible](python-15-graph.zh_CN.md#api-turtle.isvisible) · [shape](python-15-graph.zh_CN.md#api-turtle.shape) · [speed](python-15-graph.zh_CN.md#api-turtle.speed) · [write](python-15-graph.zh_CN.md#api-turtle.write) · [clear](python-15-graph.zh_CN.md#api-turtle.clear) · [reset](python-15-graph.zh_CN.md#api-turtle.reset) |
-
 <a id="section-1"></a>
 
 ## 移动和方向
@@ -29,7 +24,7 @@ print(t.position(), t.heading())
 
 `turtle.forward(d)`
 
-沿当前朝向移动 `d` 个单位。`d` 允许小数，负值表示后退。操作保持朝向，落笔时画出从起点到终点的直线段。
+海龟前进 `d` 指定的距离，方向为海龟的朝向。移动不改变海龟的朝向。`d` 可以是小数，负值表示后退。落笔时从起点到终点画一条直线。
 
 朝向为 `a` 度时，令 `r = a * math.pi / 180`。行进 `d` 后，横纵坐标分别增加 `d * math.cos(r)` 和 `d * math.sin(r)`。连续两次向前走同样的距离，中间向左转 180 度，位置回到起点，朝向却仍与原来相反。
 
@@ -43,7 +38,7 @@ print(t.position(), t.heading())
 
 `turtle.backward(d)`
 
-沿当前朝向的反方向移动 `d` 个单位。等效于 `forward(-d)`。海龟不会转身，后续的 `forward` 仍朝原方向前进。
+海龟沿当前朝向的反方向后退 `d` 个单位。海龟的朝向不会改变。等效于 `forward(-d)`。
 
 <a id="api-turtle.back"></a>
 
@@ -61,7 +56,7 @@ print(t.position(), t.heading())
 
 `turtle.goto(x, y)`
 
-直线移动到绝对坐标 `(x, y)`，保留当前朝向。坐标分两个实参给出。已有坐标对 `p` 时用 `goto(*p)` 解包。OS 3.50 上的 `goto(p)` 会引发 `TypeError`。
+直线移动到绝对坐标 `(x, y)`，保留当前朝向。坐标分两个实参给出。已有坐标对 `p` 时用 `goto(*p)` 解包。`goto(p)` 会引发 `TypeError`。
 
 <a id="api-turtle.setpos"></a>
 
@@ -117,7 +112,14 @@ print(t.position(), t.heading())
 
 `turtle.setheading(angle)`
 
-设置绝对朝向。朝向为 30 度时，`left(90)` 得到 120 度，而 `setheading(90)` 得到 90 度。两者都保留当前位置。
+将海龟的朝向设置为 `angle` 度，保持当前位置不变。若原来的朝向为 30 度，`left(90)` 将使海龟朝向 120 度，`setheading(90)` 则使它朝向正上方。
+
+| 角度 | 方向 |
+| --- | --- |
+| 0° | 向右 |
+| 90° | 向上 |
+| 180° | 向左 |
+| 270° | 向下 |
 
 <a id="api-turtle.seth"></a>
 
@@ -129,7 +131,7 @@ print(t.position(), t.heading())
 
 `turtle.circle(radius[, extent])`
 
-画圆或圆弧。当前位置是圆上的点。半径为正时，圆心位于海龟左侧一个半径处。省略 `extent` 时画完整一周。从原点面向右方画半径为 5 的四分之一圆，终点为 `(5, 5)`，朝向上方。
+绘制半径为 `radius` 的圆。圆心位于海龟左侧 `radius` 个单位的位置。`extent` 表示圆心角，以度为单位。省略它时画完整的圆，否则从当前位置开始画圆弧。画弧时海龟的朝向沿圆的切线改变。例如，从原点面向右方画半径为 5 的四分之一圆，终点为 `(5, 5)`，朝向上方。
 
 ```python
 import turtle as t
@@ -145,7 +147,7 @@ print(t.heading())   # 90
 
 `turtle.home()`
 
-回到原点并把朝向恢复为零。若不希望留下返回路径，先抬笔。若还需擦除图形，使用 `reset`。
+将海龟移到原点 `(0, 0)`，朝向恢复为初始的 0 度。要避免画出返回路径，先抬笔。若还需擦除图形，使用 `reset`。
 
 <a id="api-turtle.position"></a>
 
@@ -213,7 +215,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.penup()`
 
-抬起画笔。移动仍会改变位置，沿圆弧移动仍可改变朝向，但不会画出连接线。需要移动到另一幅图的起点时可先调用此函数。
+抬笔。海龟在移动时不绘制线条。抬笔后仍可改变位置和朝向。例如，移动到另一幅图的起点时可先抬笔。
 
 <a id="api-turtle.pu"></a>
 
@@ -231,7 +233,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.pendown()`
 
-落下画笔，后续移动会留下线条。初始状态为落笔。落笔不会补画此前跳过的路径。
+落笔。海龟移动时会画出一条线。初始状态为落笔。落笔不会补画此前跳过的路径。
 
 <a id="api-turtle.pd"></a>
 
@@ -255,7 +257,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.pensize([width])`
 
-省略 `width` 时返回当前线宽，初始值为 1。指定宽度时修改后续笔画的线宽。OS 3.50 允许宽度为零，若传入负数则引发 `ValueError`。
+省略 `width` 时返回当前线宽，初始值为 1。指定宽度时修改后续笔画的线宽。允许宽度为零，若传入负数则引发 `ValueError`。
 
 <a id="api-turtle.width"></a>
 
@@ -275,7 +277,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.pencolor(r, g, b)`
 
-按红、绿、蓝顺序分别传入三个分量。分量取值范围为 0 至 1。OS 3.50 上传入 `(255, 255, 255)` 会引发 `ValueError`。这个三元组适用于 [casioplot 的颜色范围](python-14-plot.zh_CN.md#section-1)。
+按红、绿、蓝顺序分别传入三个分量。分量取值范围为 0 至 1。传入 `(255, 255, 255)` 会引发 `ValueError`。这个三元组适用于 [casioplot 的颜色范围](python-14-plot.zh_CN.md#section-1)。
 
 <a id="api-turtle.showturtle"></a>
 
@@ -311,33 +313,37 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.shape([name])`
 
-返回当前形状或设置新形状。默认值为 `"classic"`。使用 `"turtle"` 切换到海龟图标。OS 3.50 对 `"arrow"`、`"square"` 和 `"circle"` 等名称引发 `ValueError`。
+返回当前形状或设置新形状。默认值为 `"classic"`。使用 `"turtle"` 切换到海龟图标。指定 `"arrow"`、`"square"` 和 `"circle"` 等名称引发 `ValueError`。
 
 <a id="api-turtle.speed"></a>
 
 `turtle.speed([speed])`
 
-返回当前速度或设置后续命令的速度。初始值为 5。若希望直接显示结果，使用 `speed(0)` 跳过中间移动过程。OS 3.50 上将速度设为 11 或 −1 后，查询结果为 0。
+返回当前速度或设置后续命令的速度。初始值为 5。若希望直接显示结果，使用 `speed(0)` 跳过中间移动过程。将速度设为 11 或 −1 后，查询结果为 0。
 
 <a id="api-turtle.write"></a>
 
 `turtle.write(text)`
 
-在当前位置写入标注。实参可以是字符串或数值。若要控制小数位数，可先用 `"{:.2f}".format(x)` 生成标签。OS 3.50 上只能传入一个实参。
+在当前位置写入标注。实参可以是字符串或数值。若要控制小数位数，可先用 `"{:.2f}".format(x)` 生成标签。只能传入一个实参。
 
 <a id="api-turtle.clear"></a>
 
 `turtle.clear()`
 
-擦除图形，保留当前位置和朝向。新图可以从前一幅图的终点开始。
-
-`clear`、`home` 和 `reset` 适用于不同操作。`clear` 保留绘图者的位置，`home` 保留已绘制的图案，`reset` 擦除图案并恢复初始位置与朝向。若只想从原点再画一遍已有路径，可抬笔、回到原点、落笔，最后执行原来的移动命令。
+从屏幕上删除海龟的绘图。海龟的位置和朝向不受影响。
 
 <a id="api-turtle.reset"></a>
 
 `turtle.reset()`
 
-擦除图形并恢复初始状态。重新运行假定从原点出发、朝向为零且已落笔的示例前，先执行该命令。
+删除海龟的绘图，并将海龟重新居中。海龟的设置将恢复为默认值。
+
+| 操作 | 已画的图形 | 位置和朝向 |
+| --- | --- | --- |
+| `clear()` | 擦除 | 保持不变 |
+| `home()` | 保留，落笔时另画返回路径 | 返回原点，朝右 |
+| `reset()` | 擦除 | 返回原点，朝右 |
 
 <a id="section-3"></a>
 

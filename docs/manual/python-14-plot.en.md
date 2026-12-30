@@ -12,10 +12,6 @@ print(cp.get_pixel(0, 63))  # (0, 0, 0)
 cp.show_screen()
 ```
 
-| Category | Entries |
-| --- | --- |
-| Drawing functions | [clear_screen](python-14-plot.en.md#api-casioplot.clear_screen) · [set_pixel](python-14-plot.en.md#api-casioplot.set_pixel) · [get_pixel](python-14-plot.en.md#api-casioplot.get_pixel) · [draw_string](python-14-plot.en.md#api-casioplot.draw_string) · [show_screen](python-14-plot.en.md#api-casioplot.show_screen) |
-
 <a id="section-1"></a>
 
 ## Coordinates and colors
@@ -97,7 +93,7 @@ Draw printable ASCII text at the given position. The accepted values for `size` 
 
 When passing a size by position, include the color first. In `cp.draw_string(2, 4, "Area", "large")`, the fourth argument occupies the color position. For large black text, pass `(0, 0, 0)` fourth and `"large"` fifth. Convert numbers to text with `str(n)` before drawing them.
 
-Size names are case-sensitive. Unknown names raise `ValueError`. A numeric text argument raises `TypeError`. On OS 3.50 for all three models, the black pixels of `"MW"` occupy a bounding box of 11 × 5 for both `"small"` and `"medium"`. With `"large"` the box is 12 × 7. These dimensions measure only the ink of these two letters.
+Size names are case-sensitive. An unrecognized name raises `ValueError`. The `text` argument must be a string. Passing a number raises `TypeError`. For example, use `draw_string(0, 0, "{:.2f}".format(x))` to display a value with two decimal places.
 
 <a id="api-casioplot.show_screen"></a>
 
@@ -152,4 +148,4 @@ For overlapping rectangles, adding the individual visible areas counts the inter
 
 **Why is a black label invisible?** Check that the starting point lies inside the drawing area and that a black shape does not occupy the same position. On a black background, set the text color to white.
 
-**See also** On Graph 35+E II, [turtle](python-15-graph.en.md) and [matplotlib.pyplot](python-15-pyplot.en.md) supply additional graphics operations.
+See also [turtle graphics](python-15-graph.en.md) and [statistical plots](python-15-pyplot.en.md).

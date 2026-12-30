@@ -1,12 +1,12 @@
 # Versions and compatibility
 
-The Python interpreter and its built-in modules are part of the calculator OS. Selecting a ROM in Emu98 selects that implementation. The editor and its type checker run on the computer.
+CASIO Python is based on MicroPython. The calculator operating system supplies the interpreter and built-in modules. Code completion and type checking run on the host computer and can recognize syntax and libraries unavailable on the calculator.
 
 <a id="section-1"></a>
 
-## Scope
+## Available modules
 
-The fx-9750GIII and fx-9860GIII use a port of MicroPython 1.9.4, as described in chapter 14 of the CASIO software guide for OS 3.50. The following module list applies to both OS 3.50 and OS 3.71.
+All models listed here provide `casioplot`. Support for `turtle` and `matplotlib.pyplot` depends on the calculator.
 
 | Model | Common modules | Additional graphics |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Here the caller supplies equally long sequences. A missing library selects tabul
 
 ## Porting from desktop Python
 
-| Desktop code | On these OS versions | Alternative |
+| Desktop code | Calculator result | Alternative |
 | --- | --- | --- |
 | `f"x={x}"` | `SyntaxError` | `"x={}".format(x)` |
 | `n: int = 0` | `SyntaxError` | `n = 0` |
@@ -57,3 +57,11 @@ Some porting differences appear only at runtime. In particular, `sorted(values, 
 ## Choosing an entry point
 
 The calculator runs `main.py` as a module named `main`. Put the call at the top level of the entry script and reusable definitions in a separate file. A call guarded only by `__name__ == "__main__"` will not run here. See [module initialization](python-10-modules.en.md#section-2).
+
+<a id="section-4"></a>
+
+## Documentation sources
+
+The tutorial, language and library references and glossary incorporate selections from the Python Software Foundation’s Python 3.15.3 documentation and its Simplified Chinese translation. The material has been abridged, translated and adapted for the syntax and APIs implemented on the calculator, with new sections on calculator operation, graphics and debugging in Emu98. The version number identifies the source documentation.
+
+For copyright notices, the PSF license and the license for code examples, see `Python documentation` under **Help → About Emu98 → Details**.

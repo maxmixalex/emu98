@@ -11,7 +11,7 @@ PYTHON mode stores plain `.py` text in storage memory. Select storage memory whe
 | Characters | Use printable ASCII. Keep UTF-8 files within ASCII and omit the byte order mark. |
 | Line breaks | Reads LF, CR and CRLF. Saves edited files with CRLF. |
 | Indentation | Opening a file replaces each tab with two spaces. |
-| File size | The 3.50 calculator editor accepts 150 lines of 127 characters each. |
+| File size | The calculator editor accepts 150 lines of 127 characters each. |
 
 **Note** `Invalid Data Size` means the editor cannot load the file. RUN in the file list may still execute it. Conversely, a file the editor can open may exhaust memory at runtime.
 

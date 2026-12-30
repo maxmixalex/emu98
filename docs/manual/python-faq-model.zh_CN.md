@@ -4,7 +4,7 @@
 
 ## 为什么导入 turtle 或 pyplot 失败？
 
-在这三款机型的 3.50 和 3.71 系统上，只有 Graph 35+E II 提供这两个接口。使用 `from matplotlib import pyplot`。在 fx-9750GIII 和 fx-9860GIII 上可以用 `casioplot` 实现逐点绘图，见[坐标变换](python-transform.zh_CN.md)。
+`ImportError` 表示解释器未能载入指定的模块或名称。`turtle` 和 `matplotlib.pyplot` 仅随部分系统提供，详见[可用模块](python-versions.zh_CN.md#section-1)。支持 `pyplot` 时使用 `from matplotlib import pyplot`。只需绘制点和线时，也可以使用 [`casioplot`](python-transform.zh_CN.md)。
 
 导入模块与给模块取别名是两个步骤。执行 `from matplotlib import pyplot as plt` 后，调用以 `plt.` 开头。此时即使导入成功，随后写 `pyplot.show()` 也会引发 `NameError`。若错误发生在导入行，先确认已加载的机型，再考虑修改成员名。
 

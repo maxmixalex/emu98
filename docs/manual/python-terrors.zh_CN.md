@@ -1,80 +1,103 @@
 # 9. 错误和异常
 
-程序有时根本不能开始执行，有时却在读完好几项数据以后才中止。要了解两者的区别，不妨看看解释器拿到一份文件后要做什么。它先分析源代码，辨认出文件中有哪些语句。等到执行某条语句时，它才知道这一次究竟要用哪些值来运算。
+Python 中的错误信息主要涉及语法错误和异常。语法错误在解析源代码时检测到，异常则在执行代码时引发。程序可以选择处理某一类异常，让其他异常继续传播。
 
 <a id="section-1"></a>
 
 ## 9.1. 语法错误
 
-假设把 `if n > 0:` 写成了 `if n > 0`。即使 `n` 是负数，文件也不能运行，因为解释器还没有认出这条 `if` 语句的结构。它报告 `SyntaxError`。发生错误的地方和发现错误的地方有时隔着几行。例如，漏掉一个右括号时，下一行可能被当成了同一条表达式的延续。
+语法错误又称解析错误。例如，下面的 `while` 语句在条件之后缺少冒号。
 
-缩进也参与语法分析。每个 `else` 要和它所属的语句对齐，函数体的第一行必须比 `def` 向右缩进。要暂时留下空的语句组，可以在里面写入 `pass`。单独一行注释不能充当语句。
+```text
+while True print("Hello world")
+```
+
+解析器读到 `print` 才确定这行语句不符合语法。报错位置表示解析器检测到错误的地方，实际需要改动的字符可能在它之前。若前一行有未闭合的括号，解释器可能把下一行作为同一表达式的一部分来分析。
+
+程序文件中的语法错误会使整个文件无法开始执行。若要把打印操作写成多行循环，可改为下面的形式。
+
+```python
+n = 3
+while n > 0:
+    print("Hello world")
+    n -= 1
+```
 
 <a id="section-2"></a>
 
-## 9.2. 执行中的异常
+## 9.2. 异常及其处理
 
-写成 `int(text)` 在语法上没有问题。若 `text` 为 `"12"`，结果是整数 12。换成 `"1.2"` 就会引发 `ValueError`。解释器沿着调用关系寻找能处理该异常的代码。没有找到时，本次执行中止，SHELL 给出异常的类型和位置。
+即使语句或表达式使用了正确的语法，执行时仍可能触发错误。执行时检测到的错误称为异常。例如，`10 * (1 / 0)` 引发 `ZeroDivisionError`，`"2" + 2` 引发 `TypeError`，而 `int("2.5")` 引发 `ValueError`。
 
-逐项读数时，可以在输入有误后保留已经读入的各项。这里把可能出错的转换单独放在 `try` 中，后面紧接着写出相应的处理办法。
+未处理的异常会终止当前程序。回溯列出发生异常时的调用路径，末尾给出异常类型和相关信息。先查看最内层调用中的出错语句，再沿回溯查找传入的参数。内置异常的含义见[异常类型](python-12-types-exceptions.zh_CN.md)。
+
+可以编写程序处理选定的异常。下面的程序重复读取输入，直到用户输入一个有效的整数。按 [[key:AC/ON]] 引发的 `KeyboardInterrupt` 仍可中断程序。
 
 ```python
-total = 0
 while True:
-    text = input("Points? ")
-    if not text:
-        break
     try:
-        score = int(text)
+        x = int(input("Integer? "))
+        break
     except ValueError:
-        print("Use digits")
-        continue
-    total += score
-print(total)
+        print("Invalid integer")
+print(x)
 ```
 
-空行在转换前结束循环。若转换失败，赋值没有完成，这时 `score` 可能还保留着前一次的分数。处理器末尾的 `continue` 直接回到下一轮，所以这个分数不会重复累加。`except ValueError` 也不会拦住用 [[key:AC/ON]] 发出的中断。
+解释器先执行 `try` 子句。没有触发异常时，跳过 `except` 子句。发生异常时，跳过 `try` 子句中余下的语句。如果异常的类型与 `except` 指定的类型匹配，就执行对应的处理器。这里转换失败会跳过 `break`，处理器执行完毕后开始下一次迭代。
 
 <a id="section-3"></a>
 
-## 9.3. 引发和处理异常
+## 9.3. 引发和传播异常
 
-函数的作者知道什么样的输入没有意义，却未必知道调用者希望如何处理它。把这个决定留给调用者的办法是用 `raise` 引发异常。下面的函数计算一段行程的平均速度，距离以米为单位，时间以秒为单位。
+`raise` 语句用于显式引发异常。参数可以是一个异常实例，也可以是一个异常类。下例用 `ValueError` 表示时间间隔超出函数定义域。
 
 ```python
 def speed(distance, elapsed):
     if elapsed <= 0:
-        raise ValueError("time must be positive")
+        raise ValueError("nonpositive time")
     return distance / elapsed
 
-for seconds in [80, 0, 64]:
+for seconds in [40, 0, 25]:
     try:
-        v = speed(400, seconds)
-    except ValueError as err:
-        print(err)
+        value = speed(100, seconds)
+    except ValueError as error:
+        print(error)
     else:
-        print(v, "m/s")
+        print(value)
 ```
 
-引发异常后，`speed` 不会继续执行除法。控制转到调用处的 `except` 子句。`as err` 把本次异常对象交给处理器。若调用正常返回，就执行 `else` 中的输出，发生在这里的异常由更外层的代码处理。尽量缩短 `try` 的范围，有助于分清错误发生在哪一步。
+异常处理器也能捕获 `try` 子句所调用的函数中引发的异常。`as error` 将异常实例绑定到 `error`。如果找不到匹配的处理器，异常会传递到外层的 `try` 语句，直至被处理或传出程序。
+
+可选的 `else` 子句必须放在所有 `except` 子句之后，只有 `try` 子句正常执行完毕时才执行。将 `print(value)` 放在 `else` 中，可以避免误将输出时的错误当作 `speed` 报告的输入错误。
+
+同一条 `try` 语句中的处理器按书写顺序匹配，最多执行一个。应把派生异常类放在基类之前。处理器中的无参数 `raise` 重新引发当前异常。
 
 <a id="section-4"></a>
 
-## 9.4. 清理工作
+## 9.4. 定义清理操作
 
-程序常要暂时改变一些状态，用完后再恢复。例如要计算去掉最后一项后的平均数，可以暂时取走那一项。`finally` 里的语句在离开 `try` 时执行，无论是正常返回还是因异常离开。
+`try` 语句还有一个可选的 `finally` 子句，用于定义退出时必须执行的清理操作。无论是否发生异常，离开 `try` 语句前都会执行这个子句。
 
 ```python
-def prior_mean(values):
-    last = values.pop()
+def divide(x, y):
     try:
-        return sum(values) / len(values)
+        result = x / y
+    except ZeroDivisionError:
+        print("division by zero!")
+    else:
+        print("result is", result)
     finally:
-        values.append(last)
+        print("executing finally clause")
 
-scores = [10, 14, 25]
-print(prior_mean(scores))
-print(scores)
+divide(2, 1)
+divide(2, 0)
 ```
 
-返回值 12 在执行 `finally` 之前就已经算好，调用者拿到结果时列表也已恢复。若只有一个分数，除法会引发 `ZeroDivisionError`，仍会把分数放回去。这里没有捕获异常，调用者照常收到它。直接写 `values[:-1]` 可以避免修改列表，但会产生一份切片。
+```text
+result is 2.0
+executing finally clause
+division by zero!
+executing finally clause
+```
+
+若调用 `divide("2", "1")`，除法会引发 `TypeError`。处理器只匹配 `ZeroDivisionError`，所以执行 `finally` 之后，`TypeError` 会继续向调用者传播。`return`、`break` 和 `continue` 转移控制时，也会先执行相应的 `finally` 子句。

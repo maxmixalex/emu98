@@ -12,10 +12,6 @@ print(cp.get_pixel(0, 63))  # (0, 0, 0)
 cp.show_screen()
 ```
 
-| 分类 | 条目 |
-| --- | --- |
-| 绘图函数 | [clear_screen](python-14-plot.zh_CN.md#api-casioplot.clear_screen) · [set_pixel](python-14-plot.zh_CN.md#api-casioplot.set_pixel) · [get_pixel](python-14-plot.zh_CN.md#api-casioplot.get_pixel) · [draw_string](python-14-plot.zh_CN.md#api-casioplot.draw_string) · [show_screen](python-14-plot.zh_CN.md#api-casioplot.show_screen) |
-
 <a id="section-1"></a>
 
 ## 坐标与颜色
@@ -97,7 +93,7 @@ print(cp.get_pixel(128, 63))  # None
 
 按位置指定字号时，须先给出颜色。`cp.draw_string(2, 4, "Area", "large")` 将 `"large"` 放在颜色参数的位置。要绘制大号黑字，第四个参数传 `(0, 0, 0)`，第五个参数再传 `"large"`。若要显示数值，先用 `str(n)` 转为文本。
 
-字号名称区分大小写，未知名称引发 `ValueError`，文本实参为数值时引发 `TypeError`。三款机型的 OS 3.50 上，使用 `"small"` 和 `"medium"` 绘制 `"MW"` 时，黑色像素占据的最小矩形均为 11 × 5。改成 `"large"` 后为 12 × 7。该矩形只计算这两个字符的黑色笔画。
+字号名称区分大小写。无法识别的名称会引发 `ValueError`。`text` 必须是字符串，直接传入数值会引发 `TypeError`。例如，显示两位小数可用 `draw_string(0, 0, "{:.2f}".format(x))`。
 
 <a id="api-casioplot.show_screen"></a>
 
@@ -152,4 +148,4 @@ cp.show_screen()
 
 **为什么黑色文字没有显示？**　检查起点是否位于绘图区内，文字所在位置是否已有黑色图案。若背景为黑色，可将文字颜色指定为白色。
 
-**参见**　Graph 35+E II 另有 [turtle](python-15-graph.zh_CN.md) 和 [matplotlib.pyplot](python-15-pyplot.zh_CN.md) 两个绘图模块。
+参见[海龟绘图](python-15-graph.zh_CN.md)和[统计绘图](python-15-pyplot.zh_CN.md)。

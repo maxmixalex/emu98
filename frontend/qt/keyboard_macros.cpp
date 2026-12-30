@@ -655,7 +655,16 @@ class MacroPreview final : public QTreeWidget {
         setIndentation(0);
         setRootIsDecorated(false);
         setMouseTracking(true);
-        if (QSettings().value("macro/skin-keys", false).toBool())
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this,
+                [this] { hover_ = QModelIndex(); });
+    }
+    bool sync_keys(const QString& skin) {
+        const auto path = QSettings().value("macro/skin-keys", false).toBool() ? skin : QString{};
+        if (path == key_skin_)
+            return false;
+        key_skin_ = path;
+        caps_.clear();
+        if (!path.isEmpty())
             caps_ = skin_key_images(this);
         if (!caps_.isEmpty()) {
             const auto height = std::max(22, fontMetrics().height() + 5);
@@ -665,8 +674,7 @@ class MacroPreview final : public QTreeWidget {
                 it.value().setDevicePixelRatio(devicePixelRatioF());
             }
         }
-        connect(verticalScrollBar(), &QScrollBar::valueChanged, this,
-                [this] { hover_ = QModelIndex(); });
+        return true;
     }
     int row_height() const {
         return caps_.isEmpty() ? 0 : std::max(22, fontMetrics().height() + 5) + 4;
@@ -692,19 +700,32 @@ class MacroPreview final : public QTreeWidget {
                  const QModelIndex& index) const override {
         auto row = option;
         const bool selected = selectionModel()->isSelected(index);
-        row.state.setFlag(QStyle::State_Selected, selected);
-        row.state.setFlag(QStyle::State_MouseOver, index == hover_);
-        row.viewItemPosition = QStyleOptionViewItem::OnlyOne;
-        row.showDecorationSelected = true;
+        const bool hovered = index == hover_;
         row.rect.setLeft(0);
         row.rect.setWidth(viewport()->width());
         painter->save();
         painter->setClipRect(row.rect, Qt::IntersectClip);
-        if (row.features.testFlag(QStyleOptionViewItem::Alternate))
-            painter->fillRect(row.rect, row.palette.alternateBase());
-        style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &row, painter, this);
-        const auto normal =
-            selected ? row.palette.highlightedText().color() : row.palette.text().color();
+        // The operation colours carry meaning. Tint the base instead of changing
+        // the ink, including on styles that normally use an opaque selection.
+        const bool heading = model()->hasChildren(index);
+        const auto& pal = row.palette;
+        painter->fillRect(row.rect, heading ? pal.alternateBase() : pal.base());
+        if (heading && pal.alternateBase() == pal.base()) {
+            auto shade = pal.text().color();
+            shade.setAlpha(16);
+            painter->fillRect(row.rect, shade);
+        }
+        if (selected || hovered) {
+            auto tint = pal.highlight().color();
+            tint.setAlpha(selected ? 57 : 24);
+            painter->fillRect(row.rect, tint);
+            if (selected) {
+                tint.setAlpha(101);
+                painter->setPen(tint);
+                painter->drawRect(row.rect.adjusted(0, 0, -1, -1));
+            }
+        }
+        const auto normal = pal.text().color();
         for (int col = 0; col < 3; ++col) {
             const auto cell = index.siblingAtColumn(col);
             QRect rect(header()->sectionViewportPosition(col), row.rect.top(), columnWidth(col),
@@ -712,19 +733,18 @@ class MacroPreview final : public QTreeWidget {
             painter->save();
             painter->setClipRect(rect, Qt::IntersectClip);
             const auto foreground = cell.data(Qt::ForegroundRole);
-            painter->setPen(!selected && foreground.isValid() ? foreground.value<QBrush>().color()
-                                                              : normal);
+            painter->setPen(foreground.isValid() ? foreground.value<QBrush>().color() : normal);
             const auto font_data = cell.data(Qt::FontRole);
             painter->setFont(font_data.isValid() ? font_data.value<QFont>() : font());
             if (col != 2)
                 painter->drawText(rect, Qt::AlignCenter, cell.data().toString());
             else
-                draw_operation(painter, rect, cell, row.state);
+                draw_operation(painter, rect, cell);
             painter->restore();
         }
         painter->restore();
     }
-    void draw_operation(QPainter* p, QRect r, const QModelIndex& cell, QStyle::State state) const {
+    void draw_operation(QPainter* p, QRect r, const QModelIndex& cell) const {
         const auto node = cell.siblingAtColumn(0);
         int x = r.x() + branch_offset(cell) + 2;
         if (model()->hasChildren(node)) {
@@ -732,7 +752,6 @@ class MacroPreview final : public QTreeWidget {
             opt.initFrom(this);
             opt.state = QStyle::State_Children | QStyle::State_Enabled | QStyle::State_Item;
             opt.state.setFlag(QStyle::State_Open, isExpanded(node));
-            opt.state.setFlag(QStyle::State_Selected, state.testFlag(QStyle::State_Selected));
             opt.rect = QRect(x, r.center().y() - branch_width / 2, branch_width, branch_width);
             style()->drawPrimitive(QStyle::PE_IndicatorBranch, &opt, p, this);
         }
@@ -790,6 +809,7 @@ class MacroPreview final : public QTreeWidget {
 
   private:
     QPersistentModelIndex hover_;
+    QString key_skin_;
     QHash<QString, QImage> caps_;
 };
 void preview_line(QTreeWidgetItem* row, int line, const QString& source,
@@ -902,10 +922,10 @@ void CalculatorWindow::manage_macros(bool play) {
     auto operation_font = preview->font();
     operation_font.setStyleStrategy(QFont::PreferNoShaping);
     preview->setFont(operation_font);
+    preview->sync_keys(current_skin_path());
     preview->setHeaderLabels({ui("Line"), ui("Time (ms)"), ui("Operation")});
     preview->setTreePosition(2);
     preview->setExpandsOnDoubleClick(false);
-    preview->setAlternatingRowColors(true);
     preview->setUniformRowHeights(true);
     preview->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     preview->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
@@ -1221,7 +1241,10 @@ void CalculatorWindow::manage_macros(bool play) {
     });
     connect(tabs, &QTabWidget::currentChanged, &dialog, [&](int index) {
         if (index == 0) {
-            if (timer.isActive() || !preview->topLevelItemCount())
+            // The editor toolbar can change the skin or preview setting while
+            // this tab is hidden. Rebuild row heights with the new keycaps.
+            if (preview->sync_keys(current_skin_path()) || timer.isActive() ||
+                !preview->topLevelItemCount())
                 refresh_preview();
             const auto index_in_source = std::size_t(editor->textCursor().blockNumber());
             if (index_in_source < rows.size()) {

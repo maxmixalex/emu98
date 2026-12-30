@@ -8,6 +8,8 @@ program ::= [statement] (separator [statement])*
 
 Select CASIO BASIC under **Tools → Program editor**. A name occupies **1 to 8 native bytes**. A two-byte symbol takes two positions. Programs reside in the PROGRAM group of main memory.
 
+![CASIO BASIC editor and command bar](images/basic.en.png)
+
 | Format | Behavior |
 | --- | --- |
 | `.g1m` | An archive can hold several programs. Choose an entry to edit. Saving retains the other entries. |

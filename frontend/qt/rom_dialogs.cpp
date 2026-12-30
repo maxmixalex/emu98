@@ -606,14 +606,16 @@ void show_about(QWidget* parent) {
         if (license.open(QIODevice::ReadOnly))
             text->setPlainText(QString::fromUtf8(license.readAll()));
     });
-    const QMap<QString, QString> labels{{"LICENSE", "Emu98 (GNU GPL v3)"},
-                                        {"Cahute-CeCILL-2.1.txt", "Cahute (CeCILL 2.1)"},
-                                        {"Catppuccin.txt", "Catppuccin (MIT)"},
-                                        {"Pygments.txt", "Pygments (BSD 2-Clause)"},
-                                        {"RosePine.txt", "Rosé Pine (MIT)"},
-                                        {"Qt-LGPL-3.0.txt", "Qt (GNU LGPL v3)"},
-                                        {"libusb-COPYING.txt", "libusb (GNU LGPL v2.1)"},
-                                        {"ty-LICENSE.txt", "Astral ty (MIT)"}};
+    const QMap<QString, QString> labels{
+        {"LICENSE", "Emu98 (GNU GPL v3)"},
+        {"Cahute-CeCILL-2.1.txt", "Cahute (CeCILL 2.1)"},
+        {"Catppuccin.txt", "Catppuccin (MIT)"},
+        {"Pygments.txt", "Pygments (BSD 2-Clause)"},
+        {"Python-Documentation.txt", "Python documentation (PSF 2)"},
+        {"RosePine.txt", "Rosé Pine (MIT)"},
+        {"Qt-LGPL-3.0.txt", "Qt (GNU LGPL v3)"},
+        {"libusb-COPYING.txt", "libusb (GNU LGPL v2.1)"},
+        {"ty-LICENSE.txt", "Astral ty (MIT)"}};
     const auto entries = QDir(":/licenses").entryList(QDir::Files, QDir::Name | QDir::IgnoreCase);
     files->addItem(labels.value("LICENSE"), "LICENSE");
     for (const auto& name : entries)

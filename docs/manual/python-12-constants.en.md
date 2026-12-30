@@ -35,7 +35,7 @@ The Boolean operators `and` and `or` can return objects of other types. Use `boo
 
 `None`
 
-The singleton representing absence of a value. Functions return this object when control reaches the end or a `return` with no expression. `None` tests false. Use `is None` to distinguish a missing result from a result of zero.
+An object commonly used to represent the absence of a value. `None` is the sole instance of its type. A function returns it upon reaching the end of its body or executing a `return` without an expression. Its truth value is false. Test with `is None` to distinguish a missing result from zero.
 
 ```python
 def locate(values, target):
@@ -84,6 +84,6 @@ The literal `...` designates this object. `... is Ellipsis` is true. A standalon
 
 `__debug__`
 
-On the fx-9860GIII with OS 3.50 this constant is `True`. An assignment to it raises `SyntaxError`. The interpreter evaluates the test expression of an [assert](python-06-statements.en.md#section-5) statement.
+This constant is `True`. An assignment to it raises `SyntaxError`. The interpreter evaluates the test expression of an [assert](python-06-statements.en.md#section-5) statement.
 
 **Difference from desktop Python**　The calculator does not define `NotImplemented`. A reference to that name raises `NameError`. The [exception class](python-12-types-exceptions.en.md#api-NotImplementedError) `NotImplementedError` can be raised with `raise` and caught with `except`.

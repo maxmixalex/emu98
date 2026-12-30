@@ -76,7 +76,8 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
         assert "—" not in md and "–" not in md
         assert html.count('<div class="highlight-python">') == md.count("```python")
         if name == f"python.{locale}.html":
-            assert html.count('class="toc-child"') >= 7
+            assert links[0] == f"python-tutorial.{locale}.html"
+            assert 'class="toc-child"' not in html
         if name.startswith("python-14-plot"):
             assert html.count('<dl class="py function">') == 5
     if name == f"{locale}.html":
@@ -84,6 +85,10 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
 
     # Escaping must preserve indentation, line breaks and literal operators.
     examples = re.findall(r"^```(\w+)\n(.*?)\n```", md, re.MULTILINE | re.DOTALL)
+    if name.startswith("python"):
+        assert html.count('<div class="highlight-pycon">') == sum(
+            language == "pycon" or code.startswith(">>> ") for language, code in examples
+        ), name
     rendered = re.findall(r"<pre>(.*?)</pre>", html, re.DOTALL)
     assert [code for _, code in examples] == [unescape(text) for text in rendered], name
     for language, code in examples:
@@ -92,32 +97,39 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
     return {link.partition("#")[0] for link in links}
 
 
-def check_python_indices(assets: Path, children: list[str], locale: str) -> None:
-    # Every API definition, including aliases, must have exactly one index entry.
-    pages = {name: (assets / name).read_text(encoding="utf-8") for name in children}
-    definitions = {
-        f"{name}#{anchor}"
-        for name, html in pages.items()
-        for anchor in re.findall(r'name="(api-[\w.]+)"', html)
-    }
-    index = pages[f"python-index.{locale}.html"]
-    entries = re.findall(r'href="([^"]+#api-[\w.]+)"', index)
-    assert sorted(entries) == sorted(definitions)
-    symbols = {entry.split("#api-")[1] for entry in entries}
+def check_python_topics(assets: Path, children: list[str], locale: str) -> None:
+    assert children[0] == f"python-tutorial.{locale}.html"
+    for obsolete in ("contents", "index", "modules", "search"):
+        assert f"python-{obsolete}.{locale}.html" not in children
+    entries = [
+        anchor
+        for name in children
+        for anchor in re.findall(
+            r'name="api-([\w.]+)"', (assets / name).read_text(encoding="utf-8")
+        )
+    ]
+    symbols = set(entries)
     assert len(symbols) == len(entries)
     assert {"slice", "tuple.index", "bytes.split", "turtle.fd", "math.pi"} <= symbols
-
-    # The complete contents must link every other chapter in this language.
-    contents = f"python-contents.{locale}.html"
-    listed = re.findall(r'href="([^"#]+\.html)"', pages[contents])
-    assert sorted(listed) == sorted(set(children) - {contents})
 
 
 def check_manual(assets: Path, installed: Path) -> None:
     source = Path(__file__).resolve().parents[1] / "docs" / "manual"
     expected = {p.with_suffix(".html").name for p in source.glob("*.md")}
     manual = ET.parse(assets / "manual.qhp")
-    assert {e.text for e in manual.findall(".//files/file")} == expected | {"manual.toc"}
+    images = {p.relative_to(source).as_posix() for p in (source / "images").glob("*.png")}
+    files = expected | images | {"manual.toc"}
+    assert {e.text for e in manual.findall(".//files/file")} == files
+    referenced = set()
+    for name in expected:
+        refs = re.findall(
+            r'<img src="(images/[^"]+)" alt="[^"]+"', (assets / name).read_text(encoding="utf-8")
+        )
+        assert all(ref.endswith(f".{name.split('.')[-2]}.png") for ref in refs), name
+        referenced.update(refs)
+    assert referenced == images and len(images) >= 8
+    for name in images:
+        assert (assets / name).read_bytes() == (source / name).read_bytes()
     toc = ET.parse(assets / "manual.toc").getroot()
     project_toc = manual.find(".//toc")
     assert project_toc is not None and ET.tostring(toc) == ET.tostring(project_toc)
@@ -158,7 +170,7 @@ def check_manual(assets: Path, installed: Path) -> None:
             if stem == "python":
                 refs = [item.attrib["ref"] for item in group.iter("section") if item is not group]
                 assert sorted(refs) == children
-                check_python_indices(assets, children, locale)
+                check_python_topics(assets, refs, locale)
                 top = {item.attrib["ref"].split(".", 1)[0]: item for item in group}
                 for branch in ("tutorial", "library", "language", "using", "howto", "faq"):
                     assert len(top[f"python-{branch}"]) >= 3
@@ -187,9 +199,9 @@ def check_manual(assets: Path, installed: Path) -> None:
         pages = {
             name: zlib.decompress(data[4:])
             for name, data in stored
-            if name.endswith((".html", ".toc"))
+            if name.endswith((".html", ".toc", ".png"))
         }
-        assert set(pages) == expected | {"manual.toc"}
+        assert set(pages) == files
         for name, content in pages.items():
             assert content == (assets / name).read_bytes()
 

@@ -4,7 +4,7 @@
 
 ## Why does importing turtle or pyplot fail?
 
-Of the three models running 3.50 and 3.71, only the Graph 35+E II supplies these interfaces. Use `from matplotlib import pyplot`. On the fx-9750GIII and fx-9860GIII, draw pixels with `casioplot` as in [mapping coordinates](python-transform.en.md).
+An `ImportError` indicates that the requested module or name could not be imported. Check [Available modules](python-versions.en.md#section-1) to see whether the calculator provides these extensions. Import `pyplot` with `from matplotlib import pyplot`. For points and lines, [`casioplot`](python-transform.en.md) is an alternative.
 
 Importing a module and selecting a local alias are separate steps. After `from matplotlib import pyplot as plt`, calls begin with `plt.`. A later `pyplot.show()` fails with `NameError` even if the import succeeded. A failure on the import line itself indicates a different problem. Check the loaded model before changing the member name.
 

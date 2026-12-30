@@ -10,7 +10,9 @@ names       ::= name ["as" name] ("," name ["as" name])*
 
 ## 5.1. import and from
 
-Omit `.py` from a module name. The first import runs the module's top-level code. Later imports can reuse cached definitions. Avoid filenames that shadow built-ins such as math.
+Code in one module gains access to objects in another by importing it. An `import` statement performs two operations. It searches for the named module, then binds a name in the current scope. Loading a source module for the first time executes its top-level statements. Subsequent imports can reuse the loaded module.
+
+Use the module name without the `.py` suffix. Avoid source names that conflict with built-in modules.
 
 | Statement | Call |
 | --- | --- |
@@ -34,7 +36,7 @@ print(root, int(m.sqrt(9)))  # 12 3
 
 `from m import *` can replace existing bindings in the importing module. If two modules both define `draw`, importing `grid` and `curve` by name lets you call both `grid.draw()` and `curve.draw()`.
 
-**Dotted module names**　On the Graph 35+E II, `from matplotlib import pyplot as plt` binds the plotting module to `plt`. Call `plt.plot(...)` in the importing module. This statement does not bind `plot` as a global name there.
+**Dotted module names**　Where the plotting extension is available, `from matplotlib import pyplot as plt` binds the submodule to `plt`. The expression `plt.plot` accesses its attribute. The import does not bind the name `plot` in the importing module.
 
 An import may occur inside a function. Module lookup and name binding then take place when the call reaches that statement. With `import math as m`, the name `m` is normally local to the function. A second function cannot use `m` in its own scope merely because the first function has executed the import. Imports can share a module object while their bindings follow the scope rules of their respective blocks.
 
@@ -75,7 +77,7 @@ print(values is state.values)   # False
 
 Both modules initially refer to the same list. The append is visible from both. The assignment in `replace` changes only the binding in `state`. Code that needs the module's current list after every replacement can look it up as `state.values` each time.
 
-**Module attributes**　When a file runs, `__name__` gives the module name and `__file__` identifies the source file. Running `DEMO.py` from the file list on the fx-9860GIII with OS 3.50 yields `"DEMO"` and `"DEMO.py"` respectively. A function resolves these names in the module that defines it.
+**Module attributes**　`__name__` gives the module name and `__file__` the source file name. Running `DEMO.py` from the file list sets them to `"DEMO"` and `"DEMO.py"` respectively. Functions resolve these names in the module that defines them.
 
 <a id="section-3"></a>
 
@@ -130,11 +132,9 @@ The assignment in `main` changes only its own `factor`. The function `scale` loo
 
 <a id="section-4"></a>
 
-## 5.4. How F5 collects dependencies
+## 5.4. Dependency collection in the editor
 
-**Search path**　A local script uses regular .py files in the same directory, excluding symbolic links. A script opened on the calculator uses modules from the storage root. File matching ignores case.
-
-**Traversal**　Follow explicit import and from statements recursively, including those in functions and conditional branches. Each file is sent once. Collection terminates on cycles, though circular imports can still fail at run time. Review existing files before replacement.
+When debugging starts with F5, Emu98 follows `import` and `from` statements recursively from the entry file, including imports inside functions and conditional branches. It sends each file only once and matches names without regard to case.
 
 **Limits**　Discovery does not execute the program. Dynamic names, package directories and desktop packages are outside the transfer set. The ROM resolves names with no matching file.
 
@@ -148,7 +148,7 @@ Suppose the local directory contains `main.py` and `arith.py`, while the storage
 | A file on the calculator | Only the storage root, even if the entry script is local. |
 | No matching file in either location | Collection continues. The interpreter needs to resolve the name only when execution reaches the statement. |
 
-The collector skips the firmware modules `math`, `random` and `casioplot`. It does not use a `.pyi` declaration as an executable `.py` module. Files with identical contents are left in place. The [module index](python-modules.en.md) lists the modules supplied by each model.
+The collector skips built-in modules such as `math`, `random` and `casioplot`. A `.pyi` file supplies type declarations only and cannot stand in for a source module. Files with unchanged contents are not rewritten.
 
 If a local directory contains both `util.py` and `Util.py`, both match `import util`. The calculator can store only one under that name. Choose the version to send first. Then review the source, size and status of the entry point and its dependencies. Each file is classified as new, replacing an existing file or unchanged. Canceling either step leaves the files intact. A single new file can be sent directly.
 

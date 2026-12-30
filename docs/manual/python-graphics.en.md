@@ -24,7 +24,7 @@ The point `(3, 4)` has a different meaning in each interface. In `casioplot` it 
 
 ## Graphics buffer
 
-With `casioplot`, inspect the drawing using `get_pixel` before calling `show_screen`. Clear the buffer before redrawing to avoid leaving pixels from a previous image. Two further modules are available on the Graph 35+E II.
+`casioplot` keeps the drawing in memory. Use `get_pixel` to read pixels from the drawing buffer before displaying it with `show_screen`. Call `clear_screen` to erase the previous drawing. See [module availability](python-versions.en.md) for `turtle` and `matplotlib.pyplot`.
 
 Consider a cross centered at `(64, 32)`. Each stroke covers nine pixels. The intersection belongs to both strokes, so the black region contains 17 pixels.
 
@@ -47,16 +47,7 @@ The intersection `(64, 32)` reads back as black. The position `(65, 33)` is diag
 ## Modules
 
 - [Pixel graphics (casioplot)](python-14-plot.en.md)
-  - [Coordinates and colors](python-14-plot.en.md#section-1)
-  - [Drawing functions](python-14-plot.en.md#section-2)
-  - [Visible area of a rectangle](python-14-plot.en.md#section-3)
-  - [Common questions](python-14-plot.en.md#section-4)
 
 - [Turtle graphics (turtle)](python-15-graph.en.md)
-  - [Motion and heading](python-15-graph.en.md#section-1)
-  - [Pen and appearance](python-15-graph.en.md#section-2)
-  - [Drawing separate paths](python-15-graph.en.md#section-3)
 
 - [Plotting data (matplotlib.pyplot)](python-15-pyplot.en.md)
-  - [Data series](python-15-pyplot.en.md#section-1)
-  - [Axes, annotations and display](python-15-pyplot.en.md#section-2)

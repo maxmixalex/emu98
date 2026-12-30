@@ -1,6 +1,8 @@
 # 8. Compound statements
 
-A compound statement consists of clauses with equally indented headers. A suite after a colon is either a sequence of simple statements on that line or an indented block beginning on the next line. Only the block form permits nested compound statements.
+Compound statements contain other statements and control their execution. `if`, `while` and `for` implement control flow. `try` specifies exception handlers or cleanup code. `with` permits initialization and cleanup around a suite. Function and class definitions are also compound statements.
+
+A compound statement consists of one or more clauses. Each clause has a header and a suite. The headers of a single compound statement share the same indentation level. Each starts with a keyword and ends with a colon. The suite can consist of one or more simple statements on the same line after the colon, or of one or more indented lines. Only the latter form can contain nested compound statements.
 
 ```text
 suite      ::= simple_stmts | NEWLINE INDENT statement+ DEDENT
@@ -15,7 +17,7 @@ item       ::= expression ["as" target]
 
 ## 8.1. if, elif and else
 
-Test in order starting with if. Only the first true branch runs. Use any number of elif clauses and an optional final else. Put pass in a block that has no work to do.
+The `if` statement evaluates the conditions in order until one is true. It executes the corresponding suite and leaves the rest of the statement unevaluated. If all conditions are false, it executes the `else` suite, if present.
 
 The test of an `elif` clause is reached only if every earlier test was false. This permits a later condition to rely on a check made in an earlier clause. Separate `if` statements instead perform separate tests, including after an earlier suite has changed the data.
 
@@ -35,11 +37,13 @@ There is no subscription on the empty path. Reversing the first two checks would
 
 All semicolon-separated simple statements on the same line belong to the suite. In `if ready: read(); store()` both calls are conditional on `ready`. To call `store()` unconditionally, put it on a separate line aligned with `if`.
 
-On a single logical line all simple statements following the colon belong to the selected suite. For example, `if ready: a = 1; b = 2` performs neither assignment when `ready` is false. To execute `b = 2` unconditionally, start a new line at the indentation of `if`. A nested conditional statement also requires a new line.
-
 <a id="section-2"></a>
 
 ## 8.2. Iteration and early exits
+
+A `while` loop tests its condition before each iteration. It executes the suite if the condition is true and terminates otherwise. The condition may be false on the first test.
+
+A `for` loop evaluates the expression following `in` once and creates an iterator for the resulting iterable. Each item from the iterator is assigned to the target list according to the ordinary assignment rules, then the suite is executed.
 
 | Form | Rule |
 | --- | --- |
@@ -117,7 +121,9 @@ An empty row also counts as normal exhaustion. Only exhausting all rows, or star
 
 ## 8.4. The with statement
 
-The context expression is evaluated once. Its `__enter__` result is bound to the optional target. Once entry succeeds the interpreter calls `__exit__` on leaving the suite, including on a return or exception. An exception is suppressed if the exit method returns a true value.
+A `with` statement runs a suite under the control of a context manager. The interpreter evaluates the context expression and calls the resulting object’s `__enter__` method. If an `as` clause is present, its target receives the return value.
+
+Once `__enter__` returns normally, `__exit__` is called on exit, even if assigning to the `as` target fails. On exceptional exit, a true result from `__exit__` suppresses the exception.
 
 On an ordinary exit the three arguments after `self` in `__exit__` are all `None`. On an exceptional exit they describe the exception. Returning a false value leaves the exception pending. An exception raised by `__enter__` occurs before the protected suite begins, so that manager's exit method does not run.
 
@@ -169,7 +175,7 @@ There is no zero in the result because the suite never ran. There is no −2 bec
 classdef ::= "class" identifier ["(" [bases] ")"] ":" suite
 ```
 
-A class body executes in a new local namespace. When it finishes, the bindings populate a class object and the class name is bound to that object. Instances find shared methods through their class.
+A class definition is an executable statement. The expressions in the inheritance list must evaluate to objects that can serve as base classes. A class with no explicit base inherits from `object`. The class body executes in a new local namespace. Its bindings are used to construct the class object, which is then bound to the class name.
 
 The base class expressions are evaluated before the class body runs. Assignments in the body create class attributes and `def` binds functions. Looking up an instance method binds the instance to the function. A saved bound method still refers to that instance after the original variable changes.
 
@@ -223,3 +229,7 @@ print(g.doubled())  # 14
 ```
 
 There is no definition of `read` in `Gauge`. The class body establishes `doubled`, and attribute lookup happens only when that method is called. A direct call to `Gauge().doubled()` raises `AttributeError` while evaluating `self.read`.
+
+- [8.7. Function definitions and calls](python-08-functions.en.md)
+
+- [8.8. Exceptions](python-09-errors.en.md)

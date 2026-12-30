@@ -1,94 +1,147 @@
 # 4. Control flow
 
-A program normally runs from top to bottom. An `if` statement chooses a path through it, while `for` and `while` specify which statements to repeat. The introductory line of each ends with a colon. Indent the lines that follow, aligning statements at the same level.
+Use `if` to select a group of statements, `for` to traverse an iterable and `while` to repeat a group while a condition holds. The header of each clause ends in a colon. A suite beginning on the next line must be indented.
 
 <a id="section-1"></a>
 
 ## 4.1. The if statement
 
-A train leaves a platform every 12 minutes. It is 29 minutes since the first departure. How long until the next train? The remainder `29 % 12` tells us that the last train left five minutes ago. Subtracting this from the interval gives seven. If the remainder is zero a train is leaving just now, so let us count the waiting time as zero.
+This program selects a branch according to the integer entered. Python evaluates the conditions in order. After the first true condition it executes the corresponding suite and skips the remaining tests.
 
 ```python
-elapsed = 29
-if elapsed < 0:
-    wait = -elapsed
-elif elapsed % 12 == 0:
-    wait = 0
+x = int(input("Integer: "))
+if x < 0:
+    x = 0
+    print("Negative changed to zero")
+elif x == 0:
+    print("Zero")
+elif x == 1:
+    print("Single")
 else:
-    wait = 12 - elapsed % 12
-print(wait)
+    print("More")
 ```
 
-An `elif` introduces another alternative with a condition of its own. There can be as many as needed. Our first alternative handles the time before the first train. As soon as one condition holds, its suite runs and the other alternatives are skipped. An optional `else` catches any cases left over. Equality is written with two equals signs. Compare `wait = 0` with `wait == 0`.
+There can be zero or more `elif` clauses and an optional `else`. The keyword `elif` abbreviates “else if” and avoids excessive nesting. For a negative input the first branch changes `x` to zero. Replacing the following `elif` with a separate `if` would test that new value and print `Zero` as well.
 
 <a id="section-2"></a>
 
-## 4.2. for and range
+## 4.2. The for statement and range
 
-A `for` loop takes successive items from a sequence. Often all we know is a starting value, a limit and a step. The built-in function `range` represents this progression without requiring a long list of numbers.
+The `for` statement visits the items of a sequence, such as a string or a list, in the order in which they occur.
 
 ```python
-for minutes in range(0, 60, 12):
-    print("08:{:02d}".format(minutes))
+words = ["cat", "window", "defenestrate"]
+for w in words:
+    print(w, len(w))
 ```
 
-The range starts at 0, advances by 12 and stops short of 60. The last departure shown is 08:48. To include the first departure in the next hour use `divmod(minutes, 60)` to split elapsed minutes into hours and minutes. With one argument, the start is 0 and the step is 1. This makes `range(5)` supply exactly the indices of a list of length five.
+```text
+cat 3
+window 6
+defenestrate 12
+```
 
-A negative step is equally useful. The range `range(5, 0, -1)` counts down from five to one. If the step points away from the limit the loop body never runs. A step of zero is invalid.
+The built-in `range()` function generates arithmetic progressions. The stop value is excluded. The ten values in `range(10)` are precisely the nonnegative indices of a sequence of length ten. The start defaults to zero and the step to one. The step can also be negative.
+
+```pycon
+>>> list(range(5, 10))
+[5, 6, 7, 8, 9]
+>>> list(range(0, 10, 3))
+[0, 3, 6, 9]
+>>> list(range(-10, -100, -30))
+[-10, -40, -70]
+```
+
+A `range` yields values as they are requested during iteration, without allocating a list of all of them. The examples use `list` to display the values. Both `for` and `sum` can work with the range directly.
+
+```pycon
+>>> sum(range(4))
+6
+```
+
+To traverse a sequence by index, combine `range()` with `len()`. If items need to be removed during iteration, it is usually simpler to iterate over a copy or create a [new list](python-data.en.md#section-2).
+
+```python
+words = ["cat", "window", "defenestrate"]
+for i in range(len(words)):
+    print(i, words[i])
+```
 
 <a id="section-3"></a>
 
 ## 4.3. The while statement
 
-For some sequences the number of terms is unknown at the start. Imagine repeatedly folding a sheet of paper 0.1 millimetres thick, doubling the thickness with each fold. How many folds would make a metre? Using micrometres keeps the arithmetic integral.
+A `while` loop tests its condition before each execution of the body. A condition that is false on the first test skips the body entirely. Zero, empty strings and empty lists are false. Nonzero numbers and nonempty sequences are true.
+
+In Euclid's algorithm the divisor itself serves as the loop condition. For a positive `b`, the remainder `a % b` lies between 0 and `b - 1`, so successive remainders decrease until one is zero.
 
 ```python
-thickness = 100
-folds = 0
-while thickness < 1000000:
-    thickness *= 2
-    folds += 1
-print(folds, thickness)
+a, b = 252, 105
+while b:
+    a, b = b, a % b
+print(a)
 ```
 
-The condition is examined before each pass, including the first. After 13 folds the thickness is 819200 micrometres, still too little. One more fold gives 1638400 micrometres. The condition becomes false and the program prints `14 1638400`. Here `folds += 1` increments a counter and `thickness *= 2` doubles the thickness.
+Each iteration preserves the greatest common divisor of the pair. On exit `b` is zero and `a` is their greatest common divisor, `21`.
 
 <a id="section-4"></a>
 
-## 4.4. Leaving a loop early
+## 4.4. break, continue and else on loops
 
-Upon reaching the platform, we may only be interested in the first departure still running. A `break` ends the loop as soon as we find it. A `continue` simply abandons the rest of the current iteration and moves on to the next item.
+The `break` statement exits the innermost `for` or `while` loop. The `continue` statement skips the rest of the body and starts the next iteration. The `else` clause runs on normal completion, when a `for` loop exhausts its iterable or a `while` condition becomes false. Exiting by `break` skips the `else` clause.
 
 ```python
-arrival = 17
-cancelled = [24, 36]
-for minute in range(0, 60, 12):
-    if minute in cancelled:
-        continue
-    if minute >= arrival:
-        print("Wait", minute - arrival)
-        break
-else:
-    print("No train this hour")
+for n in range(2, 10):
+    for x in range(2, n):
+        if n % x == 0:
+            print(n, "equals", x, "*", n // x)
+            break
+    else:
+        print(n, "is a prime number")
 ```
 
-The departures at 24 and 36 minutes are cancelled. The next is at 48, a wait of 31 minutes. The `else` aligns with `for` and belongs to the loop. The message about having no train appears only if the sequence runs out without a `break`, as it would for an arrival at 49. Searching entries or looking for the smallest factor of a number often takes this form.
+```text
+2 is a prime number
+3 is a prime number
+4 equals 2 * 2
+5 is a prime number
+6 equals 2 * 3
+7 is a prime number
+8 equals 2 * 4
+9 equals 3 * 3
+```
+
+The `else` is aligned with the inner `for`. Finding a divisor terminates the search with `break`. The program reports `n` as prime only if the loop exhausts its candidates. For `n` equal to 2, `range(2, 2)` is empty and execution proceeds directly to `else`.
+
+This loop skips missing records. The effect of `continue` is limited to the current iteration.
+
+```python
+values = [1010, None, 945, 1020, 970]
+total = count = 0
+for ms in values:
+    if ms is None:
+        continue
+    total += ms
+    count += 1
+if count:
+    print(total / count)
+```
 
 <a id="section-5"></a>
 
-## 4.5. Combining conditions
+## 4.5. Conditions and short-circuit evaluation
 
-Zero, an empty string, an empty list and `None` all count as false in a condition. The operators `and` and `or` work from left to right and stop as soon as the result is known. To select readings close to one second we can put both limits into a single comparison.
+Comparisons can be chained. The expression `950 <= ms < 1050` tests whether `ms` is at least 950 and less than 1050. It evaluates the middle expression once. Combine conditions with `and` and `or` and negate them with `not`. All three bind less tightly than comparisons, with `not` binding most tightly and `or` least tightly among them.
 
-```python
-readings = [1010, 945, 1020, 970]
-total = count = 0
-for ms in readings:
-    if 950 <= ms <= 1050:
-        total += ms
-        count += 1
-if count and total / count >= 1000:
-    print("At least a second")
+The Boolean operators `and` and `or` short-circuit. They evaluate operands from left to right and stop as soon as the result is known. The value returned is that of the last operand evaluated.
+
+```pycon
+>>> ms = None
+>>> ms is not None and 950 <= ms < 1050
+False
+>>> label = ""
+>>> label or "untitled"
+'untitled'
 ```
 
-The three readings in the average add up to 3000 milliseconds. If no readings qualify, `count` is zero. As the left operand of `and` is already false, the division is never performed. Order matters here. Interchanging the two conditions would leave the logical formula unchanged but could cause division by zero.
+The first test stops at `ms is not None`, avoiding a comparison between `None` and an integer. The second expression supplies a default title when `label` is empty.

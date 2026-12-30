@@ -41,15 +41,13 @@ Use [[key:UP]] and [[key:DOWN]] to select a history line and [[key:LEFT]] and [[
 
 The text history survives a change of screens within PYTHON. Leaving the shell discards objects and bindings on the heap. On reentry, `SHELL Initialized` indicates a fresh session. Entering another calculator mode clears the text history as well.
 
-| Item | fx-9750GIII and fx-9860GIII 3.50 |
+| Item | Limit |
 | --- | --- |
 | Command line | 127 characters, excluding the prompt |
 | Output line | 255 characters |
 | History | 100 lines in addition to the prompt |
 
 Recalling a command copies its text. Running it evaluates that text against the current bindings. Recall `n * (n + 1) // 2` after assigning `n = 10` and the result becomes `55`. In a new session the same recalled line raises `NameError` until you assign `n` again.
-
-The prompt line holds at most 127 characters, excluding the initial `>>>`. A single output line holds up to 255 characters. The history retains at most 100 lines, counting both commands and output. A command with two output lines uses three lines of history. The current prompt is separate.
 
 Arrows on a history line indicate which side has more text. The current input line has no such arrows even when it is long. To inspect a long list on the small display, bind it to a name and request successive slices such as `values[:5]` and `values[5:10]`. A slice extending beyond the end returns only the remaining items.
 

@@ -1,5 +1,7 @@
 # 编辑器
 
+![程序编辑器中打开的 AREA.py，第 4 行设有断点](images/program.zh_CN.png)
+
 <a id="section-1"></a>
 
 ## 在源码中导航
@@ -56,13 +58,13 @@ print(read_label(1), read_label(3))
 
 ## 配色方案
 
-在设置的编辑器页为三种语言分别选择方案。方案管理器读写 `.e98editor` 文件。TextMate 规则可分别指定作用域的前景色和字体样式，例如 `bold`、`italic`。
+在 **首选项 → 编辑器** 中为三种语言分别选择方案。方案管理器读写 `.e98editor` 文件。TextMate 规则可分别指定作用域的前景色和字体样式，例如 `bold`、`italic`。
 
 <a id="section-4"></a>
 
 ## 行内类型提示
 
-在 **设置 → 编辑器 → Python** 中启用行内类型提示。在 **配色方案** 中打开当前 CASIO Python 方案，设置类型提示的前景、背景和字形。提示随分析结果更新，不参与复制、查找或程序发送。
+在 **首选项 → 编辑器 → Python** 中启用行内类型提示。在 **配色方案** 中打开当前 CASIO Python 方案，设置类型提示的前景、背景和字形。提示随分析结果更新，不参与复制、查找或程序发送。
 
 行内提示用于说明推断结果。例如 `count = 3` 中的 `count` 属于整数，`avg = total / count` 中的 `avg` 通常为浮点数，即使输入的两个整数恰好整除也是如此。把显示的类型抄成 `count: int = 3` 会改变源文件的语法，机内解释器对变量注解的限制见[运行时限制](python-16-types.zh_CN.md#section-3)。
 
@@ -74,7 +76,7 @@ print(read_label(1), read_label(3))
 
 模块别名决定调用时的写法。执行 `import math as m` 后，在 `m.` 后请求成员补全。执行 `from math import sqrt` 后，可直接键入 `sqrt(`。新模块与入口脚本存入同一目录后，编辑器才能按目录查找相邻文件。若名称在编辑器内可解析而在机内运行失败，对照类型声明和[传输范围](python-10-modules.zh_CN.md#section-4)检查实现文件。
 
-选用 Graph 35+E II 的 ROM 时，输入 `forw` 可得到来自海龟绘图模块的 `forward` 候选。接受自动导入项后，编辑器加入 `from turtle import forward`，并在插入点补全函数名。未加载 ROM 时也提供这些机型专用模块。加载 fx-9750GIII 或 fx-9860GIII 的 ROM 后，候选范围随相应机型的库调整。
+模块候选随当前计算器的库变化。例如，支持 `turtle` 时，输入 `forw` 并选择 `forward`，编辑器会补全函数名，并在文件开头加入 `from turtle import forward`。未加载 ROM 时，补全列表包括所有受支持机型的模块。
 
 同一个名称还可以有多种来源。`from math import sqrt as root` 在当前位置绑定 `root`，它是可以直接调用的函数。`import math as root` 则绑定模块，须写 `root.sqrt(9)`。改变导入方法以后，用 F12 查项目内的定义，或用 F1 查内置函数的参数，可以区分当前名称代表的对象。
 

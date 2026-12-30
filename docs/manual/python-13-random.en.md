@@ -1,12 +1,6 @@
 # Pseudo-random numbers (random)
 
-The module functions share generator state. On the same implementation a fixed initial state and the same sequence of calls reproduce a sample. Start with `import random` and pass arguments by position. For a repeatable experiment, set the seed before drawing the first sample.
-
-| Category | Entries |
-| --- | --- |
-| Generator state | [seed](python-13-random.en.md#api-random.seed) · [getrandbits](python-13-random.en.md#api-random.getrandbits) |
-| Integers and sequences | [randrange](python-13-random.en.md#api-random.randrange) · [randint](python-13-random.en.md#api-random.randint) · [choice](python-13-random.en.md#api-random.choice) |
-| Real-valued distributions | [random](python-13-random.en.md#api-random.random) · [uniform](python-13-random.en.md#api-random.uniform) |
+This module implements pseudo-random number generators for several distributions. For integers, it offers uniform selection from a range. For sequences, it can pick a random element. For real numbers, it samples a uniform distribution over an interval. Import the module with `import random`. Its functions take positional arguments and share a generator state.
 
 <a id="section-1"></a>
 
@@ -16,7 +10,7 @@ The module functions share generator state. On the same implementation a fixed i
 
 `random.seed(n)`
 
-Initialize the generator with integer n. This implementation requires n and raises `TypeError` if omitted. Return `None`. Reseeding with the same value on each iteration restarts the sequence, giving its first item each time. Seed once before the loop to reproduce a succession of draws.
+Initialize the generator with the required integer `n` and return `None`. On the same implementation, reusing a seed and making the same calls in the same order reproduces a sample. Seed once before sampling. Reseeding with the same value in a loop repeats the first item of the sequence.
 
 ```python
 import random
@@ -61,13 +55,13 @@ An empty candidate sequence raises `ValueError`. Even an integral floating-point
 
 `random.randint(a, b)`
 
-Return a random integer n with `a <= n <= b`. Both endpoints are possible. Equal bounds give that integer, so `random.randint(4, 4)` always returns 4. To roll a six-sided die, use `random.randint(1, 6)` or the equivalent interval `random.randrange(1, 7)`.
+Return a random integer `N` such that `a <= N <= b`, equivalent to `randrange(a, b + 1)`. Both endpoints are included. If `a == b`, that integer is the only possible result. Use `random.randint(1, 6)` for a six-sided die.
 
 <a id="api-random.choice"></a>
 
 `random.choice(seq)`
 
-Return one item of a nonempty sequence. An empty sequence raises `IndexError`. The function picks a position and returns its element, leaving the sequence unchanged. In `['A', 'A', 'B']`, two positions yield `'A'`. Remove duplicates first if each distinct value should have the same chance of being selected.
+Return a random element from the nonempty sequence `seq`. An empty sequence raises `IndexError`. The function samples positions and leaves the sequence unchanged. In `['A', 'A', 'B']` two positions contain `'A'`, so its probability is 2/3.
 
 To choose among outcomes with integer weights, draw one index in the combined interval and compare it with cumulative bounds. With weights 2, 3 and 1, indices 0 and 1 represent the first outcome, indices 2 through 4 the second, and index 5 the third. This avoids constructing a list with repeated entries.
 
@@ -96,22 +90,22 @@ Each draw is independent of the counts already observed. Six draws can therefore
 
 `random.random()`
 
-Return a floating-point number in [0, 1). To simulate an event with probability p, use `random.random() < p` with `0 <= p <= 1`. The strict inequality ensures that the event never occurs for p equal to 0 and always occurs for p equal to 1.
+Return the next random floating-point number in the range `0.0 <= X < 1.0`. The test `random.random() < p` simulates an event with probability `p` for `0 <= p <= 1`. The strict inequality makes the event impossible at 0 and certain at 1.
 
 <a id="api-random.uniform"></a>
 
 `random.uniform(a, b)`
 
-Return a uniformly distributed floating-point value between a and b. Rounding affects endpoint inclusion.
+Return a random floating-point number uniformly distributed between `a` and `b`. Whether the endpoint `b` can be returned depends on rounding in the floating-point calculation `a + (b - a) * random()`.
 
 For example, `x + random.uniform(-0.5, 0.5)` adds uniform noise of amplitude 0.5 to a reading x. Use `randint` for equally likely integer results. Rounding a uniform real number to the nearest integer generally gives the end integers only half the interval width of the interior ones.
 
 ```python
 import random
-random.seed(42)
-a = [random.randint(1, 6) for i in range(4)]
-random.seed(42)
-print(a == [random.randint(1, 6) for i in range(4)])  # True
+
+values = [12, 15, 14]
+for x in values:
+    print(x + random.uniform(-0.5, 0.5))
 ```
 
 <a id="section-4"></a>

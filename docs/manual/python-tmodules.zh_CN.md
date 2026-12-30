@@ -1,74 +1,109 @@
 # 7. 模块
 
-函数一旦写好，很快就会发现别的程序也能用上它。把定义复制到每个程序里虽说方便，但要改进算法就得找出每一个副本。Python 的办法是把定义保存在一个文件中，其他程序用 `import` 取得这个文件所定义的对象。这样的文件称为模块。
+退出解释器后再次进入，原来定义的函数和变量已经不存在。将定义保存在文件中，就能在脚本或解释器的交互式会话中反复使用。Python 也可以把一个较长的程序拆分成几个文件，各文件中的定义由其他程序导入。
 
 <a id="section-1"></a>
 
-## 7.1. 第一个模块
+## 7.1. 创建模块
 
-测量员从同一个地点出发，量出到各个标志之间的距离和方位角。方位角从正北方向顺时针量起，正东是 90 度。把这些数据变成东、北两个方向上的位移，是许多绘图程序都要用到的运算。将以下内容保存为 `survey.py`。
-
-```python
-import math
-
-def offset(distance, bearing):
-    a = bearing * math.pi / 180
-    east = distance * math.sin(a)
-    north = distance * math.cos(a)
-    return east, north
-```
-
-文件里没有读入数据或显示结果的语句。这很自然，模块的作者此时还不知道是哪一个程序要用它。`return` 后面的两个表达式用逗号隔开，组成一个元组。调用者只须知道传入的角度以度为单位，结果依次给出东向和北向的分量，计算时使用弧度这件事可以完全留给模块去处理。
-
-在同一目录新建 `map1.py`，从文件列表运行这个文件。
+模块是包含 Python 定义和语句的文件。文件名由模块名加后缀 `.py` 构成。将[第五章的两个函数](python-functions.zh_CN.md#section-1)保存在同一个文件 `fibo.py` 中。
 
 ```python
-import survey
+def fib(n):
+    a, b = 0, 1
+    while a < n:
+        print(a, end=" ")
+        a, b = b, a + b
+    print()
 
-for angle in [0, 30, 60, 90]:
-    x, y = survey.offset(10, angle)
-    print(angle, "{:.2f} {:.2f}".format(x, y))
+def fib2(n):
+    result = []
+    a, b = 0, 1
+    while a < n:
+        result.append(a)
+        a, b = b, a + b
+    return result
 ```
 
-角度为 30 度时两个分量约为 5.00 和 8.66，改成 60 度后恰好对调。这里写 `survey.offset` 是因为 `import survey` 只给当前程序增加了一个名字 `survey`。点号右边是模块里的名字。`survey.py` 自己执行的 `import math` 也只在那个模块中定义 `math`。
+在文件所在目录按 [[key:F4]] (SHELL)，用 `import` 导入模块。`import fibo` 把模块名 `fibo` 绑定到当前命名空间。此时可以通过模块名访问其中定义的函数。
+
+```pycon
+>>> import fibo
+>>> fibo.fib(50)
+0 1 1 2 3 5 8 13 21 34
+>>> fibo.fib2(100)
+[0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]
+>>> fibo.__name__
+'fibo'
+```
 
 <a id="section-2"></a>
 
-## 7.2. 名称从何而来
+## 7.2. 导入名称
 
-若在一个程序中经常使用某个函数，可以只导入它的名字，或者在导入时为它另取一个简短的名字。下例仍使用刚才的 `survey.py`。
+每个模块都有自己的命名空间。定义在模块中的函数将这个命名空间用作全局命名空间。两个模块可以使用相同的全局变量名，引用模块属性时用 `模块名.属性名` 区分。
 
-```python
-from survey import offset as move
+`from` 子句可以把指定的名称直接导入当前命名空间。这样的语句本身不会绑定模块名 `fibo`。
 
-x, y = move(20, 30)
-print("{:.1f}".format(x))
+```pycon
+>>> from fibo import fib, fib2
+>>> fib(30)
+0 1 1 2 3 5 8 13 21
+>>> fib2(5)
+[0, 1, 1, 2, 3]
 ```
 
-别名只在导入的一方生效。另一个程序仍可写 `import survey`，照常调用 `survey.offset`。如果同一程序还要处理另一个模块中同名的函数，保留模块名往往更清楚。读到 `survey.offset` 时不必再回到文件开头寻找定义来自何处。
+模块名后使用 `as` 时，直接把 `as` 后的名称与导入的模块绑定。`from` 形式也可以为导入的对象指定别名。
+
+```pycon
+>>> import fibo as numbers
+>>> from fibo import fib2 as fibonacci
+>>> numbers.fib2(20) == fibonacci(20)
+True
+```
+
+`from fibo import *` 会一次引入多个名称，容易覆盖已有绑定。显式列出需要的名称还便于确定每个函数的来源。
 
 <a id="section-3"></a>
 
-## 7.3. 第一次导入时
+## 7.3. 模块的初始化
 
-解释器第一次加载模块时，从头到尾执行它的顶层语句。在 `survey.py` 中，这些语句导入 `math` 并建立函数对象。假如文件末尾还有一行 `print(offset(10, 30))`，那么即使只想取得函数定义，导入时也会显示那一行的结果。把与用户交谈的部分放在另一个文件中，便可以在 SHELL 和不同的程序中自由使用这个模块。
+模块中既可以包含函数定义，也可以包含可执行语句。首次导入时，解释器按文件中的顺序执行顶层语句，完成模块的初始化。函数体只在相应的函数被调用时执行。
 
-在当前目录按 [[key:F4]] (SHELL)，就可以交互地导入这个模块。`dir` 列出对象提供的名字。列表可能很长，若已知道要找什么，用 `in` 问某个名字是否在里面更方便。
+例如，将下面两行单独保存为 `counter.py`。
 
-```text
->>> import survey
->>> "offset" in dir(survey)
-True
->>> survey.offset(10, 0)
-(0.0, 10.0)
+```python
+print("initializing")
+count = 0
 ```
+
+在同一次 SHELL 会话中，重复导入通常取得已经加载的模块。第一次导入后修改的模块属性会保留。
+
+```pycon
+>>> import counter
+initializing
+>>> counter.count += 1
+>>> import counter
+>>> counter.count
+1
+```
+
+编辑过模块的源文件后，退出 SHELL 再重新进入，以便重新加载定义。两个模块相互导入时，尚未执行到的定义暂时不可用。公用定义可以移到由两者分别导入的第三个模块。
 
 <a id="section-4"></a>
 
-## 7.4. 文件名和模块名
+## 7.4. 模块名和文件名
 
-导入语句中省去 `.py`，所余的部分要能写成合法的 Python 名称。数字不能放在开头。最好避开 `math`、`random` 这样的机内模块名。文件名只差大小写的两个模块不能在计算器的同一目录中并存。为便于在两端编辑，给模块取一个以字母开头、不超过八个字母和数字的名字。
+导入语句中的模块名省去 `.py`，并且必须是合法的标识符。例如，`fibo.py` 可以用 `import fibo` 导入。文件名以数字开头、包含连字符或空格时，不能直接写成这样的导入语句。避免使用 `math`、`random` 等内置模块名作为文件名。
 
-同一次 SHELL 会话可以复用已经加载的模块。编辑一个模块后，先保存文件，退出 SHELL，再从文件所在目录开始新的会话。有关 Emu98 怎样寻找并发送这些文件，参阅[文件交换和项目部署](python-transfer.zh_CN.md)。
+下面的入口程序应和 `fibo.py` 放在同一目录。运行这个文件就会调用模块中的函数，单独运行 `fibo.py` 只建立函数定义。
 
-有的模块只保存数据。若 `readings.py` 中有一张很长的表，而入口只从中导入一个常量，解释器第一次导入时仍会执行整份源码，建立那张表。若某项计算完全用不到表，可以将它放到独立文件中，在真正需要它的函数中再导入。
+```python
+from fibo import fib2
+
+terms = fib2(100)
+print(len(terms))
+print(sum(terms))
+```
+
+有关计算器运行文件时如何设置 `__name__`，参阅[程序入口](python-tportable.zh_CN.md#section-3)。

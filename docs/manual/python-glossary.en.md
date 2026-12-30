@@ -10,7 +10,7 @@
 
 **Suite** The statements governed by a clause header, such as the indented block executed when an `if` condition is true.
 
-**Expression** A construct that yields an object when evaluated. Examples include `a + 1`, `f()` and `a[i]`.
+**Expression** A piece of syntax that can be evaluated. Expressions combine literals, names, attribute access, operators and function calls. Examples include `a + 1`, `f()` and `a[i]`. In the statement `return a`, only `a` is an expression.
 
 **Statement** A unit of execution such as `return value` or `a[i] = x`. Statements can bind names, change objects, transfer control or perform input and output. An expression statement evaluates an expression and discards its result when a script runs.
 
@@ -30,7 +30,7 @@
 
 **Scope** A region in which a binding can be addressed by name. A local name can shadow an enclosing binding.
 
-**Namespace** A mapping from names to objects. A module has its own global namespace.
+**Namespace** A mapping from names to objects. Local, global and built-in names occupy distinct namespaces. Namespaces support modularity by preventing naming conflicts. For example, two modules can both define `read`, referred to as `a.read` and `b.read`.
 
 **Closure** A function together with the enclosing bindings it retains. It can access them after the outer call has returned. See [closure lifetime](python-04-scope.en.md#section-4).
 
@@ -40,11 +40,9 @@
 
 **Identity** The property tested by `is`. Two lists can contain equal elements yet have distinct identities. Use `is None` to distinguish an absent result from a numeric zero.
 
-**Hashable object** An object whose hash stays fixed and agrees with the hash of equal objects. Dictionary keys and set elements must be hashable. A tuple of integers qualifies, a list does not.
+**Hashable** An object is hashable if its hash value never changes during its lifetime and it can be compared with other objects. Hashable objects that compare equal must have the same hash value. Dictionary keys and set members must be hashable. A tuple is hashable only if all of its elements are hashable.
 
 **Slice** A selection of a sequence by start, stop and step. For a forward slice `s[2:5]`, positions 2 through 4 can contribute items. Position 5 is excluded. See [sequence types](python-12-methods.en.md#section-2) for supported steps.
-
-**Hashable** Having a stable hash value shared by objects that compare equal. Dictionary keys and set elements must be hashable.
 
 **Sentinel** An object representing a special state. For example, an empty string from `input` can signal the end of a series. If all ordinary values are legitimate data, `object()` can supply a unique marker. See [None](python-12-constants.en.md#api-None).
 
@@ -52,15 +50,15 @@
 
 ## Iteration and calls
 
-**Parameter** A name in a function definition that receives an argument. In `def f(x):`, `x` is a parameter.
+**Parameter** A named entity in a function or method definition that specifies an argument the function accepts. In `def f(x, scale=1):` both `x` and `scale` are parameters. The latter has a default.
 
-**Argument** A value supplied in a call. The call `f(2 + 3)` supplies the value 5.
+**Argument** A value passed to a function or method in a call. In `f(2 + 3, scale=4)` the expression value 5 is a positional argument and 4 is a keyword argument for `scale`.
 
-**Iterable** An object from which an iterator can be obtained. Lists, strings and ranges are common sources for `for` loops.
+**Iterable** An object capable of returning its members one at a time. Examples include lists, strings, tuples and dictionaries. Passing an iterable to the built-in function `iter` returns an iterator.
 
-**Iterator** An object that retains traversal state. A call to `next` retrieves the next item or raises `StopIteration` on exhaustion.
+**Iterator** An object representing a stream of data. Repeated calls to `next(it)` return successive items. When no further items are available, `StopIteration` is raised. An iterator is itself iterable and returns itself when passed to `iter`.
 
-**Generator** An iterator created by a function containing `yield` or by a generator expression. It preserves local state across suspensions.
+**Generator** A generator function or a generator iterator, depending on context. A function containing `yield` is a generator function. Calling it returns a generator iterator that retains local state between yields. A generator expression creates the same sort of iterator.
 
 **Bound method** A method retrieved through an object that supplies the receiver on a later call. With `put = data.append`, calling `put(3)` appends to the same list even if `data` is later rebound.
 

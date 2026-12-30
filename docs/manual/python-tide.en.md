@@ -1,14 +1,12 @@
-# 16. From a tide table to a graph
+# 16. Querying and plotting a tide table
 
-Suppose we have a table of water levels at two-hour intervals. Joining the figures in the table is enough to give a useful picture of the rise and fall over a day on a small display. The program has three distinct concerns. We need a representation of an observation, a way of estimating a level between observations and a way of fitting a day into 128 columns of pixels.
-
-We shall plot an invented series of readings. Only the heights at the observation times come from the table. Straight lines supply all the intermediate points. The graph cannot reveal whether another peak occurred between readings.
+In this chapter we use a set of simulated tide observations to write two programs. One looks up the water level at a given time and the other plots the tide over a day. They share a module containing the observations and a function for linear interpolation between consecutive readings.
 
 <a id="section-1"></a>
 
-## 16.1. Choosing a representation
+## 16.1. Representing the table
 
-A pair of integers records the minutes from midnight and the height in centimetres respectively. This costs a little extra space but does not require equal intervals. A reading at 12:15 fits without changing the program. Put the data and the query function in `tides.py`.
+Each record is a pair `(time, height)`. Time is measured in minutes from midnight and height in centimetres. The records are stored in a list in increasing order of time. The last time, 1440, denotes midnight on the following day. Save the following definitions in `tides.py`.
 
 ```python
 levels = [
@@ -34,15 +32,17 @@ def height(rows, minute):
     raise ValueError("after table")
 ```
 
-The table must have at least one entry and times must be strictly increasing. Its last entry is midnight at the start of the following day. Writing `1440` keeps the sequence moving forward. Writing zero again would reverse the ends of the last interval.
+The function `height` requires at least one record, with times in strictly increasing order. Intervals may vary in length. For example, a reading at 12:15 could be inserted as `(735, 70)` between minutes 720 and 840. The function interpolates only within the time span of the table. Queries outside this span raise `ValueError`.
 
 <a id="section-2"></a>
 
-## 16.2. Between observations
+## 16.2. Linear interpolation
 
-For each interval, `left` and `right` give the times and `a` and `b` the corresponding heights. If the requested time lies beyond this interval, its right end becomes the left end of the next one. In the first interval containing the requested time, `part` gives the fraction of that interval already elapsed. Add that fraction of the change in height to the starting height to obtain the estimate.
+At the start of the loop, `left` and `a` hold the time and height of the previous observation. Each iteration unpacks the next record into `right` and `b`. If the requested time is later than `right`, this record becomes the left endpoint of the next interval. Otherwise the interval contains the requested time.
 
-Begin with a short program in the same directory. At 03:00, or minute 180, the neighbouring observations at 02:00 and 04:00 are each an hour away. The estimate is `130 + (205 - 130) / 2`, or 167.5 centimetres. On the ebb `b - a` is negative and the same formula still applies.
+For example, 03:00 is minute 180, between minutes 120 and 240. The fraction of the interval elapsed is `(180 - 120) / (240 - 120)`, or one half. The corresponding height is `130 + (205 - 130) / 2`, or 167.5 centimetres. The same formula applies on a falling tide, when `b - a` is negative.
+
+Save the query program in the same directory as `tides.py`. The call to `divmod` returns the hours and remaining minutes together. The format specification `02d` pads each number to two digits.
 
 ```python
 from tides import levels, height
@@ -55,17 +55,17 @@ for t in [180, 420, 720]:
 
 <a id="section-3"></a>
 
-## 16.3. Leaving space for labels and axes
+## 16.3. Coordinate transformation
 
-Use rows 12 through 60 for the curve, leaving a band at the top for a heading and a few columns on either side. There are 1440 minutes in a day. At 12 minutes per column the day spans 120 intervals. Starting in column 4 puts the next midnight in column 124. Including both ends requires 121 samples.
+The horizontal axis spans columns 4 to 124 and represents the 1440 minutes between successive midnights. Adjacent columns are 12 minutes apart. The 120 intervals have 121 endpoints, so `i` runs from 0 through 120, the horizontal coordinate is `4 + i` and the query time is `12 * i`.
 
-The height range from 0 through 240 centimetres spans 48 intervals. Each rise of 5 centimetres should move the point up one row. Since row numbers increase downwards, subtract the scaled height from the bottom row. Keeping this scale from one day to the next allows direct visual comparison.
+Row 60 represents 0 centimetres and row 12 represents 240. A rise of 5 centimetres decreases the row number by one. For the non-negative heights in this table, `int(cm / 5 + 0.5)` rounds the distance from the baseline to the nearest row, with ties rounded upwards. A height of 167.5 centimetres is 33.5 rows above the baseline, rounded to 34 rows. The point for 03:00 is therefore `(19, 26)`.
 
 <a id="section-4"></a>
 
 ## 16.4. Drawing the curve
 
-The curve sometimes changes by two rows between successive columns. Drawing just one point in each column would leave gaps. Remember the previous row and fill the span between the two rows in the current column. Save the following as `chart.py` and run it alongside `tides.py`.
+If the rows in adjacent columns differ by more than one, plotting a single point per column leaves gaps. The following program saves the previous row in `last` and fills the intervening pixels in the current column. Save it as `chart.py` alongside `tides.py`.
 
 ```python
 import casioplot as cp
@@ -90,13 +90,15 @@ for i in range(121):
 cp.show_screen()
 ```
 
-The first column has no predecessor, so we initialise `last` to the current row. The inner loop draws just one point. Adding one to the stop argument of `range` similarly leaves one point wherever two heights agree. The dots along the bottom are five columns apart, an hour of time. The first peak is near column 34, the midday trough in column 64 and the second peak near column 94.
+For the first column, initialize `last` to the current row. The second argument to `range` exceeds the larger row by one, including both ends of each segment. Even if the two rows coincide, the loop executes once. The condition `12 <= row <= 60` clips the line to the plot.
+
+Ticks along the baseline are five columns apart, representing one hour. The peaks fall in columns 34 and 94, with the midday low in column 64. The straight segments between observations give estimates. A higher peak occurring between two observations would be absent from the plot.
 
 <a id="section-5"></a>
 
-## 16.5. Going back from the graph to the data
+## 16.5. Comparing observations
 
-Each row represents five centimetres. For the difference between the two high readings it is better to consult the table than to count squares in the drawing. The `key` argument of `max` chooses the field to compare. The result is a complete record, retaining both the time and the height.
+Comparing the highest morning and afternoon readings in the original records preserves the precision lost in plotting. Generator expressions select the records by time, while the `key` argument of `max` selects the height for comparison. The result is the entire record, including the time of the highest reading.
 
 ```python
 from tides import levels
@@ -110,4 +112,9 @@ print(early, late)
 print(early[1] - late[1], "cm")
 ```
 
-The high readings are 225 and 215 centimetres, a difference of 10 centimetres. For a different table this program requires at least one observation before noon and one at or after noon. The query, the graph and the comparison all use one source of data, yet each places different demands on it. Keeping them separate makes those differences explicit.
+```text
+(360, 225) (1080, 215)
+10 cm
+```
+
+The highest readings in the two groups occur at 06:00 and 18:00 and differ by 10 centimetres. The program assumes at least one observation before noon and one at or after noon. If either group is empty, the corresponding call to `max` raises `ValueError`.

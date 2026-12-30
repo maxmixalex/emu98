@@ -1,6 +1,6 @@
 # Plotting data (matplotlib.pyplot)
 
-**Availability** Graph 35+E II, OS 3.50 and 3.71. Import with `from matplotlib import pyplot as plt`. The module collects data series and annotations for a figure. Set the viewing limits and grid, then call `show` to display it. Coordinates are expressed in data units.
+The [optional module](python-versions.en.md) `matplotlib.pyplot` draws in data coordinates. Each call to `plot`, `scatter` or a similar function adds a series to the current figure. Axis limits, grid lines and annotations apply to the same figure. Call `show` to display it.
 
 ```python
 from matplotlib import pyplot as plt
@@ -14,11 +14,6 @@ plt.show()
 ```
 
 The four points are `(0, 0)`, `(1, 1)`, `(2, 4)` and `(3, 9)`. The space between the extreme values and the limits keeps the endpoints visible. Run each complete example as a separate script. The imported plotting code, series and intermediate lists share the interpreter heap. Retaining several figures' worth of data can cause `MemoryError` during import or drawing.
-
-| Category | Entries |
-| --- | --- |
-| Data series | [plot](python-15-pyplot.en.md#api-matplotlib.pyplot.plot) · [scatter](python-15-pyplot.en.md#api-matplotlib.pyplot.scatter) · [bar](python-15-pyplot.en.md#api-matplotlib.pyplot.bar) · [hist](python-15-pyplot.en.md#api-matplotlib.pyplot.hist) · [boxplot](python-15-pyplot.en.md#api-matplotlib.pyplot.boxplot) |
-| Axes, annotations and display | [axis](python-15-pyplot.en.md#api-matplotlib.pyplot.axis) · [grid](python-15-pyplot.en.md#api-matplotlib.pyplot.grid) · [text](python-15-pyplot.en.md#api-matplotlib.pyplot.text) · [arrow](python-15-pyplot.en.md#api-matplotlib.pyplot.arrow) · [show](python-15-pyplot.en.md#api-matplotlib.pyplot.show) |
 
 <a id="section-1"></a>
 
@@ -36,7 +31,7 @@ Connect points in input order and return `None`. With only `y`, the x coordinate
 
 Sorting x alone would change the pairing. To draw a function from unordered pairs, sort complete pairs by their first component and only then build the coordinate lists. For a path traced in time, keep the original order even when x decreases.
 
-The format string `fmt` accepts `"-"` for lines and `"o"`, `"+"` or `"."` for different markers on OS 3.50. A color letter may precede the marker, as in `"ro"`. Distinguish series on the monochrome display by marker shape. The format `"x"` raises `ValueError` on this version.
+The format string `fmt` accepts `"-"` for lines and `"o"`, `"+"` or `"."` for different markers. A color letter may precede the marker, as in `"ro"`. Distinguish series on the monochrome display by marker shape. The format `"x"` raises `ValueError`.
 
 <a id="api-matplotlib.pyplot.scatter"></a>
 
@@ -66,7 +61,7 @@ The bars have heights 2, 3 and 1. To include a category with zero observations, 
 
 `matplotlib.pyplot.hist(values[, bins])`
 
-Group a nonempty sample into bins and add a histogram. Return a pair `(counts, edges)`. Each count gives the number of observations between two successive edges. The edge list has one more entry than the count list. On OS 3.50 the default number of bins is 10. Supply a positive integer for equal-width bins or a list of increasing edges for explicit boundaries.
+Group a nonempty sample into bins and add a histogram. Return a pair `(counts, edges)`. Each count gives the number of observations between two successive edges. The edge list has one more entry than the count list. The default number of bins is 10. Supply a positive integer for equal-width bins or a list of increasing edges for explicit boundaries.
 
 ```python
 from matplotlib import pyplot as plt
@@ -77,13 +72,13 @@ print(edges)
 plt.show()
 ```
 
-The counts are `[1, 3]` and the edges are `[1, 2, 3]`. The first bin covers `1 <= x < 2`. The second includes 2 and also the final right edge 3. Calling `hist` with the same observations and edges `[1, 2, 4]` gives the same counts with a wider second bin. On OS 3.50 zero bins raise `ValueError` and an empty sample raises `IndexError`.
+The counts are `[1, 3]` and the edges are `[1, 2, 3]`. The first bin covers `1 <= x < 2`. The second includes 2 and also the final right edge 3. Calling `hist` with the same observations and edges `[1, 2, 4]` gives the same counts with a wider second bin. Zero bins raise `ValueError` and an empty sample raises `IndexError`.
 
 <a id="api-matplotlib.pyplot.boxplot"></a>
 
 `matplotlib.pyplot.boxplot(values)`
 
-Add a box plot summarizing the position and spread of a sample. Supply the observations themselves. The box represents the middle part of their distribution and the line within it identifies the median. Return `None`. An empty list raises `IndexError` on OS 3.50. For paired observations that must retain their x coordinates, use `scatter`.
+Add a box plot summarizing the position and spread of a sample. Supply the observations themselves. The box represents the middle part of their distribution and the line within it identifies the median. Return `None`. An empty list raises `IndexError`. For paired observations that must retain their x coordinates, use `scatter`.
 
 <a id="section-2"></a>
 
@@ -99,7 +94,7 @@ The initial limits are `[0, 1, 0, 1]`. Calling `axis()` after `axis([0, 10, 0, 1
 
 `matplotlib.pyplot.axis(limits)`
 
-Set the window with four numbers, lower endpoint first for each axis. Return the four limits actually used. The module expands a zero-width interval. On OS 3.50, for example, `axis([0, 0, 1, 2])` returns `[-0.05, 0.05, 1, 2]`.
+Set the window with four numbers, lower endpoint first for each axis. Return the four limits actually used. The module expands a zero-width interval. For example, `axis([0, 0, 1, 2])` returns `[-0.05, 0.05, 1, 2]`.
 
 `matplotlib.pyplot.axis(mode)`
 

@@ -1,6 +1,6 @@
 # 内置异常
 
-异常处理器按继承关系匹配。捕获某个基类也会捕获其派生类。异常类可直接在 `except` 子句中使用。见[异常处理器的选择](python-09-errors.zh_CN.md)。
+在 Python 中，所有异常必须是派生自 `BaseException` 的类的实例。`except` 子句除了处理指定的异常类，还会处理其派生类。互不相关的两个异常类，即使名称相同也不会相互匹配。详见[异常处理器的选择](python-09-errors.zh_CN.md)。
 
 ```python
 for data in ([], {}):
@@ -52,7 +52,7 @@ BaseException
 
 `BaseException`
 
-所有内置异常的公共基类。
+所有内置异常的基类。用户自定义异常通常直接或间接继承 [Exception](python-12-types-exceptions.zh_CN.md#api-Exception)。
 
 捕获该类也会截获中断计算或终止执行的请求。若需在恢复临时状态后继续传播这些请求，可使用 `finally`。
 
@@ -66,9 +66,9 @@ BaseException
 
 `Exception`
 
-普通程序错误的基类。
+所有内置的非系统退出类异常都派生自此类。
 
-表达式和语句产生的大多数错误都派生自该类。自定义异常可继承它。若只有某一类失败有相应的恢复方法，处理器应指明该子类。
+可以从 `Exception` 派生自己的异常类，供调用者按类型处理。例如，求非空样本首项的函数可以为缺少观测值的情形定义单独的异常。
 
 ```python
 class EmptySample(Exception):
@@ -89,7 +89,7 @@ except EmptySample:
 
 `StopIteration`
 
-迭代器已耗尽。`for` 捕获它并结束迭代。
+内置函数 `next` 或迭代器的 `__next__` 方法引发此异常，表示迭代器不能再产生下一项。`for` 捕获它并结束迭代。
 
 直接调用 `next` 时由调用者接收异常。如果后续计算也要读取其他迭代器，只把取值操作放入受保护的语句组，以免把其他迭代器的耗尽误当成输入结束。
 
@@ -97,7 +97,7 @@ except EmptySample:
 
 `GeneratorExit`
 
-生成器正在关闭。
+关闭生成器时，在暂停的 `yield` 表达式处引发。参见 [generator.close](python-12-methods.zh_CN.md#api-generator.close)。
 
 暂停的生成器可在多次产出之间保留局部状态。把清理代码放入 `finally` 子句，有助于在控制离开生成器时释放临时状态。此异常表示应停止产出新值。
 
@@ -133,11 +133,11 @@ except EmptySample:
 
 `ZeroDivisionError`
 
-除数或模数为零。
+当除法或取余运算的第二个参数为零时将被引发。
 
 整除、真除法和整数取余都要求除数非零。计算筛选后的平均值时，应先检查合格项的数量。原列表非空也可能没有合格项。
 
-本机 `math.log(x, 1)` 在换底时除以 `log(1)`，也会引发该异常。相比之下，fx-9860GIII OS 3.50 中 `math.fmod(x, 0)` 的异常类型是 `ValueError`。二者的合法参数范围见 [math](python-13-math.zh_CN.md#section-6)。
+换底公式使 `math.log(x, 1)` 的分母为 `log(1)`，因而也会引发此异常。`math.fmod(x, 0)` 则引发 `ValueError`。参见 [math 的定义域和错误](python-13-math.zh_CN.md#section-6)。
 
 <a id="api-OverflowError"></a>
 
@@ -151,7 +151,7 @@ except EmptySample:
 
 `LookupError`
 
-无效下标或键所致异常的基类。
+当映射或序列所使用的键或索引无效时引发的异常的基类。派生类包括 `IndexError` 和 `KeyError`。
 
 两个常用子类分别对应序列下标和映射键。如果两种缺失的处理方法相同，可捕获该基类。字典查找有明确默认值时，使用 `get` 即可避免缺键异常。
 
@@ -159,7 +159,7 @@ except EmptySample:
 
 `IndexError`
 
-单项下标超出序列范围。
+当序列的下标超出范围时引发。切片的边界会自动截短到允许的范围。使用浮点数等不适合做下标的对象时，引发 `TypeError`。
 
 长度为 `n` 的非空列表允许的单项下标为 `-n` 至 `n - 1`。切片 `a[n:]` 合法且为空。若 `n == 0`，连 `a[-1]` 也会失败。
 
@@ -167,7 +167,7 @@ except EmptySample:
 
 `KeyError`
 
-映射中没有请求的键。
+当在现有键集合中找不到指定的映射（字典）键时将被引发。
 
 字符串键 `"1"` 与整数键 `1` 不同。按数字键查找前先转换输入。`set.remove` 收到不存在的元素时也会引发这个异常。
 
@@ -177,23 +177,23 @@ except EmptySample:
 
 `TypeError`
 
-操作数类型不适用，或函数的实参不能绑定到形参。
+当一个操作或函数被应用于类型不适当的对象时将被引发。函数调用的实参无法与形参绑定时也会引发此异常。
 
-例如 `"3" + 1` 混用了文本和算术操作，`next(iter([]), 0)` 则提供了机内不支持的第二个参数。先核对实际操作数和所用签名，再决定是否需要修改输入。
+例如 `"3" + 1` 试图将字符串与整数拼接。计算器的 `next` 只接收一个位置实参，因此 `next(iter([]), 0)` 也会引发 `TypeError`。
 
 <a id="api-ValueError"></a>
 
 `ValueError`
 
-类型合适但值不合要求，如 `int("abc")`。
+当操作或函数接收到具有正确类型但值不适合的参数，并且情况不能用更精确的异常例如 `IndexError` 来描述时将被引发。
 
-带小数点的数字字符串不能直接用 `int` 转换。`range` 的步长为零和 `list.index` 未找到目标也会引发这个异常。受保护的语句组应只包含准备处理失败的操作。
+例如，`int("3.5")` 的实参类型正确，但字符串未表示整数。`range` 的步长为零和 `list.index` 找不到指定元素也会引发此异常。
 
 <a id="api-AttributeError"></a>
 
 `AttributeError`
 
-属性查找或赋值失败。
+当属性引用或属性赋值失败时引发。
 
 执行 `import math` 后，拼写有误的 `math.squrt` 在属性查找时失败。访问 `math.sqrt` 本身会成功，即使随后因为参数为负数而调用失败。
 
@@ -201,7 +201,7 @@ except EmptySample:
 
 `NameError`
 
-无法解析名称。
+当某个局部或全局名称未找到时引发。此异常仅用于非限定名称。
 
 执行 `import math as m` 后，局部名称是 `m`。引用 `math` 需要另外的绑定。局部变量若只在部分路径上赋值，沿其他路径读取时也会缺少绑定。
 
@@ -225,7 +225,7 @@ except EmptySample:
 
 `IndentationError`
 
-缩进层级不符合语法。
+与不正确的缩进相关的语法错误的基类。这是 `SyntaxError` 的一个子类。
 
 这是 `SyntaxError` 的子类。检查各个需要语句组的语句头之后是否有相应内容，减少缩进时是否回到了已有层级。机内编辑器打开文件时会将一个制表符展开成两个空格。
 
@@ -233,7 +233,7 @@ except EmptySample:
 
 `AssertionError`
 
-`assert` 的测试表达式为假。
+当 `assert` 语句失败时将被引发。
 
 可选的消息表达式在失败时求值。`assert n >= 0, n` 可报告违规的数值。对于用户能够修正的输入，可用分支和提示符提供重试机会。
 

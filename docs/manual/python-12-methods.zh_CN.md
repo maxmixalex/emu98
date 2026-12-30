@@ -2,19 +2,6 @@
 
 数值、序列、映射和集合的构造函数见[内置函数](python-11-builtins.zh_CN.md)。下文用所属类型标明实例方法。例如 `list.append(x)` 表示在列表 `a` 上调用 `a.append(x)`。除非另有说明，原地修改容器的方法返回 `None`。
 
-| 分类 | 条目 |
-| --- | --- |
-| 序列类型 | [list.count](python-12-methods.zh_CN.md#api-list.count) · [tuple.count](python-12-methods.zh_CN.md#api-tuple.count) · [list.index](python-12-methods.zh_CN.md#api-list.index) · [tuple.index](python-12-methods.zh_CN.md#api-tuple.index) |
-| 列表 | [append](python-12-methods.zh_CN.md#api-list.append) · [extend](python-12-methods.zh_CN.md#api-list.extend) · [insert](python-12-methods.zh_CN.md#api-list.insert) · [remove](python-12-methods.zh_CN.md#api-list.remove) · [pop](python-12-methods.zh_CN.md#api-list.pop) · [clear](python-12-methods.zh_CN.md#api-list.clear) · [copy](python-12-methods.zh_CN.md#api-list.copy) · [reverse](python-12-methods.zh_CN.md#api-list.reverse) · [sort](python-12-methods.zh_CN.md#api-list.sort) |
-| 映射类型 | [get](python-12-methods.zh_CN.md#api-dict.get) · [setdefault](python-12-methods.zh_CN.md#api-dict.setdefault) · [pop](python-12-methods.zh_CN.md#api-dict.pop) · [popitem](python-12-methods.zh_CN.md#api-dict.popitem) · [keys](python-12-methods.zh_CN.md#api-dict.keys) · [values](python-12-methods.zh_CN.md#api-dict.values) · [items](python-12-methods.zh_CN.md#api-dict.items) · [fromkeys](python-12-methods.zh_CN.md#api-dict.fromkeys) · [update](python-12-methods.zh_CN.md#api-dict.update) · [copy](python-12-methods.zh_CN.md#api-dict.copy) · [clear](python-12-methods.zh_CN.md#api-dict.clear) |
-| 集合类型 | [add](python-12-methods.zh_CN.md#api-set.add) · [discard](python-12-methods.zh_CN.md#api-set.discard) · [remove](python-12-methods.zh_CN.md#api-set.remove) · [pop](python-12-methods.zh_CN.md#api-set.pop) · [isdisjoint](python-12-methods.zh_CN.md#api-set.isdisjoint) · [issubset](python-12-methods.zh_CN.md#api-set.issubset) · [issuperset](python-12-methods.zh_CN.md#api-set.issuperset) · [union](python-12-methods.zh_CN.md#api-set.union) · [intersection](python-12-methods.zh_CN.md#api-set.intersection) · [difference](python-12-methods.zh_CN.md#api-set.difference) · [symmetric_difference](python-12-methods.zh_CN.md#api-set.symmetric_difference) · [update](python-12-methods.zh_CN.md#api-set.update) · [intersection_update](python-12-methods.zh_CN.md#api-set.intersection_update) · [difference_update](python-12-methods.zh_CN.md#api-set.difference_update) · [symmetric_difference_update](python-12-methods.zh_CN.md#api-set.symmetric_difference_update) · [copy](python-12-methods.zh_CN.md#api-set.copy) · [clear](python-12-methods.zh_CN.md#api-set.clear) |
-| 文本序列类型 | [find](python-12-methods.zh_CN.md#api-str.find) · [rfind](python-12-methods.zh_CN.md#api-str.rfind) · [index](python-12-methods.zh_CN.md#api-str.index) · [rindex](python-12-methods.zh_CN.md#api-str.rindex) · [count](python-12-methods.zh_CN.md#api-str.count) · [startswith](python-12-methods.zh_CN.md#api-str.startswith) · [endswith](python-12-methods.zh_CN.md#api-str.endswith) · [split](python-12-methods.zh_CN.md#api-str.split) · [rsplit](python-12-methods.zh_CN.md#api-str.rsplit) · [join](python-12-methods.zh_CN.md#api-str.join) · [strip](python-12-methods.zh_CN.md#api-str.strip) · [lstrip](python-12-methods.zh_CN.md#api-str.lstrip) · [rstrip](python-12-methods.zh_CN.md#api-str.rstrip) · [replace](python-12-methods.zh_CN.md#api-str.replace) · [lower](python-12-methods.zh_CN.md#api-str.lower) · [upper](python-12-methods.zh_CN.md#api-str.upper) · [isalpha](python-12-methods.zh_CN.md#api-str.isalpha) · [isdigit](python-12-methods.zh_CN.md#api-str.isdigit) · [isspace](python-12-methods.zh_CN.md#api-str.isspace) · [islower](python-12-methods.zh_CN.md#api-str.islower) · [isupper](python-12-methods.zh_CN.md#api-str.isupper) · [format](python-12-methods.zh_CN.md#api-str.format) |
-| 字节与整数 | [from_bytes](python-12-methods.zh_CN.md#api-int.from_bytes) · [to_bytes](python-12-methods.zh_CN.md#api-int.to_bytes) |
-| 字节串方法 | [find](python-12-methods.zh_CN.md#api-bytes.find) · [rfind](python-12-methods.zh_CN.md#api-bytes.rfind) · [index](python-12-methods.zh_CN.md#api-bytes.index) · [rindex](python-12-methods.zh_CN.md#api-bytes.rindex) · [count](python-12-methods.zh_CN.md#api-bytes.count) · [startswith](python-12-methods.zh_CN.md#api-bytes.startswith) · [endswith](python-12-methods.zh_CN.md#api-bytes.endswith) · [split](python-12-methods.zh_CN.md#api-bytes.split) · [rsplit](python-12-methods.zh_CN.md#api-bytes.rsplit) · [join](python-12-methods.zh_CN.md#api-bytes.join) · [strip](python-12-methods.zh_CN.md#api-bytes.strip) · [lstrip](python-12-methods.zh_CN.md#api-bytes.lstrip) · [rstrip](python-12-methods.zh_CN.md#api-bytes.rstrip) · [replace](python-12-methods.zh_CN.md#api-bytes.replace) · [lower](python-12-methods.zh_CN.md#api-bytes.lower) · [upper](python-12-methods.zh_CN.md#api-bytes.upper) · [isalpha](python-12-methods.zh_CN.md#api-bytes.isalpha) · [isdigit](python-12-methods.zh_CN.md#api-bytes.isdigit) · [isspace](python-12-methods.zh_CN.md#api-bytes.isspace) · [islower](python-12-methods.zh_CN.md#api-bytes.islower) · [isupper](python-12-methods.zh_CN.md#api-bytes.isupper) · [format](python-12-methods.zh_CN.md#api-bytes.format) |
-| 整数序列 range | [start](python-12-methods.zh_CN.md#api-range.start) · [stop](python-12-methods.zh_CN.md#api-range.stop) · [step](python-12-methods.zh_CN.md#api-range.step) |
-| 数字类型 int、float 与 complex | [real](python-12-methods.zh_CN.md#api-complex.real) · [imag](python-12-methods.zh_CN.md#api-complex.imag) |
-| 生成器迭代器 | [send](python-12-methods.zh_CN.md#api-generator.send) · [throw](python-12-methods.zh_CN.md#api-generator.throw) · [close](python-12-methods.zh_CN.md#api-generator.close) |
-
 <a id="section-1"></a>
 
 ## 逻辑值检测
@@ -32,7 +19,7 @@
 
 遍历映射得到的是键。若要检查是否有真值的记录，写成 `any(d.values())`。键为零时该键的真值为假，即使它对应的值非零。
 
-`bool` 只有 `False` 和 `True` 两个值。参与整数运算时，两者分别按 0 和 1 处理。`True + True` 为 2。整数键 `1` 和布尔键 `True` 指向同一个字典条目。OS 3.50 将 `bool` 与 `int` 视作两个独立类型，`issubclass(bool, int)` 和 `isinstance(True, int)` 均为假。
+`bool` 只有 `False` 和 `True` 两个值。参与整数运算时，两者分别按 0 和 1 处理。`True + True` 为 2。整数键 `1` 和布尔键 `True` 指向同一个字典条目。计算器将 `bool` 与 `int` 视作两个独立类型，`issubclass(bool, int)` 和 `isinstance(True, int)` 均为假。
 
 <a id="section-2"></a>
 
@@ -188,7 +175,15 @@ print(a)        # [1, 2, 3, 4]
 
 `dict.get(key[, default])`
 
-返回关联的值。缺键时返回 default 或 `None`，保留字典不变。
+如果 `key` 存在于字典中则返回它的值，否则返回 `default`。`default` 默认为 `None`。因此 `get` 不会引发 `KeyError`，也不会在字典中插入新条目。
+
+```pycon
+>>> d = {'x': 1}
+>>> d.get('y', 0)
+0
+>>> 'y' in d
+False
+```
 
 `d.get(k, 0) + 1` 可用于计数。若键存在而值恰好为 `None`，仍然返回 `None`。要区别缺少的键和存在但值为 `None` 的键，使用 `k in d`。
 
@@ -196,7 +191,7 @@ print(a)        # [1, 2, 3, 4]
 
 `dict.setdefault(key[, default])`
 
-缺键时先插入默认值。返回键所关联的值。
+如果键 `key` 存在于字典中，返回它的值。否则，插入值为 `default` 的键 `key` 并返回 `default`。省略 `default` 时使用 `None`。
 
 利用返回值可以在一个表达式中按键分组。已有的键保留原列表。即使最终不用默认值，用作默认值的表达式仍会在调用前求值。
 
@@ -227,7 +222,7 @@ print(groups["r"])  # ['red', 'rose']
 
 `dict.keys()`
 
-返回键的视图。视图保留对原字典的引用，随后插入或删除键都会影响下一次迭代的结果。只需要依次处理键时可直接遍历字典。
+返回由字典键组成的一个新视图。
 
 键视图跟随原字典而变。要保留取得视图时的全部键，可用 `list(d)`。需要按字母顺序列出字符串键时，用 `sorted(d)`。
 
@@ -235,7 +230,7 @@ print(groups["r"])  # ['red', 'rose']
 
 `dict.values()`
 
-返回值的视图。多个键可以有相同的值，这些值在迭代时会重复出现。`sum(d.values())` 累加所有条目的值。
+返回由字典值组成的一个新视图。
 
 不同键可以对应相同的值。`sum({"a": 2, "b": 2}.values())` 为 4。为每个值保留键时，改为遍历 `items()`。
 
@@ -253,15 +248,25 @@ for k in list(d):
 print(list(d.items()))  # [('b', 2)]
 ```
 
-OS 3.50 的视图不提供长度。`len(d.keys())` 引发 `TypeError`，`bool({}.keys())` 为真。检测空字典用 `if not d:`，统计条目用 `len(d)`。
+字典视图不提供长度。`len(d.keys())` 引发 `TypeError`，`bool({}.keys())` 为真。检测空字典用 `if not d:`，统计条目用 `len(d)`。
 
 <a id="api-dict.fromkeys"></a>
 
 `dict.fromkeys(iterable[, value])`
 
-创建以各输入项为键的新字典。各键引用相同的 value。
+使用来自 `iterable` 的键创建一个新字典，并将键值设为 `value`。所有键都引用同一个值。
 
 省略值时使用 `None`。对于 `dict.fromkeys("ab", [])`，向键 `"a"` 对应的列表追加一项后，从 `"b"` 取得的列表也会变化。若各键应有独立列表，在循环体或字典推导式中分别创建。
+
+```pycon
+>>> d = dict.fromkeys('ab', [])
+>>> d['a'].append(7)
+>>> d['b']
+[7]
+>>> d = {key: [] for key in 'ab'}
+>>> d['a'] is d['b']
+False
+```
 
 <a id="api-dict.update"></a>
 
@@ -301,7 +306,7 @@ print(list(keys))   # []
 
 ## 集合类型
 
-集合为每个不同的值保存一个代表，元素必须可哈希。迭代顺序不代表位置。以下示例用 `sorted` 统一输出顺序。添加、丢弃、删除、清空或更新元素的方法成功时返回 `None`。
+集合是由具有唯一性的可哈希对象所组成的无序容器。常见用法包括成员检测、从序列中去除重复项以及计算交集、并集和差集。集合不记录元素的位置，因此不支持索引和切片。空集合写作 `set()`，`{}` 创建的是空字典。
 
 <a id="api-set.add"></a>
 
@@ -313,9 +318,7 @@ print(list(keys))   # []
 
 `set.discard(x)`
 
-若存在 `x` 则将其移除。连续两次丢弃同一个值，第二次操作不改变集合。
-
-适合撤销可重复发出的标记。例如，`pending.discard(name)` 执行两次后仍满足 `name not in pending`。如果缺少标记本身就是错误，使用 `remove`。
+如果元素 `x` 存在于集合中则将其移除。元素不存在时，集合保持不变。
 
 <a id="api-set.remove"></a>
 
@@ -412,8 +415,6 @@ print(sorted(a.symmetric_difference(b)))  # [1, 3, 4]
 
 用对称差集替换当前内容。`a` 和 `b` 为集合时，调用一次 `a.symmetric_difference_update(b)` 会反转 `b` 中每一项在 `a` 中的成员资格。
 
-用相应的并、交、差或对称差的结果就地修改集合。
-
 指向同一集合的名称能观察到更新。先执行 `b = a`，再执行 `a.intersection_update(allowed)`，则 `b` 指向的也是缩小后的集合。要保留原集合，可写 `a = a.intersection(allowed)`。
 
 <a id="api-set.copy"></a>
@@ -438,13 +439,27 @@ print(sorted(a.symmetric_difference(b)))  # [1, 3, 4]
 
 `str.find(sub[, start[, end]])`
 
-返回 `sub` 在指定区间内最左一次匹配的起始下标。区间边界按切片规则处理。找不到时返回 −1。如果只需判断是否包含子串，使用 `sub in s`。
+返回子串 `sub` 在切片 `s[start:end]` 中第一次出现的位置。`start` 和 `end` 按切片规则解释，返回值是原字符串中的下标。如果找不到子串，返回 `-1`。
+
+```pycon
+>>> 'spam, spam, spam'.find('sp')
+0
+>>> 'spam, spam, spam'.find('sp', 5)
+6
+```
+
+如果只需判断是否包含某个子串，使用 `in` 运算符。
+
+```pycon
+>>> 'Py' in 'Python'
+True
+```
 
 <a id="api-str.rfind"></a>
 
 `str.rfind(sub[, start[, end]])`
 
-返回给定范围内最左或最右匹配的起始下标。找不到时返回 −1。
+返回切片 `s[start:end]` 中最右一次匹配的起始下标。找不到时返回 `-1`。
 
 可选边界指定搜索区域。返回的下标仍从原字符串的开头计算。判断是否找到时与 `-1` 比较或检查 `>= 0`。直接做真值检测会把有效下标零判为假，把失败值 −1 判为真。
 
@@ -471,7 +486,7 @@ print(name.find("x"))                   # -1
 
 `str.count(sub[, start[, end]])`
 
-计算不重叠匹配的次数。
+返回子串 `sub` 在切片 `s[start:end]` 中不重叠出现的次数。
 
 `"aaaa".count("aa")` 为 2。找到一处后从最后一个匹配字符之后继续。边界参数可以限制统计区间。例如 `"ababa".count("a", 1, 4)` 为 1。
 
@@ -487,37 +502,63 @@ print(name.find("x"))                   # -1
 
 字符串以 `suffix` 结尾时返回 `True`。匹配区分大小写。对 ASCII 文件后缀，`name.lower().endswith(".py")` 可同时接受大写字母。
 
-OS 3.50 上 `"abc".endswith("c", 1)` 引发 `NotImplementedError`。给 `startswith` 或 `endswith` 同时传入起止边界会引发 `TypeError`。对限定区间的检测可以先切片，例如 `"run.py"[1:3].endswith("n")` 为真。
+ `"abc".endswith("c", 1)` 引发 `NotImplementedError`。给 `startswith` 或 `endswith` 同时传入起止边界会引发 `TypeError`。对限定区间的检测可以先切片，例如 `"run.py"[1:3].endswith("n")` 为真。
 
 <a id="api-str.split"></a>
 
 `str.split([sep[, maxsplit]])`
 
-从左向右分割字符串，返回子串列表。省略 `sep` 或指定 `None` 时，连续的空白算作一个分隔符，忽略首尾空白。空字符串或全空白字符串在这种情况下得到空列表。
+返回一个由字符串内单词组成的列表，使用 `sep` 作为分隔字符串。如果给出了非负整数 `maxsplit`，则最多进行 `maxsplit` 次拆分，列表最多有 `maxsplit + 1` 个元素。省略 `maxsplit` 时不限制拆分次数。
 
-指定非空分隔符时，`"".split(",")` 为 `[""]`。`"a,b,c".split(",", 1)` 只在第一个逗号处分割，得到 `["a", "b,c"]`。
+指定分隔符时，连续出现的分隔符之间会产生空字符串。分隔符本身可以包含多个字符。使用指定的分隔符拆分空字符串将返回 `['']`。分隔符为空字符串时引发 `ValueError`。
+
+```pycon
+>>> '1,2,3'.split(',')
+['1', '2', '3']
+>>> '1,2,3'.split(',', 1)
+['1', '2,3']
+>>> '1,2,,3,'.split(',')
+['1', '2', '', '3', '']
+>>> '1<>2<>3<4'.split('<>')
+['1', '2', '3<4']
+```
+
+如果没有指定 `sep` 或指定为 `None`，连续的空白符被视为单个分隔符，开头和结尾的空白符不会产生空字符串。拆分空字符串或全为空白符的字符串将返回 `[]`。
+
+```pycon
+>>> '   1   2   3   '.split()
+['1', '2', '3']
+>>> '  '.split()
+[]
+```
 
 <a id="api-str.rsplit"></a>
 
 `str.rsplit([sep[, maxsplit]])`
 
-从左或从右开始分割，返回子串列表。省略分隔符时按连续空白分割。
+返回由 `sep` 分隔的子串列表。如果给出了正整数 `maxsplit`，则从最右边开始，最多进行 `maxsplit` 次拆分。结果中的字段仍按原顺序排列。
 
-显式分隔符会保留相邻分隔符之间以及首尾的空字段。分隔符为空串时引发 `ValueError`。非负的分割次数上限限制切分点个数，结果最多有 `maxsplit + 1` 项。从右边开始切分时，各字段在结果中仍按原序排列。
-
-```python
-print(" a  b ".split())          # ['a', 'b']
-print("a,,b,".split(","))        # ['a', '', 'b', '']
-print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
+```pycon
+>>> 'run.3.py'.split('.', 1)
+['run', '3.py']
+>>> 'run.3.py'.rsplit('.', 1)
+['run.3', 'py']
 ```
 
-按空白分割且不限次数时可直接用 `rsplit()`。在 OS 3.50 上，`rsplit(None, 1)` 引发 `NotImplementedError`。需要限制从右边开始的分割次数时，请显式给出分隔符。
+按空白分割且不限次数时可直接用 `rsplit()`。`rsplit(None, 1)` 引发 `NotImplementedError`。需要限制从右边开始的分割次数时，请显式给出分隔符。
 
 <a id="api-str.join"></a>
 
 `str.join(iterable)`
 
-以接收者为分隔符拼接各字符串。出现非字符串元素时引发 `TypeError`。
+返回一个由 `iterable` 中的字符串拼接而成的字符串。如果 `iterable` 中存在任何非字符串值，包括 `bytes` 对象，则引发 `TypeError`。调用该方法的字符串将作为元素之间的分隔符。
+
+```pycon
+>>> ', '.join(['spam', 'spam', 'spam'])
+'spam, spam, spam'
+>>> '-'.join('Python')
+'P-y-t-h-o-n'
+```
 
 输入为空时得到空串。输入只有一个字符串时不插入分隔符。若输入是数值，先逐项转换。例如 `",".join(str(x) for x in [2, 3])` 得到 `"2,3"`。
 
@@ -525,31 +566,59 @@ print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
 
 `str.strip([chars])`
 
-从两端移除指定集合中的字符。省略参数时移除空白。只含待移除字符时返回空串。例如 `"000".strip("0")` 为 `""`。
+返回原字符串移除开头和末尾字符后的副本。`chars` 指定要移除的字符集合，省略时移除空白符。只要两端字符属于该集合就会继续移除，字符出现的顺序没有影响。
 
-`"ab12ba".strip("ab")` 为 `"12"`。只要端点字符是 `a` 或 `b` 就会继续去除。要去掉恰好一个已知前缀，先用 `startswith` 确定前缀存在，再取 `s[len(prefix):]`。
+```pycon
+>>> '   spacious   '.strip()
+'spacious'
+>>> 'www.example.com'.strip('cmowz.')
+'example'
+```
+
+要移除恰好一个已知前缀，先用 `s.startswith(prefix)` 检查，再取 `s[len(prefix):]`。
 
 <a id="api-str.lstrip"></a>
 
 `str.lstrip([chars])`
 
-从左端移除指定集合中的字符。遇到第一个不属于该集合的字符即停止。`"  x  ".lstrip()` 保留末尾两个空格。
+返回原字符串移除开头字符后的副本。`chars` 的含义与 `strip` 相同。
+
+```pycon
+>>> '   spacious   '.lstrip()
+'spacious   '
+>>> 'www.example.com'.lstrip('cmowz.')
+'example.com'
+```
 
 <a id="api-str.rstrip"></a>
 
 `str.rstrip([chars])`
 
-从两端、左端或右端移除属于指定字符集合的字符，默认为空白字符。
+返回原字符串移除末尾字符后的副本。`chars` 的含义与 `strip` 相同。
 
-参数列出可反复移除的字符，移除顺序不限。例如 `"abba2ba".strip("ab")` 剩下 `"2"`。若只要移除一次完整的后缀，用 `endswith` 检测，再按其确切长度切片。
+```pycon
+>>> '   spacious   '.rstrip()
+'   spacious'
+>>> 'mississippi'.rstrip('ipz')
+'mississ'
+```
+
+要移除一次完整的非空后缀，先用 `s.endswith(suffix)` 检查，再取 `s[:-len(suffix)]`。
 
 <a id="api-str.replace"></a>
 
 `str.replace(old, new[, count])`
 
-将 old 的非重叠匹配替换为 new，最多替换 count 次。
+返回字符串的副本，其中出现的所有子串 `old` 都将被替换为 `new`。如果给出了非负整数 `count`，则只替换前 `count` 次出现。
 
-替换从左向右进行。第三个实参为 1 时只替换首次出现的位置。新字符串为空串时相当于删除匹配内容。本次操作不会再次检查刚插入的文本。
+```pycon
+>>> 'spam, spam, spam'.replace('spam', 'eggs')
+'eggs, eggs, eggs'
+>>> 'spam, spam, spam'.replace('spam', 'eggs', 1)
+'eggs, spam, spam'
+```
+
+替换从左向右进行，各次匹配互不重叠。将 `new` 设为空字符串会删除匹配的内容。刚插入的文本不再参加本次查找。
 
 若查找的字符串为空，匹配位置在首字符之前、相邻字符之间和末字符之后。`"abc".replace("", ".")` 得到 `".a.b.c."`。
 
@@ -623,13 +692,13 @@ print("n={}".format(len(fields)))  # n=3
 
 将字节串解释为非负整数。`"big"` 表示高位字节在前，`"little"` 表示低位字节在前。`int.from_bytes(b"AB", "big")` 的结果是 `65 * 256 + 66`，即 `16706`。
 
-最高位不表示符号。`int.from_bytes(b"\xff", "big")` 为 255。若按八位补码解释这一个字节，可在结果大于等于 128 时减去 256。OS 3.50 不接受 `signed=True` 关键字实参。
+最高位不表示符号。`int.from_bytes(b"\xff", "big")` 为 255。若按八位补码解释这一个字节，可在结果大于等于 128 时减去 256。此方法不接受 `signed=True` 关键字实参。
 
 <a id="api-int.to_bytes"></a>
 
 `int.to_bytes(length, byteorder)`
 
-按给定字节顺序输出 `length` 个字节。两个参数都应显式给出。写入固定宽度的字段前，检查数值是否能用相应的字节数表示。OS 3.50 在长度不足时会截去高位，例如 `(258).to_bytes(1, "big")` 得到 `b"\x02"`。
+按给定字节顺序输出 `length` 个字节。两个参数都应显式给出。写入固定宽度的字段前，检查数值是否能用相应的字节数表示。长度不足时会截去高位，例如 `(258).to_bytes(1, "big")` 得到 `b"\x02"`。
 
 ```python
 n = 258
@@ -707,7 +776,7 @@ for n in (7, -11, 125):
 
 `bytes.rfind(sub[, start[, end]])`
 
-返回 `sub` 在指定区间内首次或末次出现的字节偏移。区间不含 `end`。找不到时返回 −1。例如 `b"ABAB".rfind(b"AB")` 得到 2。
+返回 `sub` 在指定区间内最后一次出现的字节偏移。区间不含 `end`。找不到时返回 `-1`。
 
 <a id="api-bytes.index"></a>
 
@@ -737,7 +806,7 @@ for n in (7, -11, 125):
 
 `bytes.endswith(suffix)`
 
-检测末尾是否匹配 `suffix`。`b"A\x00".endswith(b"\x00")` 为真。OS 3.50 上再传入起始偏移会引发 `NotImplementedError`。
+检测末尾是否匹配 `suffix`。`b"A\x00".endswith(b"\x00")` 为真。再传入起始偏移会引发 `NotImplementedError`。
 
 <a id="api-bytes.split"></a>
 
@@ -745,11 +814,22 @@ for n in (7, -11, 125):
 
 按最左侧的分隔位置拆分成字节串列表。`b"a,b,c".split(b",", 1)` 得到 `[b"a", b"b,c"]`。省略分隔符时按 ASCII 空白分割。
 
+```pycon
+>>> b'1,2,3'.split(b',')
+[b'1', b'2', b'3']
+>>> b'1,2,3'.split(b',', 1)
+[b'1', b'2,3']
+>>> b'1,2,,3,'.split(b',')
+[b'1', b'2', b'', b'3', b'']
+>>> b'1<>2<>3<4'.split(b'<>')
+[b'1', b'2', b'3<4']
+```
+
 <a id="api-bytes.rsplit"></a>
 
 `bytes.rsplit([sep[, maxsplit]])`
 
-从左边或右边开始分割，返回字节串列表。显式分隔符可包含多个字节。将分割次数限制为 1，可从记录中分离出一个字段。省略分隔符且不限分割次数时，连续空白视作一个分隔位置。
+从右边开始分割，返回字节串列表。显式分隔符可包含多个字节。`b"a.b.c".rsplit(b".", 1)` 返回 `[b"a.b", b"c"]`。
 
 <a id="api-bytes.join"></a>
 
@@ -765,6 +845,13 @@ for n in (7, -11, 125):
 
 移除两端属于 `chars` 的字节。省略参数时移除 ASCII 空白，零字节保留。
 
+```pycon
+>>> b'   spacious   '.strip()
+b'spacious'
+>>> b'www.example.com'.strip(b'cmowz.')
+b'example'
+```
+
 `b"\x00A\x00".strip(b"\x00")` 返回 `b"A"`。数据记录若以零填满固定宽度，而开头的零有意义，使用 `rstrip` 只从末尾去除填充。
 
 <a id="api-bytes.lstrip"></a>
@@ -777,7 +864,14 @@ for n in (7, -11, 125):
 
 `bytes.rstrip([chars])`
 
-分别移除两端、左端或右端的匹配字节。默认移除 ASCII 空白。`b"AB\x00\x00".rstrip(b"\x00")` 去掉尾部填充，留下 `b"AB"`。
+移除右端属于 `chars` 的字节。省略参数时移除 ASCII 空白。`b"AB\x00\x00".rstrip(b"\x00")` 返回 `b"AB"`。
+
+```pycon
+>>> b'   spacious   '.rstrip()
+b'   spacious'
+>>> b'mississippi'.rstrip(b'ipz')
+b'mississ'
+```
 
 <a id="api-bytes.replace"></a>
 
@@ -839,7 +933,7 @@ print(b":".join([key, clean]))     # b'ID:AB'
 
 `bytes.format(*args, **kwargs)`
 
-计算器上的字节串也提供替换字段。在 OS 3.50 上，`b"a{}".format(7)` 返回文本字符串 `"a7"`。若要构造包含格式化数值的二进制记录，先格式化文本，再用 `bytes(text, "utf-8")` 显式转换结果。
+计算器上的字节串也提供替换字段。`b"a{}".format(7)` 返回文本字符串 `"a7"`。若要构造包含格式化数值的二进制记录，先格式化文本，再用 `bytes(text, "utf-8")` 显式转换结果。
 
 <a id="section-10"></a>
 
@@ -873,9 +967,9 @@ print(list(r[::-1]))            # [8, 5, 2]
 print(list(r[::2]))             # [2, 8]
 ```
 
-若只访问其中一项，直接使用下标即可。`r.count(x)` 在 OS 3.50 上引发 `AttributeError`。由于非零步长保证每个整数至多出现一次，`int(x in r)` 可用来统计次数。
+若只访问其中一项，直接使用下标即可。`r.count(x)` 引发 `AttributeError`。由于非零步长保证每个整数至多出现一次，`int(x in r)` 可用来统计次数。
 
-切片也可产生另一个 `range`。例如 `list(range(1, 5, 2)[::-1])` 为 `[3, 1]`，负步长反转访问的方向。在 fx-9860GIII OS 3.50 上，两个分别构造的 `range(4)` 用 `==` 比较为假。若要比较它们所代表的有限短序列，可先各自转换为列表。
+切片也可产生另一个 `range`。例如 `list(range(1, 5, 2)[::-1])` 为 `[3, 1]`，负步长反转访问的方向。两个分别构造的 `range(4)` 用 `==` 比较为假。若要比较它们所代表的有限短序列，可先各自转换为列表。
 
 <a id="section-11"></a>
 
@@ -902,7 +996,7 @@ print(list(r[::2]))             # [2, 8]
 
 `complex.imag`
 
-以浮点数表示的虚部。`(3+4j).imag` 为 `4.0`。OS 3.50 的复数没有 `conjugate` 方法。可以用两个分量直接构造共轭复数。
+以浮点数表示的虚部。`(3+4j).imag` 为 `4.0`。复数没有 `conjugate` 方法。可以用两个分量直接构造共轭复数。
 
 ```python
 z = 3 + 4j

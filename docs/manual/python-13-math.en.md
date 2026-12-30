@@ -1,14 +1,6 @@
 # Mathematical functions (math)
 
-This module supplies functions and constants for real arithmetic. Import it with `import math`. Arguments outside the real domain can raise `ValueError`, as in `math.sqrt(-1)` and `math.log(0)`. Pass arguments by position. See the [module index](python-modules.en.md) for the modules available on the calculator.
-
-| Category | Entries |
-| --- | --- |
-| Number-theoretic and representation functions | [ceil](python-13-math.en.md#api-math.ceil) · [floor](python-13-math.en.md#api-math.floor) · [fabs](python-13-math.en.md#api-math.fabs) · [fmod](python-13-math.en.md#api-math.fmod) · [frexp](python-13-math.en.md#api-math.frexp) · [ldexp](python-13-math.en.md#api-math.ldexp) · [modf](python-13-math.en.md#api-math.modf) |
-| Power and logarithmic functions | [exp](python-13-math.en.md#api-math.exp) · [log](python-13-math.en.md#api-math.log) · [log10](python-13-math.en.md#api-math.log10) · [pow](python-13-math.en.md#api-math.pow) · [sqrt](python-13-math.en.md#api-math.sqrt) |
-| Trigonometric functions | [sin](python-13-math.en.md#api-math.sin) · [cos](python-13-math.en.md#api-math.cos) · [tan](python-13-math.en.md#api-math.tan) · [asin](python-13-math.en.md#api-math.asin) · [acos](python-13-math.en.md#api-math.acos) · [atan](python-13-math.en.md#api-math.atan) · [atan2](python-13-math.en.md#api-math.atan2) |
-| Hyperbolic functions | [sinh](python-13-math.en.md#api-math.sinh) · [cosh](python-13-math.en.md#api-math.cosh) · [tanh](python-13-math.en.md#api-math.tanh) |
-| Constants | [pi](python-13-math.en.md#api-math.pi) · [e](python-13-math.en.md#api-math.e) |
+This module provides mathematical functions and constants for real numbers. Import it with `import math`. All functions take positional arguments. Operations outside the real domain, such as `math.sqrt(-1)` and `math.log(0)`, raise `ValueError`. For the magnitude of a complex number, use the built-in function [abs](python-11-builtins.en.md#api-abs).
 
 <a id="section-1"></a>
 
@@ -48,7 +40,7 @@ print(-370 % 360)            # 350
 
 `math.frexp(x)`
 
-Return `(m, e)` such that `x == m * 2**e`. For nonzero x the magnitude of m lies in [0.5, 1). The mantissa m is a float and the exponent e is an integer. For example, `math.frexp(-6)` returns `(-0.75, 3)`.
+Return the mantissa and exponent of `x` as the pair `(m, e)`. For a finite nonzero `x`, `m` is a float satisfying `0.5 <= abs(m) < 1.0` and `e` is an integer such that `x == m * 2**e` holds exactly. For example, `math.frexp(-6)` gives `(-0.75, 3)`.
 
 For zero the pair is `(0.0, 0)`. The exponent describes a binary scale, not the number of decimal places. For example, 8 and 15 both have exponent 4, while 16 has exponent 5. At a power of two the mantissa returns to 0.5.
 
@@ -62,7 +54,7 @@ Return `m * 2**e` for integer e. This inverts `frexp`. A negative exponent scale
 
 `math.modf(x)`
 
-Return the fractional and integral parts as two floats with the sign of x. For example, `math.modf(-2.75)` returns `(-0.75, -2.0)`. The integral part is truncated towards zero. To find the offset from the left end of the containing unit interval, use `x - math.floor(x)`, which gives `0.25` here.
+Return the fractional and integer parts of `x`. Both results carry the sign of `x` and are floats. For example, `math.modf(-2.75)` gives `(-0.75, -2.0)`. The integer part is truncated toward zero. To find the offset from the integer below, use `x - math.floor(x)`, which gives `0.25` here.
 
 ```python
 import math
@@ -82,13 +74,13 @@ print(math.floor(-1.25), int(-1.25))  # -2 -1
 
 Return e raised to the power x. For example, `math.exp(0)` is `1.0`. A quantity with initial value a and positive time constant t decays to `a * math.exp(-s / t)` after s units of time.
 
-On OS 3.50, `math.exp(1000)` raises `ValueError`. The value of `math.exp(-1000)` is so small that it rounds to `0.0`, which is outside the domain of the logarithm.
+`math.exp(1000)` raises `ValueError`. The value of `math.exp(-1000)` is so small that it rounds to `0.0`, which is outside the domain of the logarithm.
 
 <a id="api-math.log"></a>
 
 `math.log(x[, base])`
 
-Return the natural logarithm of positive x, or the logarithm to the given positive base other than 1. For example, `math.log(8, 2)` is approximately 3. The change of base formula is `math.log(x) / math.log(base)`. Square brackets in the signature mark the optional second argument.
+With one argument, return the natural logarithm of `x` (to base `e`). With two arguments, return the logarithm of `x` to the given `base`, calculated as `log(x) / log(base)`. Both arguments must be positive and `base` must differ from 1. For example, `math.log(8, 2)` is approximately 3.
 
 <a id="api-math.log10"></a>
 
@@ -122,7 +114,7 @@ Angular arguments and results use radians, independently of angle settings in ot
 
 Return the sine of x. `math.sin(0)` is `0.0`. Convert an angle d in degrees to radians with `d * math.pi / 180` before calling the function.
 
-The value `math.pi` is a finite approximation to π. Thus `math.sin(math.pi)` is about `1.23e-16` on fx-9860GIII OS 3.50. When the phase is counted in whole cycles, use that count to identify zero crossings instead of testing the sine for exact equality to zero.
+The value `math.pi` is a finite approximation to π. Thus `math.sin(math.pi)` is about `1.23e-16`. When the phase is counted in whole cycles, use that count to identify zero crossings instead of testing the sine for exact equality to zero.
 
 <a id="api-math.cos"></a>
 
@@ -136,21 +128,21 @@ Return the cosine of x. `math.cos(0)` is `1.0`. Since `math.pi` is an approximat
 
 Return the tangent of x. `math.tan(math.pi / 4)` is approximately 1. The tangent is undefined at odd multiples of π/2. The magnitude of a floating-point result cannot reliably identify these angles.
 
-For example, `math.tan(math.pi / 2)` returns approximately `1.63e16` on fx-9860GIII OS 3.50. For angles originally given in whole degrees, `d % 180 == 90` identifies a pole before conversion.
+For example, `math.tan(math.pi / 2)` returns approximately `1.63e16`. For angles originally given in whole degrees, `d % 180 == 90` identifies a pole before conversion.
 
 <a id="api-math.asin"></a>
 
 `math.asin(x)`
 
-Return the inverse sine in [−π/2, π/2] for x in [−1, 1].
+Return the arc sine of `x` in radians. The result is between `-pi/2` and `pi/2`. The argument must be in `[-1, 1]`.
 
-The two endpoints give approximations to −π/2 and π/2. The value of `math.asin(0.5)` is about π/6. For an angle in `[0, π]` the same sine generally has a second solution `math.pi - math.asin(x)`.
+At the endpoints the results approximate −π/2 and π/2 respectively. For instance, `math.asin(0.5)` is about π/6. If `0 < x < 1`, the other angle in `[0, π]` whose sine is `x` is `math.pi - math.asin(x)`.
 
 <a id="api-math.acos"></a>
 
 `math.acos(x)`
 
-Return the inverse cosine in [0, π] for x in [−1, 1].
+Return the arc cosine of `x` in radians. The result is between `0` and `pi`. The argument must be in `[-1, 1]`.
 
 For two nonzero vectors with a common origin, divide the dot product by the product of their lengths and take the inverse cosine to obtain their separation. The result discards the sense of rotation. For an oriented angle in the plane, use the signed cross-product component and dot product as the two arguments to `atan2`.
 
@@ -158,7 +150,7 @@ For two nonzero vectors with a common origin, divide the dot product by the prod
 
 `math.atan(x)`
 
-Return the inverse tangent in [−π/2, π/2].
+Return the arc tangent of `x` in radians. The result is between `-pi/2` and `pi/2`.
 
 For a finite real argument the mathematical inverse tangent lies strictly between the endpoints. The result of `math.atan(1)` approximates π/4 and `math.atan(-1)` has the opposite sign. A slope alone gives the same value for opposite directions. Use `atan2` to distinguish them when both components are available.
 
@@ -166,7 +158,7 @@ For a finite real argument the mathematical inverse tangent lies strictly betwee
 
 `math.atan2(y, x)`
 
-Return the signed angle from the positive x-axis to (x, y). The signs of both arguments determine the quadrant. Supply the vertical component first. `math.atan2(1, 0)` is approximately π/2, so no division by the horizontal component is needed. The points `(1, 1)` and `(-1, -1)` have the same slope but their directions differ by π.
+Return the signed angle from the positive x-axis to the vector `(x, y)` in radians, between `-pi` and `pi`. The signs of both inputs determine the quadrant. For example, `atan(1)` and `atan2(1, 1)` both give `pi/4`, but `atan2(-1, -1)` gives `-3*pi/4`. The vertical component comes first. No slope calculation is needed when the horizontal component is zero.
 
 ```python
 import math
@@ -184,7 +176,7 @@ print(round(angle * 180 / math.pi))  # 135
 
 For a compass-like display whose values must be nonnegative, convert to degrees and reduce the result with `degrees % 360`. Under this convention −90 becomes 270. Reducing with `math.fmod` would retain the negative sign.
 
-The direction is undefined when both arguments vanish. On the Graph 35+E II with OS 3.50, `math.atan2(0, 0)` raises `ValueError`. Before computing a direction, `if x or y:` excludes the zero vector.
+A zero vector has no direction. Test `if x or y:` before computing an angle to avoid a `ValueError` from `math.atan2(0, 0)`.
 
 This function calculates the oriented angle from a plane vector `(a, b)` to `(c, d)`. The determinant `a*d - b*c` gives the sense of rotation and the dot product `a*c + b*d` distinguishes acute from obtuse angles. Both contain the same length factor, so the vectors need no separate normalization.
 
@@ -247,7 +239,7 @@ print(abs(math.tanh(x) - s/c) < 0.0001)
 
 Floating-point approximation of π.
 
-A full turn is `2 * math.pi` radians. Use `r * 180 / math.pi` for radians to degrees and `d * math.pi / 180` for the reverse conversion. The trigonometric functions in `math` use radians. The turning functions of `turtle` on Graph 35+E II use degrees.
+A full turn is `2 * math.pi` radians. Use `r * 180 / math.pi` for radians to degrees and `d * math.pi / 180` for the reverse conversion. The trigonometric functions in `math` use radians. The turning functions of `turtle` use degrees.
 
 <a id="api-math.e"></a>
 
@@ -265,7 +257,7 @@ print(round(math.e * 1000))   # 2718
 
 ## Domains and errors
 
-The following results are for the fx-9860GIII 3.50. The mathematical domain of a function and the range of representable floating-point results impose separate limits. Check the arguments before deciding how to handle the size of a result.
+Both a function’s domain and the range of representable floating-point numbers limit a computation. For instance, `exp(1000)` is mathematically defined, but its result exceeds the largest representable finite float.
 
 | Call | Exception | Reason |
 | --- | --- | --- |

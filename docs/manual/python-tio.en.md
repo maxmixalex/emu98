@@ -1,49 +1,82 @@
 # 8. Input and output
 
-There are at least two ways to display a number. We can let the interpreter echo it at the prompt, or call `print` in a program. A table requires a few more decisions, such as the width of a column, how many decimal places to show and what to do when a number no longer fits. Input poses the reverse problem of finding numbers and units in a string of characters.
+In interactive mode the interpreter displays expression values. Programs commonly use `print` to write several items with a separator and line ending. For control over field width, alignment or the number of decimal places, construct a string with `str.format` first.
 
 <a id="section-1"></a>
 
-## 8.1. Two representations of a string
+## 8.1. str and repr
 
-```text
->>> line = "east\nnorth"
->>> line
-'east\nnorth'
->>> print(line)
-east
-north
->>> len(line)
-10
+The `str()` function produces a human-readable string. The `repr()` function produces a representation of the object. For many numeric objects they give the same result. On a string, `str` returns the string itself while `repr` includes quotation marks and any necessary escapes.
+
+```pycon
+>>> s = 'Hello, world.'
+>>> print(str(s))
+Hello, world.
+>>> print(repr(s))
+'Hello, world.'
+>>> str(1/7) == repr(1/7)
+True
+>>> print(repr("A\nB"))
+'A\nB'
 ```
 
-There are ten characters in `line`. The newline in the middle is one character, written with two characters, `\n`, in the literal. The SHELL echoes the quotes and backslash so that you can see what the string contains. The `print` function writes the newline itself, putting the second word on another line.
+A printed list or tuple shows the representation of each element. This distinguishes the string `"42"` from the integer `42` and reveals leading and trailing spaces.
 
-Both representations are available in a program. Use `str(x)` for a string suitable for display, or `repr(x)` for a representation of the object. When two words look alike but compare unequal, `print(repr(word))` often reveals a stray space.
+```pycon
+>>> print("42", 42)
+42 42
+>>> print(["42", 42, " A "])
+['42', 42, ' A ']
+```
 
 <a id="section-2"></a>
 
-## 8.2. Arranging the output
+## 8.2. Formatting output
 
-The `print` function inserts a space between arguments and a newline at the end. The keyword arguments `sep` and `end` let us substitute other strings. To control the width and precision of numbers, use the `format` method of a string.
+Braces and the characters between them form a replacement field. The `str.format` method replaces each field with the formatted value of an argument. A number inside the braces identifies a positional argument by index. With no numbers, the fields consume positional arguments from left to right.
 
-```python
-print("n", "n*n", "1/n", sep="   ")
-for n in [1, 2, 4, 8, 16]:
-    print("{:2d} {:4d} {:6.3f}".format(n, n*n, 1/n))
+```pycon
+>>> print('{0} and {1}'.format('spam', 'eggs'))
+spam and eggs
+>>> print('{1} and {0}'.format('spam', 'eggs'))
+eggs and spam
 ```
 
-Braces mark places where values are to be inserted. The `2d` in the first field requests a decimal integer in at least two positions. The second field reserves four positions for its square. The `6.3f` in the third requests at least six positions for the number, with exactly three digits after the decimal point. The point and a minus sign each take a position.
+A minimum width after the colon is useful for aligning columns. This program prints integers, their squares and their cubes. The format code `d` denotes a decimal integer.
 
-The width is a minimum. The expression `"{:2d}".format(100)` still produces all of `"100"`, shifting later columns one position to the right. If a row is too wide, move units to the heading or put a long label on a line of its own. There is no need to round the underlying value to the displayed precision.
+```python
+for x in range(1, 11):
+    print("{0:2d} {1:3d} {2:4d}".format(x, x*x, x*x*x))
+```
 
-Units in column headings are valuable on a display with room for only a few items per line. Changing a period column from seconds to milliseconds lets `1.005` appear as the integer `1005`. A conversion needed only for display can wait until the line is formatted while the stored data keep their original units.
+```text
+ 1   1    1
+ 2   4    8
+ 3   9   27
+ 4  16   64
+ 5  25  125
+ 6  36  216
+ 7  49  343
+ 8  64  512
+ 9  81  729
+10 100 1000
+```
+
+A value wider than the field is displayed in full. The specification `.3f` requests three decimal places, while `02d` requests a decimal integer with a minimum width of two and leading zeros. Outside a field, `{{` and `}}` stand for single braces. See [Format specifications](python-12-methods.en.md#section-8).
+
+```pycon
+>>> import math
+>>> print("{:.3f}".format(math.pi))
+3.142
+>>> print("{:02d}:{:02d}".format(6, 7))
+06:07
+```
 
 <a id="section-3"></a>
 
-## 8.3. Reading numbers from the keyboard
+## 8.3. Reading keyboard input
 
-The function `input` displays a prompt, waits for [[key:EXE]] and returns a string. The three characters in `025` could be a station identifier or the number 25. It is up to the program to decide. Keep the identifier as a string to preserve its leading zero.
+The `input` function displays a prompt, reads a line submitted with [[key:EXE]] and returns the string without its line ending. Keeping a station identifier such as `025` as a string preserves the leading zero. Convert the height to an integer for arithmetic.
 
 ```python
 station = input("Station? ")
@@ -51,18 +84,36 @@ height = int(input("Height mm? "))
 print(station, "{:.3f} m".format(height / 1000))
 ```
 
-On the fx-9860GIII 3.50, a prompt exceeding 16 characters is displayed as its first 15 characters followed by `~`. Use `print` for a longer explanation and keep just the name and units in the prompt. To read two numbers together, `"14  28".split()` treats consecutive whitespace as one separator. After unpacking the result with `x, y = text.split()`, convert each string to a number.
+A single line can contain several fields. The call `split(",")` separates fields at commas. This code expects exactly two integers, such as `14,28`. An incorrect field count or a failed integer conversion raises `ValueError`.
+
+```python
+x, y = input("x,y? ").split(",")
+print(int(x) + int(y))
+```
 
 <a id="section-4"></a>
 
-## 8.4. Getting data from a file
+## 8.4. Reading data from a module
 
-Desktop Python programs often use `open` to obtain a file object. The usual file stream interface is unavailable here. A table of constants that must survive between runs can be written as a module. This listing includes both the table and the loop that uses it.
+The calculator's `open` does not provide desktop Python's regular file stream interface. A fixed data set needed across runs can be stored as a Python module. Save the following definition as `levels.py`.
 
 ```python
 sites = [("025", 780), ("026", 912), ("031", 568)]
-for name, height in sites:
-    print(name, height)
 ```
 
-Put the first line in `levels.py` and replace it here with `from levels import sites` to share the table between programs. Appending to the list at run time changes the object in this session only. To make a new entry available on a subsequent run, edit and save the source file.
+Place the following program in the same directory as `levels.py`. Each iteration unpacks a record into a station identifier and a height. The second column gives the height in metres.
+
+```python
+from levels import sites
+
+for name, height in sites:
+    print(name, "{:.3f}".format(height / 1000))
+```
+
+```text
+025 0.780
+026 0.912
+031 0.568
+```
+
+Changing `sites` at run time affects only the list in memory. To persist a change, edit and save the module source. Importing a module executes its top-level statements, so this technique is appropriate for data supplied with the program.

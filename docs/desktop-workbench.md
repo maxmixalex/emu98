@@ -103,7 +103,7 @@ action and source line. The adjacent stop button cancels queued taps and release
 pausing emulation. Pausing the guest also stops the macro. During playback
 a light gray overlay covers the keypad and Emu98 ignores manual calculator keys.
 To allow manual input, clear **Disable calculator input during macro playback**
-under **Preferences → Keyboard macros**. Switching applications releases
+under **Preferences → Keyboard → Keyboard macros**. Switching applications releases
 manual keys without cancelling the macro. **Save screenshot** captures the
 current LCD before opening the file picker and leaves playback running.
 
@@ -118,8 +118,8 @@ and skipped instructions. Use the arrow beside a condition, case or subroutine
 to expand or collapse it. Repeated operations show the time of their first
 execution in guest milliseconds and an execution count. The preview stops after 4,096
 operations. Double-click a row to jump to that line.
-Switching back to the preview reveals the line under the cursor. In **Preferences →
-Keyboard macros**, select **Show skin keys in macro preview** to see the
+Switching back to the preview reveals the line under the cursor. In
+**Preferences → Keyboard → Keyboard macros**, select **Show skin keys in macro preview** to see the
 corresponding keycaps from the current skin. Turn it off to use text labels.
 
 Use **Save as** on the editor toolbar to copy a read-only built-in before
@@ -261,7 +261,7 @@ the end of the program. Breakpoints in subprograms remain active.
 
 ### Editor preferences and language services
 
-The gear on either editor toolbar opens **Settings → Editor**.
+The gear on either editor toolbar opens **Preferences → Editor**.
 Select a separate theme for CASIO BASIC, E98MACRO BASIC and CASIO Python.
 **OK** applies the choices to open editors. **Cancel** leaves the selections
 unchanged.
@@ -514,13 +514,26 @@ not start a console window. Use `emu98-cli.exe` for console and scripted use.
 
 ### Appearance and scaling
 
-**Preferences → General** groups layout, keyboard shortcuts, rotation, clock
-speed and the disassembly follow mode. Separate the LCD and keypad to choose
-their rotations independently. **Appearance** groups the calculator skin,
-LCD palette, backlight and battery settings. The battery controls operate on
-the loaded calculator, just like the battery command in the emulation menu.
+Open **File → Preferences…** or use the gear on the main toolbar.
 
-Under **Appearance → Scaling**, compare the current LCD and font glyphs.
+| Tab | Controls |
+| --- | --- |
+| General | Language, startup, window layout, rotation and status bar |
+| Emulation | Clock speed, transfer acceleration and battery |
+| Appearance | Skin, LCD colors, backlight, scaling and GIF recording |
+| Keyboard | Shortcut set, macro playback and preview |
+| Storage | File list refresh, size units, filename encoding and personal data |
+| Debug | Follow PC in disassembly and minimum log level |
+| Editor | Editor color schemes and inline Python type hints |
+
+In **General → Main window**, separate the LCD and keypad to choose their
+rotations independently. **Emulation → Battery** controls the loaded
+calculator, just like **Emulation → Battery…** on the menu bar.
+
+Under **Appearance → Scaling**, compare the LCD and BASIC glyphs at 1×,
+1.5× and 2× side by side. Changing the filter updates all three previews.
+A sample graph appears when the LCD is blank. If the ROM font is unavailable,
+the preview uses a built-in set of digits.
 Sharp pixels is the default. Nearest neighbor samples a single source
 pixel. Pixel coverage, Sharp pixels and Smoothstep vary how a pixel boundary
 blends at fractional scales. Scale2x and Scale3x reconstruct diagonals.
@@ -547,8 +560,8 @@ QSettings stores the selection and backlight preference, not the palette payload
 selected scheme’s solid backlight color independently of palette selection.
 The old Blue backlight preset is migrated to the previous palette with the
 backlight enabled. This is presentation only: the original guest key events
-still pass to the calculator. Raw LCD data remains unchanged. Display controls
-are in View rather than duplicated in Preferences.
+still pass to the calculator. Raw LCD data remains unchanged. You can also set
+the LCD colors and backlight in **Preferences → Appearance → Calculator**.
 
 ### Personalization resource libraries (0.2.1 migration)
 
@@ -564,7 +577,7 @@ CSS color variables; legacy template packages remain supported.
 Native QSettings remains the preferences/history store. On Linux, the personal
 `data/` tree is beside the native configuration file; on Windows and macOS it
 is under Qt's application configuration directory, since their native settings
-need not be a file in that directory. **Preferences → Personalization** shows
+need not be a file in that directory. **Preferences → Storage → Personal data directory** shows
 the actual location and opens it. Existing valid LCD and layout entries migrate
 out of QSettings. Previously imported skin files are copied, not deleted;
 saved selections are updated to the managed copy when migration succeeds.
@@ -600,7 +613,7 @@ restore their original Qt dock state, geometry and extra memory views.
 
 ### Interface language
 
-Use **Settings → Language** to choose English, Español, Deutsch, Français,
+Use **Preferences → General → Language** to choose English, Español, Deutsch, Français,
 Português, 简体中文, or 日本語. Existing main windows update immediately without resetting their sessions.
 New dialogs use the active language. Existing diagnostic log messages and host-native dialogs are not translated retroactively. The initial language
 follows a supported host locale, otherwise English. This localizes Emu98's own
@@ -632,7 +645,8 @@ serial number on the case.
 Unknown OS versions can be opened; internal compatibility gates for native
 storage and Bfile remain separate. The CLI retains detailed ROM identification
 for research. The most recently closed valid ROM is reopened on startup by
-default; disable this under Settings. This is a cold boot, not automatic
+default. Clear **Reopen last ROM on startup** in **Preferences → General**
+to disable it. This is a cold boot, not automatic
 save-state recovery. A missing file falls back to the welcome page.
 
 The setup interaction is inspired by CEmu's [ROM selection](https://github.com/CE-Programming/CEmu/blob/master/gui/qt/romselection.cpp)
@@ -756,12 +770,13 @@ Import still accepts only the
 supported G1A/G1L/G1N formats and existing size limits. Import into a directory
 validates file contents and persistence but does not guarantee that an add-in
 stored outside the root appears in the original OS application menu.
-Settings > Status bar selects processor, profile, ROM filename, firmware,
-PC, cycles and speed. The profile is a candidate family, not a verified retail
+In **Preferences → General → Status bar**, select the processor, profile,
+ROM filename, firmware, PC, cycles, speed and battery fields. Drag the rows
+to reorder them. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
 **Tools → Record LCD GIF** captures the logical 128 × 64 display at 10 fps
-by default. Set the rate and output scale in recording preferences. The
+by default. Set the rate and output scale in **Preferences → Appearance → Recording**. The
 status bar shows elapsed seconds and the number of distinct frames that
 still fit. Repeated frames extend the duration of the previous frame. Stop
 recording from the same action. Capture stops at five minutes, 3000 distinct

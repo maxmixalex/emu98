@@ -1,12 +1,6 @@
 # 伪随机数 random
 
-本模块的函数共享一个生成器状态。在同一实现上，设定同一初始状态并按相同顺序调用各函数，可以重现一组样本。先执行 `import random`。本页所列函数按位置接收参数。需要重复试验时，先选定种子，再进行抽样。
-
-| 分类 | 条目 |
-| --- | --- |
-| 生成器状态 | [seed](python-13-random.zh_CN.md#api-random.seed) · [getrandbits](python-13-random.zh_CN.md#api-random.getrandbits) |
-| 整数和序列 | [randrange](python-13-random.zh_CN.md#api-random.randrange) · [randint](python-13-random.zh_CN.md#api-random.randint) · [choice](python-13-random.zh_CN.md#api-random.choice) |
-| 实值分布 | [random](python-13-random.zh_CN.md#api-random.random) · [uniform](python-13-random.zh_CN.md#api-random.uniform) |
+本模块实现了各种分布的伪随机数生成器。对于整数，可从一个范围内均匀选取。对于序列，可随机选取一个元素。对于实数，可从给定区间内均匀取样。以下函数通过 `import random` 导入模块后使用，均按位置接收实参，并共享同一个生成器状态。
 
 <a id="section-1"></a>
 
@@ -16,7 +10,7 @@
 
 `random.seed(n)`
 
-用整数 n 初始化生成器。在此实现中必须提供 n，省略时引发 `TypeError`。返回 `None`。在循环内反复使用同一种子，会反复取得同一个序列的首项。要生成一组可以重现的不同抽样结果，应在循环开始前调用一次。
+用整数 `n` 初始化随机数生成器并返回 `None`。`n` 为必需参数。在同一实现上，重用同一种子并按相同顺序调用生成器可以重现一组样本。应在抽样开始前设定种子。在循环内反复设置相同种子只会重复产生序列的首项。
 
 ```python
 import random
@@ -61,13 +55,13 @@ print([n >> i & 1 for i in range(3)])
 
 `random.randint(a, b)`
 
-随机返回整数 n，满足 `a <= n <= b`。两个端点都可能取到。若 `a == b`，结果就是该整数。例如，`random.randint(4, 4)` 总是得到 4。模拟一枚普通六面骰子时用 `random.randint(1, 6)`，等价的区间写法为 `random.randrange(1, 7)`。
+返回随机整数 `N` 满足 `a <= N <= b`。相当于 `randrange(a, b + 1)`。两个端点都可能取到。若 `a == b`，结果就是该整数。模拟一枚普通六面骰子可用 `random.randint(1, 6)`。
 
 <a id="api-random.choice"></a>
 
 `random.choice(seq)`
 
-从非空序列中返回一项。传入空序列引发 `IndexError`。函数选取序列中的一个位置并返回该位置上的元素，原序列保持不变。例如，从 `['A', 'A', 'B']` 中抽取时，有两个位置对应 `'A'`。若只关心不同的取值，须先去除重复项。
+从非空序列 `seq` 返回一个随机元素。如果 `seq` 为空，则引发 `IndexError`。函数选取序列中的一个位置并返回该位置上的元素。原序列保持不变。例如，从 `['A', 'A', 'B']` 中抽取时，有两个位置对应 `'A'`，因此抽到 `'A'` 的概率为 2/3。
 
 当各个结果的权重为整数时，可以在总区间内抽取一个下标，再与各项的累计上界比较。若权重依次为 2、3、1，则下标 0 和 1 对应第一项，2 至 4 对应第二项，5 对应第三项。无须按权重重复存储各个元素。
 
@@ -96,22 +90,22 @@ print([choose() for i in range(6)])
 
 `random.random()`
 
-返回区间 [0, 1) 内的浮点数。可用 `random.random() < p` 模拟概率为 p 的事件，其中 `0 <= p <= 1`。用严格小于号可以保证 p 等于 0 时事件不发生，p 等于 1 时必然发生。
+返回 `0.0 <= X < 1.0` 范围内的下一个随机浮点数。用 `random.random() < p` 模拟概率为 `p` 的事件，其中 `0 <= p <= 1`。严格小于号使 `p` 为 0 时事件不发生，为 1 时必然发生。
 
 <a id="api-random.uniform"></a>
 
 `random.uniform(a, b)`
 
-返回 a 与 b 之间均匀分布的浮点数。舍入会影响端点是否可取。
+返回 `a` 与 `b` 之间均匀分布的随机浮点数。计算 `a + (b - a) * random()` 时的浮点舍入会影响结果能否取到端点 `b`。
 
 例如，在测量值 x 上叠加幅度不超过 0.5 的均匀扰动，可用 `x + random.uniform(-0.5, 0.5)`。若需要等可能的整数，应直接用 `randint`。将实数四舍五入到相邻整数时，两端的区间通常只有中间区间的一半宽。
 
 ```python
 import random
-random.seed(42)
-a = [random.randint(1, 6) for i in range(4)]
-random.seed(42)
-print(a == [random.randint(1, 6) for i in range(4)])  # True
+
+values = [12, 15, 14]
+for x in values:
+    print(x + random.uniform(-0.5, 0.5))
 ```
 
 <a id="section-4"></a>

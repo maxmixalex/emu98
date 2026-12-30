@@ -1,77 +1,127 @@
 # 5. Defining functions
 
-We now have a short program for averaging readings. To handle the morning and afternoon separately we could copy those lines twice, but a change in the averaging rule would have to be made in both places. Give the operation a name and decide what it takes and what it returns. We can then call it as often as we call a built-in function.
+A function definition associates a group of statements with a parameter list. Turning the [loop from the first chapter](python-intro.en.md#section-4) into a function lets the caller supply the upper bound. The function can print the terms directly or return them as a list.
 
 <a id="section-1"></a>
 
 ## 5.1. Parameters, arguments and return values
 
-```python
-def mean(data):
-    if data:
-        return sum(data) / len(data)
-    return None
+The keyword `def` introduces a function definition, followed by the function name and the parenthesized list of parameters. The indented statements on the following lines form the body. Executing the definition binds the name to the function object. The body runs when the function is called.
 
-morning = [1010, 945, 1020]
-afternoon = [970, 1000]
-print(mean(morning))
-print(mean(afternoon))
+```python
+def fib(n):
+    a, b = 0, 1
+    while a < n:
+        print(a, end=" ")
+        a, b = b, a + b
+    print()
+
+fib(100)
 ```
 
-The function name follows `def`. The name `data` in parentheses is a parameter standing for an object to be supplied at each call. Executing the definition creates the function. Only at `mean(morning)` does it receive the list denoted by the argument `morning`. The name `data` is local to the call. Another call has its own `data`, which can denote a different object entirely.
+```text
+0 1 1 2 3 5 8 13 21 34 55 89
+```
 
-A `return` ends the current call. The expression after it supplies the value of the call. We use `None` for the mean of an empty list, which is undefined. Falling off the end of a function also returns `None`. To distinguish a missing result from a mean of zero, write `if result is not None:`.
+In the call `fib(100)`, the argument `100` is bound to the parameter `n`. The names `n`, `a` and `b` are local to the function. Each call has its own local namespace. The keyword argument `end=" "` makes `print` write a space after each term. The final `print()` writes a newline.
+
+A `return` statement ends the call and supplies a return value. A bare `return` returns `None`. Reaching the end of a function, as `fib` does, also returns `None`. To use the terms in further calculations, return a list instead.
+
+```python
+def fib2(n):
+    result = []
+    a, b = 0, 1
+    while a < n:
+        result.append(a)
+        a, b = b, a + b
+    return result
+
+terms = fib2(100)
+print(terms)
+print(sum(terms))
+```
+
+The statement `result.append(a)` calls a method of the list object `result`. When the function returns, the caller refers to that list as `terms`. If `n` is zero or negative the loop body never runs and the return value is an empty list.
 
 <a id="section-2"></a>
 
 ## 5.2. Default values and keyword arguments
 
-Suppose we are usually interested in readings between 950 and 1050 milliseconds. The definition can supply these limits, leaving the caller free to override either of them.
+A default value allows the caller to omit an argument. This function asks whether to proceed. If the response is neither affirmative nor negative, it repeats the question and raises `ValueError` when the retries run out.
 
 ```python
-def mean(data, low=950, high=1050):
-    total = count = 0
-    for x in data:
-        if low <= x <= high:
-            total += x
-            count += 1
-    if count:
-        return total / count
+def ask_ok(prompt, retries=4, reminder="Try again"):
+    while True:
+        reply = input(prompt)
+        if reply in ("1", "y", "yes"):
+            return True
+        if reply in ("0", "n", "no"):
+            return False
+        retries -= 1
+        if retries < 0:
+            raise ValueError("invalid reply")
+        print(reminder)
 
-values = [1010, 945, 1020, 970]
-print(mean(values))
-print(mean(values, high=1000))
-print(mean(values, 1, 10))
+if ask_ok("Continue? ", reminder="1=yes, 0=no"):
+    print("Continuing")
 ```
 
-The first call uses both defaults, giving a mean of 1000 milliseconds. The second supplies `high` by name and keeps the default for `low`. Only 970 qualifies. In the third call the bounds are given by position. No value falls in that interval, so the function reaches the end of its body. Positional arguments come before keyword arguments and a parameter can receive only one value.
+The parameter `prompt` is required. The call `ask_ok("Continue? ")` uses both defaults. The call `ask_ok("Continue? ", 2)` sets the retry count by position. The example sets `reminder` by keyword and keeps the default of four retries. Positional arguments precede keyword arguments. A parameter can receive a value only once in a call.
+
+Default expressions are evaluated when the function definition executes. The following program therefore prints `5`.
+
+```python
+i = 5
+
+def f(arg=i):
+    print(arg)
+
+i = 6
+f()
+```
 
 <a id="section-3"></a>
 
-## 5.3. Changing an argument
+## 5.3. Mutable default values
 
-Reassigning a parameter leaves the caller’s variable alone. When the caller and the function share a list, however, both see changes to the list itself. This function appends a reading to an existing collection or starts a new one.
+A default value is evaluated only once. If it is a mutable object such as a list, dictionary or class instance, successive calls can modify the same object. This function accumulates the values passed to it.
 
 ```python
-def record(value, series=None):
-    if series is None:
-        series = []
-    series.append(value)
-    return series
+def f(a, L=[]):
+    L.append(a)
+    return L
 
-east = record(12)
-record(14, east)
-west = record(9)
-print(east, west)
+print(f(1))
+print(f(2))
+print(f(3))
 ```
 
-This prints `[12, 14] [9]`. A default of `series=[]` would create a list just once, when the definition runs. Every call omitting `series` would use that same list, complete with previous readings. By creating it in the body we get a distinct object each time a new list is needed.
+```text
+[1]
+[1, 2]
+[1, 2, 3]
+```
+
+To create a separate list on each call that omits the argument, use `None` as the default and create a list inside the function. Passing a list explicitly still lets `append` modify the supplied object.
+
+```python
+def f(a, L=None):
+    if L is None:
+        L = []
+    L.append(a)
+    return L
+
+print(f(1), f(2))
+values = [1, 2]
+f(3, values)
+print(values)
+```
 
 <a id="section-4"></a>
 
-## 5.4. Passing functions as arguments
+## 5.4. Function objects and lambda expressions
 
-Sorting presents a small problem. Our records contain both a place and a temperature. Which field should determine the order? The built-in function `sorted` accepts an argument called `key`. Its value is a function that extracts the part of a record to compare.
+Functions can be assigned to other names and passed as arguments to other functions. The `key` argument of the built-in `sorted` accepts a function that extracts a comparison key from each item before sorting.
 
 ```python
 def temperature(row):
@@ -82,13 +132,31 @@ print(sorted(rows, key=temperature))
 print(sorted(rows, key=lambda row: row[0]))
 ```
 
-The expression `key=temperature` passes the function itself. Writing `temperature(rows[0])` would give just the first temperature. The second sort uses `lambda` to make a small function consisting of one expression, this time sorting by place. A lambda follows the usual rules of name lookup. A calculation that is involved or used elsewhere is often clearer in its own `def` statement.
+The argument `key=temperature` passes the function itself and sorts by temperature. The second call creates an anonymous function with `lambda` and sorts by name. A `lambda` body consists of a single expression. Like a regular function, it can refer to names in an enclosing scope.
+
+```python
+def make_incrementor(n):
+    return lambda x: x + n
+
+f = make_incrementor(42)
+print(f(0), f(1))
+```
+
+The returned function retains the binding of `n`, so the two calls return `42` and `43`.
 
 <a id="section-5"></a>
 
-## 5.5. Passing a collection of arguments
+## 5.5. Collecting and unpacking arguments
 
-When the number of arguments varies, a parameter with `*` can collect the remaining positional arguments. At a call, `*` in front of a sequence does the reverse and unpacks it.
+In a definition, `*args` collects remaining positional arguments into a tuple and `**kwargs` collects unmatched keyword arguments into a dictionary. In a call, `*` before an iterable unpacks its items into separate positional arguments.
+
+```pycon
+>>> list(range(3, 6))
+[3, 4, 5]
+>>> args = [3, 6]
+>>> list(range(*args))
+[3, 4, 5]
+```
 
 ```python
 def span(first, *rest):
@@ -100,4 +168,4 @@ samples = [12, 14, 10, 11]
 print(span(*samples))
 ```
 
-In the first call `rest` is the tuple `(3, 12)`. The second call means `span(12, 14, 10, 11)`. Listing the first parameter separately requires at least one value, giving `min` and `max` something to work on. See [function definitions and calls](python-08-functions.en.md) for the full binding rules.
+In the first call, `rest` is the tuple `(3, 12)`. The second is equivalent to `span(12, 14, 10, 11)`. Listing the first parameter separately requires at least one argument. A dictionary can be unpacked into keyword arguments with `**`. See [Function definitions and calls](python-08-functions.en.md) for binding rules.

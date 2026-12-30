@@ -16,7 +16,9 @@ def name(parameters):
     suite
 ```
 
-Executing def creates a function and binds it to name. Defaults are evaluated now. The body runs on a call. Nested functions can retain [enclosing bindings](python-04-scope.en.md).
+A function definition is an executable statement. Its execution binds the function name in the current local namespace to a function object. The object holds a reference to the current global namespace for use when called. Nested functions can also retain [enclosing bindings](python-04-scope.en.md).
+
+Default argument values are evaluated when the definition executes. The function body executes only when the function is called.
 
 | Parameter | Binding |
 | --- | --- |
@@ -50,9 +52,7 @@ pair = (4, 3)
 print(scale(4), scale(factor=3, x=4), scale(*pair))
 ```
 
-Output is `8 12 12`. At the call site `*pair` unpacks an iterable and `**mapping` supplies keyword arguments. Missing, repeated or excess arguments raise TypeError. Some firmware built-ins accept only positional arguments.
-
-**Default objects**　`def f(items=[]):` shares a list between calls. For a fresh list use `items=None` and create the list inside the function under `if items is None:`.
+The output is `8 12 12`. The form `*pair` unpacks an iterable and `**mapping` supplies keyword arguments by key. Missing required arguments, multiple values for one parameter or excess arguments raise `TypeError`. Some built-in functions accept only positional arguments.
 
 Argument expressions are evaluated before the call. Positional arguments fill parameter slots in order. Keywords identify parameters by name. An optional parameter left unbound takes its default. The following calls use the definition of `scale` above.
 
@@ -91,7 +91,7 @@ print(calibrate(3, **options))  # 7
 
 `calibrate(3, 2)` passes 2 positionally. It cannot bind `scale` and raises `TypeError`. `calibrate(3, scale=2, **options)` supplies two values for `scale` and also fails at call time.
 
-**OS 3.50 syntax restrictions**　Function definitions reject the positional-only marker `/`. A call can contain at most one `*expr` and one `**expr`. Both `f(*a, *b)` and `f(**a, **b)` raise `SyntaxError` at compilation. For the first case, combine the positional arguments into one list and unpack that list.
+The positional-only marker `/` is unavailable in parameter lists. An argument list accepts at most one `*expr` and one `**expr`. Both `f(*a, *b)` and `f(**a, **b)` raise `SyntaxError`. Combine sequences before unpacking them with a single `*`.
 
 The argument expressions are evaluated before execution of the function body. If parameter binding subsequently fails, earlier evaluations and their side effects remain in effect. This call supplies the first positional argument for `x` and then supplies another value for `x` by keyword.
 
@@ -148,15 +148,15 @@ def difference(f, a, b):
 print(difference(lambda x: x*x, 2, 5))  # 21
 ```
 
-A conditional expression is allowed. For a body containing assignments, loops or several `return` statements, use `def`.
-
 The body of a `lambda` is an expression. A conditional expression in it can select between two return values. The condition in `lambda x: x if x >= 0 else -x` is evaluated at every call. In `(lambda x: x) if keep else (lambda x: -x)` the choice of function is made when the whole expression is evaluated. Subsequent changes to `keep` leave the previously selected function object unchanged.
 
 <a id="section-5"></a>
 
 ## 8.7.5. Default values and variable argument lists
 
-Default expressions are evaluated when the definition is executed. A mutable default is shared between calls. `*args` collects excess positional arguments into a tuple. `**kwargs` collects the remaining named arguments into a dictionary. Parameters following a lone `*` require a keyword. The newer `/` parameter separator is rejected.
+Default expressions are evaluated once, from left to right, when the function definition executes. Each call uses the same precomputed values. Mutating a default object in one call can therefore affect later calls.
+
+`*args` collects excess positional arguments in a tuple. `**kwargs` collects remaining keyword arguments in a dictionary. Parameters following a bare `*` are keyword-only.
 
 ```python
 def add_item(item, *, items=None):
@@ -235,7 +235,7 @@ A suspended `yield` expression can also receive a value. `next` resumes the susp
 
 ## 8.7.7. Decorators
 
-Decorator expressions are evaluated at definition time. With `@f` on `g`, the function object is passed to `f` and its result bound to `g`. Multiple decorators apply from the one nearest the definition outwards. See [Annotations](python-16-types.en.md).
+A function definition can have one or more decorators. A decorator expression is evaluated in the scope containing the definition and must yield a callable. The decorator is called with the function object as its sole argument. The return value is bound to the function name. Multiple decorators nest, with the one nearest the definition called first. See [Type annotations](python-16-types.en.md) for parameter and return annotations.
 
 ```python
 def twice(f):

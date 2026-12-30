@@ -43,7 +43,7 @@ This scaling reduces the risk of overflow in the intermediate squares. The final
 
 For a numerical experiment, seed the random generator once and compare a computed quantity with a known bound. A random point inside the square `[-1, 1]` by `[-1, 1]` has distance at most `sqrt(2)` from its center. To count points inside the inscribed unit circle, compare the squared distance with 1. This avoids evaluating the square root on each pass.
 
-For two observations use the change in each coordinate for `x` and `y`. When both are zero, the distance remains zero but there is no unique direction. The call `math.atan2(0, 0)` raises `ValueError` on fx-9860GIII OS 3.50. To record a direction as degrees within one turn, reduce negative angles with `angle % 360` after conversion.
+For two observations, let `x` and `y` be the changes in coordinates. Then `distance` is the magnitude of the displacement. If both are zero, the distance is zero and the direction is undefined. Use `if x or y:` before computing a direction. To express negative angles as positive angles within one revolution, use `angle % 360`.
 
 Random numbers can also be used for numerical estimation. For uniform points in the unit square `[0, 1] × [0, 1]`, the region satisfying `x*x + y*y <= 1` is a quarter of the unit circle. Each point is needed only until its membership in this region has been decided.
 
@@ -71,18 +71,5 @@ The typical error of this estimator scales as the reciprocal of the square root 
 ## Modules
 
 - [Mathematical functions (math)](python-13-math.en.md)
-  - [Number-theoretic and representation functions](python-13-math.en.md#section-1)
-  - [Power and logarithmic functions](python-13-math.en.md#section-2)
-  - [Trigonometric functions](python-13-math.en.md#section-3)
-  - [Hyperbolic functions](python-13-math.en.md#section-4)
-  - [Constants](python-13-math.en.md#section-5)
-  - [Domains and errors](python-13-math.en.md#section-6)
-  - [Resolving a vector into components](python-13-math.en.md#section-7)
 
 - [Pseudo-random numbers (random)](python-13-random.en.md)
-  - [Generator state](python-13-random.en.md#section-1)
-  - [Integers and sequences](python-13-random.en.md#section-2)
-  - [Real-valued distributions](python-13-random.en.md#section-3)
-  - [Common intervals](python-13-random.en.md#section-4)
-  - [Sampling without replacement](python-13-random.en.md#section-5)
-  - [Counting outcomes](python-13-random.en.md#section-6)

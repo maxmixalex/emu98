@@ -35,7 +35,7 @@ print(inside == len(values))  # False
 
 `None`
 
-表示缺少结果的单例对象。函数执行到末尾或执行不带表达式的 `return` 时返回此对象。`None` 的真值为假。检查返回值时，`is None` 可以区分没有结果和结果为零的情形。
+常用于表示无值的对象。`None` 是其类型的唯一实例。函数执行到末尾或执行不带表达式的 `return` 时返回此对象。`None` 的真值为假。用 `is None` 可以区分没有结果和结果为零的情形。
 
 ```python
 def locate(values, target):
@@ -84,6 +84,6 @@ print(lookup(table, "one", None))   # None
 
 `__debug__`
 
-在 fx-9860GIII OS 3.50 中，该常量为 `True`，给它赋值会引发 `SyntaxError`。解释器执行 [assert](python-06-statements.zh_CN.md#section-5) 语句时会求出测试表达式的值。
+该常量为 `True`，给它赋值会引发 `SyntaxError`。解释器执行 [assert](python-06-statements.zh_CN.md#section-5) 语句时会求出测试表达式的值。
 
 **与桌面 Python 的差异**　计算器未定义 `NotImplemented`。引用该名称会引发 `NameError`。`NotImplementedError` 是可由 `raise` 引发、可由 `except` 捕获的[异常类](python-12-types-exceptions.zh_CN.md#api-NotImplementedError)。

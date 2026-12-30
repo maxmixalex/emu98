@@ -4,7 +4,7 @@
 
 ## Function annotations
 
-The firmware accepts annotations on function parameters and return values. It does not enforce them on calls. The editor sends the current buffer and neighbouring modules to Astral ty. The analyser infers the result from the reachable return expressions if the result annotation is omitted.
+The Python runtime does not enforce function type annotations. Type checkers and editors use annotations to detect call errors and provide code completion. Emu98 uses Astral ty to analyze the current buffer and neighboring modules. When the return annotation is omitted, the analyzer infers the result type from reachable return expressions.
 
 ```python
 def add(x: int, y: int):
@@ -15,7 +15,7 @@ value = add(2, 3)
 
 Both parameters are integers, so the inferred result and the type of `value` are `int`. Under **Preferences → Editor** enable inline types to display both in the source view. Hints occupy no source positions and are excluded from the saved file.
 
-Annotations do not convert arguments. If the caller passes two digit strings to `add`, the expression in the body concatenates them. With one string and one integer the expression raises `TypeError`. Convert inputs where they enter the program so callers and analysis agree on the type.
+Annotations do not convert arguments. A static checker flags `add("2", "3")` for incompatible argument types. Executing the call on the calculator concatenates the strings and returns `"23"`. Calling `add("2", 3)` instead gives `+` two incompatible operands and raises `TypeError` at runtime.
 
 ```python
 def quotient(a: int, b: int):
@@ -34,7 +34,7 @@ There are two normal return paths. Division yields a floating-point value, even 
 
 ## Literal
 
-`typing.Literal[value, …]` narrows a type to a set of values. It belongs to the desktop type checker. The calculator has no `typing` module, so `import typing` raises `ImportError`. The editor can analyse a local stub containing Literal, or use its built-in declarations for `casioplot`.
+`typing.Literal[value, …]` is a special annotation form for defining literal types. It tells a type checker that an object must have one of the specified literal values. The calculator does not supply the `typing` module. The editor understands `Literal` in local stubs and includes such declarations for `casioplot`.
 
 For example, a call to `draw_string` accepts the size names `"small"`, `"medium"` and `"large"`. Completing the argument inserts a string into the source without importing typing.
 
@@ -66,11 +66,11 @@ The size argument follows the color. The tuple `(0, 0, 0)` is one argument and `
 
 ## Runtime boundaries
 
-The variable annotation `count: int = 0` raises `SyntaxError` on OS 3.50 and 3.71. Use `count = 0`. The directive `from __future__ import annotations` requires a module the calculator lacks. Sending a script preserves its source, including import statements.
+The calculator does not support variable annotations. Writing `count: int = 0` raises `SyntaxError`. Write `count = 0` in the program and declare `count: int` in a stub if necessary. The `__future__` module is unavailable.
 
-On fx-9860GIII OS 3.50 a function definition admits annotation expressions without evaluating them or creating `__annotations__` on the function. In `def distance(x: float) -> float:` the occurrences of `float` serve readers and analysis tools. Converting the string `"3.5"` to a number still takes a call to `float` on the execution path.
+A function definition may include parameter and return annotations. The interpreter neither evaluates annotation expressions nor creates an `__annotations__` attribute on the function. In `def distance(x: float) -> float:` the two occurrences of `float` supply information to static analysis tools. Converting the string `"3.5"` to a floating-point number still requires an explicit call to `float`.
 
-This explains why annotating a parameter can work while adding `from typing import Literal` for its declaration causes a failure at startup. The latter is an executable import statement. Put declarations requiring additional typing names in a stub.
+The statement `from typing import Literal` executes at runtime and raises `ImportError` on the calculator. Put imports and declarations needed solely for checking types in a stub.
 
 <a id="section-4"></a>
 

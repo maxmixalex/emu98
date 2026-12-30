@@ -1,14 +1,6 @@
 # 数学函数 math
 
-本模块提供实数数学函数和常量。先执行 `import math`。实数定义域以外的参数可能引发 `ValueError`，例如 `math.sqrt(-1)` 和 `math.log(0)`。以下函数均按位置接收参数。原厂解释器可用的模块见[模块索引](python-modules.zh_CN.md)。
-
-| 分类 | 条目 |
-| --- | --- |
-| 数论与表示 | [ceil](python-13-math.zh_CN.md#api-math.ceil) · [floor](python-13-math.zh_CN.md#api-math.floor) · [fabs](python-13-math.zh_CN.md#api-math.fabs) · [fmod](python-13-math.zh_CN.md#api-math.fmod) · [frexp](python-13-math.zh_CN.md#api-math.frexp) · [ldexp](python-13-math.zh_CN.md#api-math.ldexp) · [modf](python-13-math.zh_CN.md#api-math.modf) |
-| 幂函数与对数函数 | [exp](python-13-math.zh_CN.md#api-math.exp) · [log](python-13-math.zh_CN.md#api-math.log) · [log10](python-13-math.zh_CN.md#api-math.log10) · [pow](python-13-math.zh_CN.md#api-math.pow) · [sqrt](python-13-math.zh_CN.md#api-math.sqrt) |
-| 三角函数 | [sin](python-13-math.zh_CN.md#api-math.sin) · [cos](python-13-math.zh_CN.md#api-math.cos) · [tan](python-13-math.zh_CN.md#api-math.tan) · [asin](python-13-math.zh_CN.md#api-math.asin) · [acos](python-13-math.zh_CN.md#api-math.acos) · [atan](python-13-math.zh_CN.md#api-math.atan) · [atan2](python-13-math.zh_CN.md#api-math.atan2) |
-| 双曲函数 | [sinh](python-13-math.zh_CN.md#api-math.sinh) · [cosh](python-13-math.zh_CN.md#api-math.cosh) · [tanh](python-13-math.zh_CN.md#api-math.tanh) |
-| 常量 | [pi](python-13-math.zh_CN.md#api-math.pi) · [e](python-13-math.zh_CN.md#api-math.e) |
+本模块提供实数数学函数和常量。执行 `import math` 后即可使用。所有函数都按位置接收实参。超出实数定义域的运算，如 `math.sqrt(-1)` 和 `math.log(0)`，会引发 `ValueError`。复数的模可用内置函数 [abs](python-11-builtins.zh_CN.md#api-abs) 计算。
 
 <a id="section-1"></a>
 
@@ -48,7 +40,7 @@ print(-370 % 360)            # 350
 
 `math.frexp(x)`
 
-返回 `(m, e)`，使 `x == m * 2**e`。x 非零时，m 的绝对值在 [0.5, 1) 内。m 为浮点数，e 为整数。例如，`math.frexp(-6)` 得到 `(-0.75, 3)`。
+以 `(m, e)` 对的形式返回 `x` 的尾数和指数。如果 `x` 是有限非零数，则 `m` 是满足 `0.5 <= abs(m) < 1.0` 的浮点数，整数 `e` 使 `x == m * 2**e` 精确成立。例如，`math.frexp(-6)` 得到 `(-0.75, 3)`。
 
 输入为零时返回 `(0.0, 0)`。指数表示二进制尺度，与小数位数无关。例如 8 和 15 的指数均为 4，16 的指数变成 5。正好到达二的整数次幂时，尾数回到 0.5。
 
@@ -62,7 +54,7 @@ print(-370 % 360)            # 350
 
 `math.modf(x)`
 
-按小数部分、整数部分的顺序返回两个浮点数，符号与 x 相同。例如，`math.modf(-2.75)` 为 `(-0.75, -2.0)`。整数部分向零截断。若需要点在单位区间内相对于左端点的位置，改用 `x - math.floor(x)`，此时结果为 `0.25`。
+返回 `x` 的小数和整数部分。两个结果都带有 `x` 的符号并且是浮点数。例如，`math.modf(-2.75)` 为 `(-0.75, -2.0)`。整数部分向零截断。若需要一个数相对于下方整数的偏移量，使用 `x - math.floor(x)`。本例中偏移量为 `0.25`。
 
 ```python
 import math
@@ -82,13 +74,13 @@ print(math.floor(-1.25), int(-1.25))  # -2 -1
 
 返回以自然常数 e 为底、x 为指数的幂。例如，`math.exp(0)` 为 `1.0`。计算按比例连续衰减的量时，若初值为 a、时间常数为 t，则经 s 个时间单位后余量为 `a * math.exp(-s / t)`，其中 t 必须为正。
 
-OS 3.50 对 `math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太小，舍入为 `0.0`。后者不能再作为对数的参数。
+`math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太小，舍入为 `0.0`。后者不能再作为对数的参数。
 
 <a id="api-math.log"></a>
 
 `math.log(x[, base])`
 
-返回正数 x 的自然对数。指定 base 时返回以 base 为底的对数。底数必须为正且不为 1。例如，`math.log(8, 2)` 近似为 3。用 `math.log(x) / math.log(base)` 可得同一数学结果。方括号表示可省略第二个参数。
+使用一个参数时，返回 `x` 的自然对数，底为 `e`。使用两个参数时，返回以 `base` 为底的 `x` 的对数，按 `log(x) / log(base)` 计算。`x` 和 `base` 均须大于零，`base` 不能为 1。例如，`math.log(8, 2)` 约为 3。
 
 <a id="api-math.log10"></a>
 
@@ -122,7 +114,7 @@ OS 3.50 对 `math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太�
 
 返回 x 的正弦。`math.sin(0)` 为 `0.0`。若输入为度数 d，应先将其换算为 `d * math.pi / 180`。
 
-`math.pi` 是 π 的有限精度近似值，因而 `math.sin(math.pi)` 在 fx-9860GIII OS 3.50 上约为 `1.23e-16`。用整周的编号确定波形的零点，比把正弦值与零精确比较更合适。
+`math.pi` 是 π 的有限精度近似值，因而 `math.sin(math.pi)` 约为 `1.23e-16`。用整周的编号确定波形的零点，比把正弦值与零精确比较更合适。
 
 <a id="api-math.cos"></a>
 
@@ -136,21 +128,21 @@ OS 3.50 对 `math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太�
 
 返回 x 的正切。`math.tan(math.pi / 4)` 近似为 1。正切在 π/2 的奇数倍处无定义，不能用返回值的大小判断是否恰好到达这些角度。
 
-例如，在 fx-9860GIII OS 3.50 上，`math.tan(math.pi / 2)` 返回约 `1.63e16`。若输入来自以整度表示的角，可在换算之前用 `d % 180 == 90` 判断是否正好落在极点。
+例如，`math.tan(math.pi / 2)` 返回约 `1.63e16`。若输入来自以整度表示的角，可在换算之前用 `d % 180 == 90` 判断是否正好落在极点。
 
 <a id="api-math.asin"></a>
 
 `math.asin(x)`
 
-返回 [−π/2, π/2] 内的反正弦。x 必须在 [−1, 1] 内。
+返回以弧度为单位的 `x` 的反正弦值。结果范围在 `-pi/2` 到 `pi/2` 之间。`x` 必须在 `[-1, 1]` 内。
 
-区间两端分别返回 −π/2 和 π/2 的近似值。`math.asin(0.5)` 约为 π/6。若所求角限制在 `[0, π]`，同一个正弦值通常还有另一个解 `math.pi - math.asin(x)`。
+区间两端分别返回 −π/2 和 π/2 的近似值。`math.asin(0.5)` 约为 π/6。若 `0 < x < 1`，在 `[0, π]` 内还有另一个正弦值为 `x` 的角，即 `math.pi - math.asin(x)`。
 
 <a id="api-math.acos"></a>
 
 `math.acos(x)`
 
-返回 [0, π] 内的反余弦。x 必须在 [−1, 1] 内。
+返回以弧度为单位的 `x` 的反余弦值。结果范围在 `0` 到 `pi` 之间。`x` 必须在 `[-1, 1]` 内。
 
 对相交于同一点的两个非零向量，可把点积除以两向量的长度之积，再取反余弦求夹角。结果不会给出从第一个向量转到第二个向量的旋转方向。要保留这个方向，可用带符号的叉积分量和点积作为 `atan2` 的两个实参。
 
@@ -158,7 +150,7 @@ OS 3.50 对 `math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太�
 
 `math.atan(x)`
 
-返回 [−π/2, π/2] 内的反正切。
+返回以弧度为单位的 `x` 的反正切值。结果范围在 `-pi/2` 到 `pi/2` 之间。
 
 对于有限实数，数学上的反正切严格介于两个端点之间。`math.atan(1)` 为 π/4 的近似值，`math.atan(-1)` 的符号相反。输入是斜率时，正方向与反方向有相同斜率。已知两个坐标分量时，使用 `atan2` 可区别这两个方向。
 
@@ -166,7 +158,7 @@ OS 3.50 对 `math.exp(1000)` 引发 `ValueError`。`math.exp(-1000)` 的值太�
 
 `math.atan2(y, x)`
 
-返回从 x 轴正方向到向量 (x, y) 的有向角。两个参数的符号共同决定象限。纵坐标在前。`math.atan2(1, 0)` 近似为 π/2，横坐标为零时无需先求斜率。点 `(1, 1)` 和 `(-1, -1)` 的斜率相同，有向角却相差 π。
+以弧度为单位返回从正 x 轴到平面向量 `(x, y)` 的有向角，结果范围在 `-pi` 到 `pi` 之间。`atan2` 利用两个输入的符号确定角所在的象限。例如，`atan(1)` 和 `atan2(1, 1)` 都是 `pi/4`，但 `atan2(-1, -1)` 是 `-3*pi/4`。纵坐标在前，即使横坐标为零也无需先求斜率。
 
 ```python
 import math
@@ -184,7 +176,7 @@ print(round(angle * 180 / math.pi))  # 135
 
 若显示时要求方向角非负，可先换算为度，再用 `degrees % 360` 归一化。按此约定，−90 度变成 270 度。若使用 `math.fmod` 则会保留负号。
 
-两个参数均为零时，方向没有定义。Graph 35+E II 和 fx-9860GIII 的 OS 3.50 对 `math.atan2(0, 0)` 引发 `ValueError`。求向量方向前可以先用 `if x or y:` 排除零向量。
+零向量没有方向。求方向角前用 `if x or y:` 排除这一情况，避免 `math.atan2(0, 0)` 引发 `ValueError`。
 
 下例计算从平面向量 `(a, b)` 到 `(c, d)` 的有向角。行列式 `a*d - b*c` 给出转向的符号，点积 `a*c + b*d` 区分锐角和钝角。两者含有相同的长度因子，无须分别对向量作归一化。
 
@@ -247,7 +239,7 @@ print(abs(math.tanh(x) - s/c) < 0.0001)
 
 圆周率 π 的浮点近似值。
 
-一整周为 `2 * math.pi` 弧度。弧度换算成度可用 `r * 180 / math.pi`，度换算成弧度可用 `d * math.pi / 180`。`math` 三角函数用弧度，Graph 35+E II 的 `turtle` 转向函数用度。
+一整周为 `2 * math.pi` 弧度。弧度换算成度可用 `r * 180 / math.pi`，度换算成弧度可用 `d * math.pi / 180`。`math` 三角函数用弧度，`turtle` 转向函数用度。
 
 <a id="api-math.e"></a>
 
@@ -265,7 +257,7 @@ print(round(math.e * 1000))   # 2718
 
 ## 定义域和错误
 
-下表给出 fx-9860GIII 3.50 上的实际结果。运算的数学定义域与返回值的浮点表示范围是两个不同的限制。先检查自变量是否落在定义域内，再决定如何处理结果的大小。
+实数函数的定义域和浮点数的表示范围都会限制计算。例如，`exp(1000)` 在数学上有定义，其结果却大于可表示的最大有限浮点数。
 
 | 调用 | 异常 | 原因 |
 | --- | --- | --- |

@@ -24,7 +24,7 @@
 
 ## 图形缓冲区
 
-使用 `casioplot` 时，可以在调用 `show_screen` 之前用 `get_pixel` 检查绘制结果。重复绘图前先清除缓冲区，以免上一次画面的点残留在新图中。在 Graph 35+E II 上，复杂图形可选择另外两个模块。
+`casioplot` 在内存中保存绘图结果。可以先用 `get_pixel` 读取绘图缓冲区中的像素，再调用 `show_screen` 显示。绘制下一幅图前，用 `clear_screen` 清空缓冲区。`turtle` 和 `matplotlib.pyplot` 的可用性见[模块支持情况](python-versions.zh_CN.md)。
 
 画一个以 `(64, 32)` 为中心的十字。横竖两笔各长九个像素，共用交点，黑色区域共有 17 个像素。
 
@@ -47,16 +47,7 @@ cp.show_screen()
 ## 模块
 
 - [像素绘图 casioplot](python-14-plot.zh_CN.md)
-  - [坐标与颜色](python-14-plot.zh_CN.md#section-1)
-  - [绘图函数](python-14-plot.zh_CN.md#section-2)
-  - [矩形的可见面积](python-14-plot.zh_CN.md#section-3)
-  - [常见问题](python-14-plot.zh_CN.md#section-4)
 
 - [海龟绘图 turtle](python-15-graph.zh_CN.md)
-  - [移动和方向](python-15-graph.zh_CN.md#section-1)
-  - [画笔与外观](python-15-graph.zh_CN.md#section-2)
-  - [绘制不连续的路径](python-15-graph.zh_CN.md#section-3)
 
 - [统计绘图 matplotlib.pyplot](python-15-pyplot.zh_CN.md)
-  - [数据系列](python-15-pyplot.zh_CN.md#section-1)
-  - [坐标轴、标注与显示](python-15-pyplot.zh_CN.md#section-2)

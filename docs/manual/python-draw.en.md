@@ -1,10 +1,12 @@
 # 13. Drawing on the screen
 
-A table tells us the value of each reading. A graph makes it easier to see which readings are close together and where the fastest changes occur. The `casioplot` module on all three models provides only five functions. In combination they let us draw axes, curves and labels.
+The `casioplot` module works in screen pixels. The monochrome display has 128 columns and 64 rows, with `(0, 0)` at the top left and `(127, 63)` at the bottom right. Horizontal coordinates increase to the right and vertical coordinates downwards. To plot data using the usual upward mathematical axis, reverse the vertical direction during conversion.
 
 <a id="section-1"></a>
 
-## 13.1. Drawing points and displaying them
+## 13.1. The drawing buffer
+
+The function `clear_screen` clears the drawing buffer, `set_pixel` changes one pixel and `show_screen` displays the contents of the buffer. Placing the display call outside the loop presents the complete drawing in one operation. Press [[key:EXIT]] to return to the SHELL.
 
 ```python
 import casioplot as cp
@@ -16,15 +18,13 @@ for x in range(64):
 cp.show_screen()
 ```
 
-The result is a V. Each pass places two points in one row, one moving right from the left edge and the other moving left from the right edge. The last two points occupy columns 63 and 64 of row 63. Numbering starts at zero in both directions, so the rightmost column is 127.
-
-Drawing in a buffer and calling `show_screen` once at the end presents the finished picture. Indenting this call inside the loop displays the successive stages instead. The job of `clear_screen` is to empty the buffer and that of `show_screen` is to display it. Press [[key:EXIT]] to return from the drawing screen to the SHELL.
+The two points on each row are reflections in the vertical centre line. Because column numbering starts at zero, column `x` is reflected in column `127 - x`. The diagonals reach columns 63 and 64 on the last row.
 
 <a id="section-2"></a>
 
-## 13.2. Choosing a scale for measurements
+## 13.2. Choosing a scale
 
-The monochrome display has 128 columns and 64 rows, with the origin at the upper left. Let row 32 stand for 1,000 milliseconds. Move up a row for every two milliseconds above this reference. Subtract the offset `(ms - 1000) // 2` from 32.
+To compare four time readings with a reference of 1,000 milliseconds, use row 32 as the baseline and two milliseconds per row. Calculate each offset relative to the reference, then subtract the offset from the baseline row.
 
 ```python
 import casioplot as cp
@@ -41,34 +41,28 @@ for i in range(len(values)):
 cp.show_screen()
 ```
 
-The centers of the marks are `(16, 27)`, `(46, 60)`, `(76, 22)` and `(106, 47)`. The second lies farthest from the baseline. Note that `-55 // 2` rounds down to `-28`.
-
-The horizontal coordinate depends only on the position in the series. The vertical coordinate depends only on the measurement. Sorting before plotting would destroy the time ordering of adjacent markers. The table shows how each row number arises from quantization.
-
-| Run | Milliseconds | Offset | Pixel row |
+| Reading (ms) | Column | Offset | Pixel row |
 | --- | --- | --- | --- |
-| 1 | 1010 | 5 | 27 |
-| 2 | 945 | −28 | 60 |
-| 3 | 1020 | 10 | 22 |
-| 4 | 970 | −15 | 47 |
+| 1010 | 16 | 5 | 27 |
+| 945 | 46 | −28 | 60 |
+| 1020 | 76 | 10 | 22 |
+| 970 | 106 | −15 | 47 |
 
-For example, offset −28 includes both 944 and 945. They occupy the same row, so the row number alone cannot recover the difference. Keep the original readings to draw them again at a different scale.
+Floor division gives `-55 // 2` the value `-28`. Both 944 and 945 map to the same row. Recomputing the row from the original reading after a scale change avoids quantizing the same value twice.
 
 <a id="section-3"></a>
 
-## 13.3. Edges of the picture
+## 13.3. Clipping and bounds
 
-Change 945 to 900. The second mark disappears because its row, 82, is below the screen. `set_pixel` ignores out-of-bounds writes. A scale of four milliseconds per row brings it back at row 57. See [coordinate transformations](python-transform.en.md).
+Changing the second reading to 900 yields row 82, below the screen. The function `set_pixel` ignores writes outside the screen. At four milliseconds per row the marker appears on row 57. A horizontal marker three pixels wide fits completely only if its centre lies in columns 1 through 126. See [Coordinate transforms](python-transform.en.md).
 
-The center of a three-pixel mark must lie in columns 1 through 126. At column 0 the left pixel is clipped even when the center is visible. Reserve a separate band for the label. The following layout uses rows 16 through 63 for data, with row 40 as the reference. At four milliseconds per row, the offset must be between −23 and 24 inclusive.
-
-To check marker positions, read the buffer before `cp.show_screen()`. In the first example `cp.get_pixel(16, 27)` returns black `(0, 0, 0)` and `cp.get_pixel(16, 28)` returns white `(255, 255, 255)`. A result of `None` means the position is outside the buffer. See [get_pixel](python-14-plot.en.md#api-casioplot.get_pixel).
+Use [get_pixel](python-14-plot.en.md#api-casioplot.get_pixel) to inspect the buffer even before calling `show_screen`. In the preceding plot `cp.get_pixel(16, 27)` returns black, `(0, 0, 0)`, and `cp.get_pixel(16, 28)` returns white, `(255, 255, 255)`. A coordinate outside the screen gives `None`.
 
 <a id="section-4"></a>
 
 ## 13.4. Labels and spacing
 
-The function `draw_string` puts a title or a unit on the graph. This plot reserves a band for the title and distributes the marks evenly across the width. Leaving a column at each end makes room for the full three pixels of each outside mark.
+The `draw_string` function draws text at a specified position. This layout reserves rows 0 through 15 for the title and rows 16 through 63 for the plot. One column on each side accommodates the edges of the outermost markers.
 
 ```python
 import casioplot as cp
@@ -89,10 +83,10 @@ for i in range(n):
 cp.show_screen()
 ```
 
-The five centres lie in columns 1, 32, 63, 94 and 126. The 125 columns between the first and last centres give four ideal intervals of 31.25. Multiplying before integer division distributes the rounding error among these intervals. Computing `125 // 4` first and multiplying by `i` afterwards would put the final centre in column 125. A single reading has no intervals, so we put it in the middle.
+The five centres fall in columns 1, 32, 63, 94 and 126. The span of 125 columns gives an ideal width of 31.25 for each of four intervals. Multiplying before dividing spreads the rounding error across the intervals. Evaluating `125 // 4` first would put the last centre in column 125. Handling `n == 1` separately avoids division by zero.
 
 <a id="section-5"></a>
 
-## 13.5. Choosing a drawing tool
+## 13.5. Other drawing interfaces
 
-Use `casioplot` for precise control over individual pixels or for pictures shared between all three calculators. On the Graph 35+E II there are two other approaches. To describe a route by moving ahead and turning left or right, use [turtle](python-15-graph.en.md). To draw a line through two columns of coordinates, use [matplotlib.pyplot](python-15-pyplot.en.md). Each module manages its own state and has its own conventions for coordinates and display.
+Use `casioplot` for direct control over pixels. On systems that provide additional graphics modules, [turtle](python-15-graph.en.md) describes a path in terms of distances and turns. The [matplotlib.pyplot](python-15-pyplot.en.md) module takes sequences of data coordinates for lines and scatter plots. Each module manages its own graphics state and coordinate transforms.

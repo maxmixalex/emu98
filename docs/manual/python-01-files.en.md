@@ -6,7 +6,7 @@ This reference specifies the syntax and semantics of programs executed by CASIO 
 
 ## 1.1. Notation
 
-A production defines the name on its left by a sequence on its right. Quoted strings denote literal tokens. A vertical bar separates alternatives. Parentheses group items and square brackets enclose optional items. A star permits zero or more repetitions and a plus requires at least one.
+The lexical and syntactic rules use extended Backus-Naur form (EBNF). Each production starts with the name of a nonterminal and `::=`. Symbols on the right match in sequence. Quotes enclose literal characters, a vertical bar separates alternatives, parentheses group terms and brackets enclose optional terms. A trailing `*` denotes zero or more repetitions and `+` one or more.
 
 ```text
 identifier_list ::= identifier ("," identifier)*
@@ -18,7 +18,7 @@ The distinction matters whenever a punctuation mark occurs both in the notation 
 
 The uppercase names `NEWLINE`, `INDENT` and `DEDENT` refer to tokens produced by the lexical analyzer. A newline inside an open pair of parentheses does not produce a statement boundary. See [line structure](python-02-lexical.en.md#section-1).
 
-**Lexical and syntactic rules**　Lexical rules recognize tokens in a stream of characters. For example, `digit+` matches the decimal digits `103`. A space ends the match. Syntax rules combine tokens into expressions and statements. `10 + 3` and `10+3` have the same three tokens. In `1 03` two adjacent numbers cannot form an expression.
+**Lexical and syntactic definitions**　The lexical analyzer operates on individual characters. The parser operates on the stream of tokens produced by the lexical analyzer. White space that does not give rise to a token such as `INDENT` or `NEWLINE` is discarded. Thus `10 + 3` and `10+3` produce the same three tokens, but the two numbers in `1 03` cannot be combined into an expression by the parser.
 
 **Semantic constraints**　Some constructs belong only in certain blocks. For example, `break` has the syntax of a simple statement but cannot appear outside a loop. Other constraints depend on values available only at run time. The subscription `x[0]` can return an item, raise `IndexError` or raise `TypeError` according to whether `x` is a nonempty list, an empty list or an integer.
 
@@ -26,14 +26,14 @@ The uppercase names `NEWLINE`, `INDENT` and `DEDENT` refer to tokens produced by
 
 ## 1.2. File conventions
 
-Choose CASIO Python under **Tools → Program editor**. A loaded ROM without PYTHON mode disables that choice.
+A source file contains the code of a module. Its name in storage memory determines the module name used in an import. The following conventions allow a file to be edited on the calculator and imported by name.
 
 | Item | Recommended for calculator editing |
 | --- | --- |
 | File name | Start with a letter. Use up to eight ASCII letters or digits, then `.py`. |
 | Location | Keep the entry script and modules together in the storage root. |
 | Text | Use the ASCII subset of UTF-8. Indent with spaces. |
-| Calculator editor | The fx-9750GIII 3.50 editor accepts 150 lines of 127 characters each. |
+| On-device editing | Up to 150 lines per file and 127 characters per line |
 
 These limits apply to on-device editing. Emu98 can open longer files. Execution also requires sufficient interpreter memory.
 
@@ -43,15 +43,16 @@ The parts of a file name are subject to different rules. In the file list `serie
 
 ## 1.3. Interpreter profiles
 
-OS 3.50 and 3.71 provide the following built-in modules. A project can supply additional [modules](python-10-modules.en.md) as source files.
+Visibility depends on the namespace containing a name. Built-in names are available without an import. Module names are bound by import statements. Both built-in and [source modules](python-10-modules.en.md) use the same import syntax.
 
-| Module | fx-9750GIII | fx-9860GIII | Graph 35+E II |
-| --- | --- | --- | --- |
-| `builtins`, `math`, `random`, `casioplot` | Yes | Yes | Yes |
-| `turtle`, `matplotlib.pyplot` | No | No | Yes |
-| `typing`, `sys`, `os`, `time`, `io`, `json` | No | No | No |
+| Source | Names | Reference |
+| --- | --- | --- |
+| Built-in namespace | `len`, `min`, `ValueError` | `len(seq)` |
+| Mathematics and random numbers | `math`, `random` | `math.sin(x)` after `import math` |
+| Drawing | `casioplot` | `cp.show_screen()` after `import casioplot as cp` |
+| Optional graphics extensions | `turtle`, `matplotlib.pyplot` | See [Compatibility](python-versions.en.md) for availability |
 
-The objects in `builtins` can also be accessed by unqualified names. A module assignment can hide one of these names, but the object remains accessible as an attribute after `import builtins`. Members of `math` and `random` require an import. For example, evaluating `math.sin` requires a binding for `math` in a scope visible at that point.
+For example, the module-level assignment `len = 4` hides the built-in function. After `import builtins`, `builtins.len` still refers to that function. The calculator does not include `sys`, `os`, `time`, `io`, `json` or `typing` as built-in modules.
 
 <a id="section-4"></a>
 

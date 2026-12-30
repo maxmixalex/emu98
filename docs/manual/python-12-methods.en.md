@@ -2,19 +2,6 @@
 
 For constructors of numbers, sequences, mappings and sets, see [Built-in functions](python-11-builtins.en.md). A type name identifies the owner of each instance method. For example, the entry `list.append(x)` describes the call `a.append(x)` on a list `a`. Methods that mutate a container return `None` unless stated otherwise.
 
-| Category | Entries |
-| --- | --- |
-| Sequence types | [list.count](python-12-methods.en.md#api-list.count) · [tuple.count](python-12-methods.en.md#api-tuple.count) · [list.index](python-12-methods.en.md#api-list.index) · [tuple.index](python-12-methods.en.md#api-tuple.index) |
-| Lists | [append](python-12-methods.en.md#api-list.append) · [extend](python-12-methods.en.md#api-list.extend) · [insert](python-12-methods.en.md#api-list.insert) · [remove](python-12-methods.en.md#api-list.remove) · [pop](python-12-methods.en.md#api-list.pop) · [clear](python-12-methods.en.md#api-list.clear) · [copy](python-12-methods.en.md#api-list.copy) · [reverse](python-12-methods.en.md#api-list.reverse) · [sort](python-12-methods.en.md#api-list.sort) |
-| Mapping types | [get](python-12-methods.en.md#api-dict.get) · [setdefault](python-12-methods.en.md#api-dict.setdefault) · [pop](python-12-methods.en.md#api-dict.pop) · [popitem](python-12-methods.en.md#api-dict.popitem) · [keys](python-12-methods.en.md#api-dict.keys) · [values](python-12-methods.en.md#api-dict.values) · [items](python-12-methods.en.md#api-dict.items) · [fromkeys](python-12-methods.en.md#api-dict.fromkeys) · [update](python-12-methods.en.md#api-dict.update) · [copy](python-12-methods.en.md#api-dict.copy) · [clear](python-12-methods.en.md#api-dict.clear) |
-| Set types | [add](python-12-methods.en.md#api-set.add) · [discard](python-12-methods.en.md#api-set.discard) · [remove](python-12-methods.en.md#api-set.remove) · [pop](python-12-methods.en.md#api-set.pop) · [isdisjoint](python-12-methods.en.md#api-set.isdisjoint) · [issubset](python-12-methods.en.md#api-set.issubset) · [issuperset](python-12-methods.en.md#api-set.issuperset) · [union](python-12-methods.en.md#api-set.union) · [intersection](python-12-methods.en.md#api-set.intersection) · [difference](python-12-methods.en.md#api-set.difference) · [symmetric_difference](python-12-methods.en.md#api-set.symmetric_difference) · [update](python-12-methods.en.md#api-set.update) · [intersection_update](python-12-methods.en.md#api-set.intersection_update) · [difference_update](python-12-methods.en.md#api-set.difference_update) · [symmetric_difference_update](python-12-methods.en.md#api-set.symmetric_difference_update) · [copy](python-12-methods.en.md#api-set.copy) · [clear](python-12-methods.en.md#api-set.clear) |
-| Text sequence type | [find](python-12-methods.en.md#api-str.find) · [rfind](python-12-methods.en.md#api-str.rfind) · [index](python-12-methods.en.md#api-str.index) · [rindex](python-12-methods.en.md#api-str.rindex) · [count](python-12-methods.en.md#api-str.count) · [startswith](python-12-methods.en.md#api-str.startswith) · [endswith](python-12-methods.en.md#api-str.endswith) · [split](python-12-methods.en.md#api-str.split) · [rsplit](python-12-methods.en.md#api-str.rsplit) · [join](python-12-methods.en.md#api-str.join) · [strip](python-12-methods.en.md#api-str.strip) · [lstrip](python-12-methods.en.md#api-str.lstrip) · [rstrip](python-12-methods.en.md#api-str.rstrip) · [replace](python-12-methods.en.md#api-str.replace) · [lower](python-12-methods.en.md#api-str.lower) · [upper](python-12-methods.en.md#api-str.upper) · [isalpha](python-12-methods.en.md#api-str.isalpha) · [isdigit](python-12-methods.en.md#api-str.isdigit) · [isspace](python-12-methods.en.md#api-str.isspace) · [islower](python-12-methods.en.md#api-str.islower) · [isupper](python-12-methods.en.md#api-str.isupper) · [format](python-12-methods.en.md#api-str.format) |
-| Bytes and integers | [from_bytes](python-12-methods.en.md#api-int.from_bytes) · [to_bytes](python-12-methods.en.md#api-int.to_bytes) |
-| Binary sequence methods | [find](python-12-methods.en.md#api-bytes.find) · [rfind](python-12-methods.en.md#api-bytes.rfind) · [index](python-12-methods.en.md#api-bytes.index) · [rindex](python-12-methods.en.md#api-bytes.rindex) · [count](python-12-methods.en.md#api-bytes.count) · [startswith](python-12-methods.en.md#api-bytes.startswith) · [endswith](python-12-methods.en.md#api-bytes.endswith) · [split](python-12-methods.en.md#api-bytes.split) · [rsplit](python-12-methods.en.md#api-bytes.rsplit) · [join](python-12-methods.en.md#api-bytes.join) · [strip](python-12-methods.en.md#api-bytes.strip) · [lstrip](python-12-methods.en.md#api-bytes.lstrip) · [rstrip](python-12-methods.en.md#api-bytes.rstrip) · [replace](python-12-methods.en.md#api-bytes.replace) · [lower](python-12-methods.en.md#api-bytes.lower) · [upper](python-12-methods.en.md#api-bytes.upper) · [isalpha](python-12-methods.en.md#api-bytes.isalpha) · [isdigit](python-12-methods.en.md#api-bytes.isdigit) · [isspace](python-12-methods.en.md#api-bytes.isspace) · [islower](python-12-methods.en.md#api-bytes.islower) · [isupper](python-12-methods.en.md#api-bytes.isupper) · [format](python-12-methods.en.md#api-bytes.format) |
-| Integer sequences of type range | [start](python-12-methods.en.md#api-range.start) · [stop](python-12-methods.en.md#api-range.stop) · [step](python-12-methods.en.md#api-range.step) |
-| Numeric types int, float and complex | [real](python-12-methods.en.md#api-complex.real) · [imag](python-12-methods.en.md#api-complex.imag) |
-| Generator iterators | [send](python-12-methods.en.md#api-generator.send) · [throw](python-12-methods.en.md#api-generator.throw) · [close](python-12-methods.en.md#api-generator.close) |
-
 <a id="section-1"></a>
 
 ## Truth value testing
@@ -32,7 +19,7 @@ A truth test examines the container itself. To inspect its contents, use [all](p
 
 For a mapping, iteration yields keys. To check the truth of any stored value, write `any(d.values())`. A key equal to zero is false even when its associated value is nonzero.
 
-The two values of `bool`, `False` and `True`, act as 0 and 1 in integer arithmetic. `True + True` is 2. The integer key `1` and Boolean key `True` refer to the same dictionary entry. OS 3.50 treats `bool` and `int` as separate types. Both `issubclass(bool, int)` and `isinstance(True, int)` are false.
+The two values of `bool`, `False` and `True`, act as 0 and 1 in integer arithmetic. `True + True` is 2. The integer key `1` and Boolean key `True` refer to the same dictionary entry. The calculator treats `bool` and `int` as separate types. Both `issubclass(bool, int)` and `isinstance(True, int)` are false.
 
 <a id="section-2"></a>
 
@@ -188,7 +175,15 @@ Assigning `d[k] = value` creates an entry or replaces the value for an equal key
 
 `dict.get(key[, default])`
 
-Return the value, or default (initially `None`) without inserting a key.
+Return the value for `key` if it is in the dictionary, otherwise return `default`. The default is `None`, so this method never raises `KeyError`. It does not insert an entry.
+
+```pycon
+>>> d = {'x': 1}
+>>> d.get('y', 0)
+0
+>>> 'y' in d
+False
+```
 
 The expression `d.get(k, 0) + 1` is useful for counting. A present key whose value is `None` still gives `None`. To distinguish a missing key from a key with that value, use `k in d`.
 
@@ -196,7 +191,7 @@ The expression `d.get(k, 0) + 1` is useful for counting. A present key whose val
 
 `dict.setdefault(key[, default])`
 
-Insert the default if absent and return the resulting value.
+If `key` is in the dictionary, return its value. Otherwise insert `key` with a value of `default` and return `default`. The default is `None`.
 
 This permits grouping items by a key in one expression. An existing entry keeps its old list. The default expression is evaluated before the call even when its result will be discarded.
 
@@ -227,7 +222,7 @@ Treat the selected pair as arbitrary. To visit keys in a defined order without d
 
 `dict.keys()`
 
-Return a view of the keys. The view retains a reference to the dictionary, so later insertions and deletions affect the next iteration. Iterating over the dictionary itself also yields its keys.
+Return a new view of the dictionary’s keys.
 
 The view follows changes to the dictionary. Use `list(d)` to retain the keys present at that moment. Use `sorted(d)` to list string keys in lexical order.
 
@@ -235,7 +230,7 @@ The view follows changes to the dictionary. Use `list(d)` to retain the keys pre
 
 `dict.values()`
 
-Return a view of the values. Equal values stored under different keys appear separately during iteration. `sum(d.values())` adds the values of all entries.
+Return a new view of the dictionary’s values.
 
 Distinct keys can map to the same value. Thus `sum({"a": 2, "b": 2}.values())` is 4. Iterate over `items()` to keep each value together with its key.
 
@@ -253,15 +248,25 @@ for k in list(d):
 print(list(d.items()))  # [('b', 2)]
 ```
 
-Dictionary views on OS 3.50 have no length. `len(d.keys())` raises `TypeError`, while `bool({}.keys())` is true. Test for an empty dictionary with `if not d:` and count entries with `len(d)`.
+Dictionary views have no length. `len(d.keys())` raises `TypeError`, while `bool({}.keys())` is true. Test for an empty dictionary with `if not d:` and count entries with `len(d)`.
 
 <a id="api-dict.fromkeys"></a>
 
 `dict.fromkeys(iterable[, value])`
 
-Create a dictionary whose keys come from iterable and share a single value.
+Create a new dictionary with keys from `iterable` and values set to `value`. All keys refer to the same value object.
 
 The default value is `None`. With `dict.fromkeys("ab", [])`, appending to the value for `"a"` also changes the list retrieved for `"b"`. To give each key a separate list, create it in the loop body or a dictionary comprehension.
+
+```pycon
+>>> d = dict.fromkeys('ab', [])
+>>> d['a'].append(7)
+>>> d['b']
+[7]
+>>> d = {key: [] for key in 'ab'}
+>>> d['a'] is d['b']
+False
+```
 
 <a id="api-dict.update"></a>
 
@@ -301,7 +306,7 @@ print(list(keys))   # []
 
 ## Set types
 
-A set stores one representative of each distinct value. Its elements must be hashable. Iteration order carries no positional meaning. The examples use `sorted` for reproducible output. Methods that add, discard, remove, clear or update elements return `None` when successful.
+A set is an unordered collection of distinct hashable objects. Common uses include membership testing, removing duplicates from a sequence and computing intersections, unions and differences. Sets record no element positions and do not support indexing or slicing. Use `set()` for an empty set. The expression `{}` creates an empty dictionary.
 
 <a id="api-set.add"></a>
 
@@ -313,9 +318,7 @@ Add `x` to the set. If an equal item is already present, the size stays the same
 
 `set.discard(x)`
 
-Remove `x` if present. Discarding the same item twice leaves the set unchanged on the second call.
-
-Use this to withdraw a flag repeatedly. Calling `pending.discard(name)` twice still leaves `name not in pending` true. Use `remove` when the absence of the flag is an error.
+Remove `x` from the set if it is present. If it is absent the set is unchanged.
 
 <a id="api-set.remove"></a>
 
@@ -412,8 +415,6 @@ Remove all elements found in any of the input iterables. Repetitions in the inpu
 
 Replace the contents with the symmetric difference. For sets `a` and `b`, `a.symmetric_difference_update(b)` toggles membership in `a` for each element of `b`.
 
-Update the set in place with the union, intersection, difference or symmetric difference.
-
 An alias observes each change. For example, after `b = a` and `a.intersection_update(allowed)`, the name `b` refers to the reduced set. To preserve the original, use `a = a.intersection(allowed)` instead.
 
 <a id="api-set.copy"></a>
@@ -438,13 +439,27 @@ Strings are immutable. Methods that return text leave the receiver unchanged. In
 
 `str.find(sub[, start[, end]])`
 
-Return the lowest index where `sub` occurs within the range delimited by the slice bounds. Return −1 for no match. Use `sub in s` to test for a substring without obtaining its position.
+Return the lowest index in the string where substring `sub` is found within the slice `s[start:end]`. Interpret `start` and `end` as in slice notation. Return `-1` if `sub` is absent.
+
+```pycon
+>>> 'spam, spam, spam'.find('sp')
+0
+>>> 'spam, spam, spam'.find('sp', 5)
+6
+```
+
+Use the `in` operator to test only whether a substring occurs.
+
+```pycon
+>>> 'Py' in 'Python'
+True
+```
 
 <a id="api-str.rfind"></a>
 
 `str.rfind(sub[, start[, end]])`
 
-Return the lowest or highest starting index in the given bounds, or −1 if absent.
+Return the highest index in the string where `sub` is found within the slice `s[start:end]`. Return `-1` if absent.
 
 The optional bounds select a region. The reported index still counts from the start of the original string. Compare the result with `-1` or test `>= 0`. In a truth test, a valid index of zero is false and the failure value −1 is true.
 
@@ -471,7 +486,7 @@ Return the highest matching start index. Unlike `rfind`, raise `ValueError` if t
 
 `str.count(sub[, start[, end]])`
 
-Count non-overlapping matches.
+Return the number of non-overlapping occurrences of `sub` within the slice `s[start:end]`.
 
 `"aaaa".count("aa")` is 2. After a match, searching continues beyond its last character. The bounds select the part to examine. For example, `"ababa".count("a", 1, 4)` is 1.
 
@@ -487,37 +502,63 @@ Test whether the text starting at `start` begins with `prefix`. The default star
 
 Return `True` if the string ends with `suffix`. Matching is case-sensitive. For an ASCII filename extension use `name.lower().endswith(".py")` to accept uppercase letters as well.
 
-On OS 3.50, `"abc".endswith("c", 1)` raises `NotImplementedError`. Giving both slice bounds to `startswith` or `endswith` raises `TypeError`. Take a slice first to limit the test to an interval. For example, `"run.py"[1:3].endswith("n")` is true.
+`"abc".endswith("c", 1)` raises `NotImplementedError`. Giving both slice bounds to `startswith` or `endswith` raises `TypeError`. Take a slice first to limit the test to an interval. For example, `"run.py"[1:3].endswith("n")` is true.
 
 <a id="api-str.split"></a>
 
 `str.split([sep[, maxsplit]])`
 
-Split from the left and return a list of substrings. If `sep` is omitted or `None`, runs of whitespace act as a single separator. Leading and trailing whitespace is ignored. Empty and all-whitespace strings give an empty list in this case.
+Return a list of the words in the string, using `sep` as the delimiter. With a nonnegative `maxsplit`, at most `maxsplit` splits are performed and the result has at most `maxsplit + 1` elements. Omitting `maxsplit` leaves the number of splits unrestricted.
 
-With an explicit separator, `"".split(",")` yields `[""]`. `"a,b,c".split(",", 1)` stops at the first comma, giving `["a", "b,c"]`.
+With an explicit separator, consecutive delimiters delimit empty strings. The separator itself may contain multiple characters. Splitting an empty string with an explicit separator returns `['']`. An empty separator raises `ValueError`.
+
+```pycon
+>>> '1,2,3'.split(',')
+['1', '2', '3']
+>>> '1,2,3'.split(',', 1)
+['1', '2,3']
+>>> '1,2,,3,'.split(',')
+['1', '2', '', '3', '']
+>>> '1<>2<>3<4'.split('<>')
+['1', '2', '3<4']
+```
+
+If `sep` is omitted or `None`, runs of whitespace count as a single separator. Leading and trailing whitespace produce no empty strings. Splitting an empty string or a string of whitespace alone returns `[]`.
+
+```pycon
+>>> '   1   2   3   '.split()
+['1', '2', '3']
+>>> '  '.split()
+[]
+```
 
 <a id="api-str.rsplit"></a>
 
 `str.rsplit([sep[, maxsplit]])`
 
-Split from the left or right, returning a list. Omitting sep splits on runs of whitespace.
+Return a list of substrings delimited by `sep`. A positive `maxsplit` limits the number of splits, starting with the rightmost separator. Fields stay in their original order.
 
-An explicit separator preserves empty fields between adjacent separators and at either end. An empty separator raises `ValueError`. A nonnegative split limit bounds the number of cuts, so at most `maxsplit + 1` elements are returned. Splitting from the right keeps the original order in the result.
-
-```python
-print(" a  b ".split())          # ['a', 'b']
-print("a,,b,".split(","))        # ['a', '', 'b', '']
-print("a.b.py".rsplit(".", 1))   # ['a.b', 'py']
+```pycon
+>>> 'run.3.py'.split('.', 1)
+['run', '3.py']
+>>> 'run.3.py'.rsplit('.', 1)
+['run.3', 'py']
 ```
 
-Use `rsplit()` for unrestricted whitespace splitting. On OS 3.50, `rsplit(None, 1)` raises `NotImplementedError`. Supply an explicit separator to limit the number of rightmost splits.
+Use `rsplit()` for unrestricted whitespace splitting. `rsplit(None, 1)` raises `NotImplementedError`. Supply an explicit separator to limit the number of rightmost splits.
 
 <a id="api-str.join"></a>
 
 `str.join(iterable)`
 
-Join strings using the receiver as separator. A non-string item raises `TypeError`.
+Return a string formed by concatenating the strings in `iterable`. A `TypeError` is raised for any non-string value, including a `bytes` object. The string providing the method separates adjacent elements.
+
+```pycon
+>>> ', '.join(['spam', 'spam', 'spam'])
+'spam, spam, spam'
+>>> '-'.join('Python')
+'P-y-t-h-o-n'
+```
 
 The empty input yields an empty string. A single string element needs no separator. To join numbers, convert each item first. For example, `",".join(str(x) for x in [2, 3])` yields `"2,3"`.
 
@@ -525,31 +566,59 @@ The empty input yields an empty string. A single string element needs no separat
 
 `str.strip([chars])`
 
-Remove leading and trailing characters belonging to the given set. Omit the argument to remove whitespace. A string containing only such characters gives the empty string, as in `"000".strip("0")`.
+Return a copy of the string with leading and trailing characters removed. The argument `chars` specifies a set of characters to remove and defaults to whitespace. Characters in that set are removed repeatedly in any order.
 
-The result of `"ab12ba".strip("ab")` is `"12"`. Removal continues as long as an end character is either `a` or `b`. To remove exactly one known prefix, establish its presence with `startswith` and then take `s[len(prefix):]`.
+```pycon
+>>> '   spacious   '.strip()
+'spacious'
+>>> 'www.example.com'.strip('cmowz.')
+'example'
+```
+
+To remove exactly one occurrence of a known prefix, test `s.startswith(prefix)` before taking `s[len(prefix):]`.
 
 <a id="api-str.lstrip"></a>
 
 `str.lstrip([chars])`
 
-Remove leading characters in the specified set. Stop at the first character outside the set. `"  x  ".lstrip()` retains both trailing spaces.
+Return a copy of the string with leading characters removed. The argument `chars` has the same meaning as in `strip`.
+
+```pycon
+>>> '   spacious   '.lstrip()
+'spacious   '
+>>> 'www.example.com'.lstrip('cmowz.')
+'example.com'
+```
 
 <a id="api-str.rstrip"></a>
 
 `str.rstrip([chars])`
 
-Strip members of chars from both ends, the left or the right. Whitespace is the default.
+Return a copy of the string with trailing characters removed. The argument `chars` has the same meaning as in `strip`.
 
-The argument lists characters that can be removed repeatedly in any order. For example, `"abba2ba".strip("ab")` leaves `"2"`. To remove a literal suffix once, test `endswith` and slice off its exact length.
+```pycon
+>>> '   spacious   '.rstrip()
+'   spacious'
+>>> 'mississippi'.rstrip('ipz')
+'mississ'
+```
+
+To remove exactly one occurrence of a nonempty suffix, test `s.endswith(suffix)` before taking `s[:-len(suffix)]`.
 
 <a id="api-str.replace"></a>
 
 `str.replace(old, new[, count])`
 
-Replace non-overlapping occurrences of old with new up to count times.
+Return a copy of the string with all occurrences of `old` replaced by `new`. A nonnegative `count` limits replacement to the first `count` occurrences.
 
-Replacement proceeds from the left. With `count=1` only the first occurrence changes. Use an empty replacement string to delete matches. The inserted text is not rescanned for another match during the same operation.
+```pycon
+>>> 'spam, spam, spam'.replace('spam', 'eggs')
+'eggs, eggs, eggs'
+>>> 'spam, spam, spam'.replace('spam', 'eggs', 1)
+'eggs, spam, spam'
+```
+
+Replacement proceeds from left to right without overlap. An empty `new` deletes matches. The search skips newly inserted text.
 
 An empty search string matches before the first character, between successive characters and after the last character. Thus `"abc".replace("", ".")` gives `".a.b.c."`.
 
@@ -623,13 +692,13 @@ A `bytes` object is an immutable sequence of bytes. `b"AB"[0]` yields the intege
 
 Interpret a byte string as a nonnegative integer. With `"big"` the most significant byte comes first. With `"little"` the least significant byte comes first. `int.from_bytes(b"AB", "big")` evaluates to `65 * 256 + 66`, or `16706`.
 
-The top bit has no sign role. `int.from_bytes(b"\xff", "big")` gives 255. For a single byte in two’s complement, subtract 256 if the result is at least 128. OS 3.50 does not accept the keyword argument `signed=True`.
+The top bit has no sign role. `int.from_bytes(b"\xff", "big")` gives 255. For a single byte in two’s complement, subtract 256 if the result is at least 128. The method does not accept the keyword argument `signed=True`.
 
 <a id="api-int.to_bytes"></a>
 
 `int.to_bytes(length, byteorder)`
 
-Return `length` bytes in the specified order. Supply both arguments explicitly. Before writing a fixed-width field, check that the value fits. OS 3.50 truncates high bytes when the length is too small. For example, `(258).to_bytes(1, "big")` yields `b"\x02"`.
+Return `length` bytes in the specified order. Supply both arguments explicitly. Before writing a fixed-width field, check that the value fits. The method truncates high bytes when the length is too small. For example, `(258).to_bytes(1, "big")` yields `b"\x02"`.
 
 ```python
 n = 258
@@ -707,7 +776,7 @@ Return the first matching byte offset in the range, or −1 on failure. Supply a
 
 `bytes.rfind(sub[, start[, end]])`
 
-Return the first or last byte offset of `sub` in the selected interval. The interval excludes `end`. A missing subsequence gives −1. For example, `b"ABAB".rfind(b"AB")` is 2.
+Return the highest byte offset where `sub` occurs in the specified interval, excluding `end`. Return `-1` if absent.
 
 <a id="api-bytes.index"></a>
 
@@ -737,7 +806,7 @@ Test for a prefix at the supplied byte offset, defaulting to zero. `b"AB".starts
 
 `bytes.endswith(suffix)`
 
-Test whether the final bytes match `suffix`. `b"A\x00".endswith(b"\x00")` is true. Passing a starting offset too raises `NotImplementedError` on OS 3.50.
+Test whether the final bytes match `suffix`. `b"A\x00".endswith(b"\x00")` is true. Passing a starting offset too raises `NotImplementedError`.
 
 <a id="api-bytes.split"></a>
 
@@ -745,11 +814,22 @@ Test whether the final bytes match `suffix`. `b"A\x00".endswith(b"\x00")` is tru
 
 Split into a list of byte strings at the leftmost separators. `b"a,b,c".split(b",", 1)` gives `[b"a", b"b,c"]`. Omit the separator for ASCII whitespace splitting.
 
+```pycon
+>>> b'1,2,3'.split(b',')
+[b'1', b'2', b'3']
+>>> b'1,2,3'.split(b',', 1)
+[b'1', b'2,3']
+>>> b'1,2,,3,'.split(b',')
+[b'1', b'2', b'', b'3', b'']
+>>> b'1<>2<>3<4'.split(b'<>')
+[b'1', b'2', b'3<4']
+```
+
 <a id="api-bytes.rsplit"></a>
 
 `bytes.rsplit([sep[, maxsplit]])`
 
-Return a list of byte strings split from the left or right. An explicit separator can contain several bytes. A split limit of 1 separates a field from the remainder of the record. For splitting on spaces without a limit, omitting the separator combines runs of whitespace.
+Split from the right and return a list of byte strings. The separator can span multiple bytes. For example, `b"a.b.c".rsplit(b".", 1)` returns `[b"a.b", b"c"]`.
 
 <a id="api-bytes.join"></a>
 
@@ -765,6 +845,13 @@ The separator can be empty. The call `b"".join([b"A", b"\x00", b"B"])` produces 
 
 Remove leading and trailing bytes found in `chars`. Without an argument remove ASCII whitespace, retaining zero bytes.
 
+```pycon
+>>> b'   spacious   '.strip()
+b'spacious'
+>>> b'www.example.com'.strip(b'cmowz.')
+b'example'
+```
+
 The result of `b"\x00A\x00".strip(b"\x00")` is `b"A"`. When a fixed-width record is padded with zeroes and leading zeroes matter, use `rstrip` to remove only trailing padding.
 
 <a id="api-bytes.lstrip"></a>
@@ -777,7 +864,14 @@ Remove matching leading bytes. `b"\x00A\x00".lstrip(b"\x00")` leaves `b"A\x00"`.
 
 `bytes.rstrip([chars])`
 
-Remove matching bytes at both ends, at the left or at the right. The default removes ASCII whitespace. `b"AB\x00\x00".rstrip(b"\x00")` removes trailing padding and leaves `b"AB"`.
+Remove trailing bytes that occur in `chars`, which defaults to ASCII whitespace. The expression `b"AB\x00\x00".rstrip(b"\x00")` returns `b"AB"`.
+
+```pycon
+>>> b'   spacious   '.rstrip()
+b'   spacious'
+>>> b'mississippi'.rstrip(b'ipz')
+b'mississ'
+```
 
 <a id="api-bytes.replace"></a>
 
@@ -839,7 +933,7 @@ Return `True` if there is at least one uppercase ASCII letter and no lowercase l
 
 `bytes.format(*args, **kwargs)`
 
-The calculator provides replacement fields on byte strings. On OS 3.50, `b"a{}".format(7)` returns the text string `"a7"`. To build a binary record containing a formatted number, format the text first and explicitly convert the result with `bytes(text, "utf-8")`.
+The calculator provides replacement fields on byte strings. `b"a{}".format(7)` returns the text string `"a7"`. To build a binary record containing a formatted number, format the text first and explicitly convert the result with `bytes(text, "utf-8")`.
 
 <a id="section-10"></a>
 
@@ -873,9 +967,9 @@ print(list(r[::-1]))            # [8, 5, 2]
 print(list(r[::2]))             # [2, 8]
 ```
 
-Use a subscript for direct access to one element. `r.count(x)` raises `AttributeError` on OS 3.50. A nonzero step makes the elements distinct, so `int(x in r)` gives the occurrence count.
+Use a subscript for direct access to one element. `r.count(x)` raises `AttributeError`. A nonzero step makes the elements distinct, so `int(x in r)` gives the occurrence count.
 
-Slicing can produce another `range`. For example, `list(range(1, 5, 2)[::-1])` gives `[3, 1]`, with the negative stride reversing the order of access. On fx-9860GIII OS 3.50 two separately constructed `range(4)` objects compare unequal with `==`. For short sequences convert both to lists to compare the represented values.
+Slicing can produce another `range`. For example, `list(range(1, 5, 2)[::-1])` gives `[3, 1]`, with the negative stride reversing the order of access. Two separately constructed `range(4)` objects compare unequal with `==`. For short sequences convert both to lists to compare the represented values.
 
 <a id="section-11"></a>
 
@@ -902,7 +996,7 @@ Real part as a float. `(3+4j).real` is `3.0`.
 
 `complex.imag`
 
-Imaginary part as a float. `(3+4j).imag` is `4.0`. Complex numbers on OS 3.50 have no `conjugate` method. Use the components to construct the conjugate directly.
+Imaginary part as a float. `(3+4j).imag` is `4.0`. Complex numbers have no `conjugate` method. Use the components to construct the conjugate directly.
 
 ```python
 z = 3 + 4j

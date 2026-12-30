@@ -89,6 +89,7 @@
 #include <QFormLayout>
 #include <QDateTime>
 #include <QStackedWidget>
+#include <QTabWidget>
 #include <QStyle>
 #include <QStatusBar>
 #include <QTextDocument>
@@ -532,10 +533,13 @@ class Screen final : public QWidget {
 // changes the global renderer or the guest framebuffer.
 class ScalingPreview final : public QWidget {
   public:
-    explicit ScalingPreview(QImage image, QWidget* parent)
-        : QWidget(parent), source_(std::move(image)) {
-        setMinimumHeight(source_.height() == 64 ? 190 : 82);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    ScalingPreview(const QImage& image, double factor, QWidget* parent)
+        : QWidget(parent), source_(image) {
+        setFixedSize(image.size() * factor);
+    }
+    void set_image(const QImage& image) {
+        source_ = image;
+        update();
     }
     void select(int index) {
         mode_ = pixels::Filter(index);
@@ -545,34 +549,13 @@ class ScalingPreview final : public QWidget {
   protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
-        p.fillRect(rect(), palette().base());
-        if (source_.height() != 64) {
-            // Show both a typical editor size and a magnified sample.
-            for (int i = 0; i < 2; ++i) {
-                const double scale = std::min(i == 0 ? 2.25 : 4.75,
-                                              double(std::max(1, width() - 16)) / source_.width());
-                const auto target = QSizeF(source_.size()) * scale;
-                pixels::draw(
-                    p, QRectF(QPointF((width() - target.width()) / 2., i == 0 ? 8. : 36.), target),
-                    source_, i == 0 ? &small_ : &cache_, mode_);
-            }
-            return;
-        }
-        const auto target = source_.size().scaled(sizeHint().boundedTo(size()) - QSize(16, 16),
-                                                  Qt::KeepAspectRatio);
-        pixels::draw(p,
-                     QRectF((width() - target.width()) / 2., (height() - target.height()) / 2.,
-                            target.width(), target.height()),
-                     source_, &cache_, mode_);
-    }
-    QSize sizeHint() const override {
-        return source_.height() == 64 ? QSize(470, 243) : QSize(470, 82);
+        pixels::draw(p, rect(), source_, &cache_, mode_);
     }
 
   private:
     QImage source_;
     pixels::Filter mode_ = pixels::filter();
-    pixels::Cache cache_, small_;
+    pixels::Cache cache_;
 };
 
 QImage sample_glyphs(const ProgramFont& font, QRgb ink) {
@@ -3042,73 +3025,55 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     QDialog dialog(QApplication::activeModalWidget() ? QApplication::activeModalWidget() : this);
     dialog.setObjectName(QStringLiteral("preferences-dialog"));
     dialog.setWindowTitle(ui("Preferences…"));
-    dialog.resize(QSize(810, 700).boundedTo(screen()->availableGeometry().size() - QSize(40, 64)));
+    dialog.resize(QSize(732, 578).boundedTo(screen()->availableGeometry().size() - QSize(40, 64)));
     auto* layout = new QVBoxLayout(&dialog);
-    auto* content = new QHBoxLayout;
-    auto* nav = new QListWidget(&dialog);
-    nav->setObjectName(QStringLiteral("preferences-navigation"));
-    nav->setFixedWidth(188);
-    nav->setSpacing(4);
-    nav->setIconSize(QSize(20, 20));
-    nav->setUniformItemSizes(true);
-    nav->setFrameShape(QFrame::NoFrame);
-    nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto* stack = new QStackedWidget(&dialog);
-    content->addWidget(nav);
-    content->addWidget(stack, 1);
-    layout->addLayout(content, 1);
-    const auto navigation_item = [&](const QString& title, QStyle::StandardPixmap icon) {
-        auto* item = new QListWidgetItem(style()->standardIcon(icon), title, nav);
-        item->setSizeHint(QSize(178, 36));
-    };
-    const auto page = [&](const QString& title, QStyle::StandardPixmap icon) {
-        navigation_item(title, icon);
-        auto* widget = new QWidget(stack);
-        auto* outer = new QVBoxLayout(widget);
-        outer->setContentsMargins(22, 14, 18, 12);
-        auto* heading = new QLabel(title, widget);
-        QFont font = heading->font();
-        font.setPointSize(font.pointSize() + 4);
-        font.setBold(true);
-        heading->setFont(font);
-        outer->addWidget(heading);
-        auto* rule = new QFrame(widget);
-        rule->setFrameShape(QFrame::HLine);
-        outer->addWidget(rule);
-        outer->addSpacing(10);
-        auto* form = new QFormLayout;
-        form->setContentsMargins(0, 0, 0, 0);
-        form->setVerticalSpacing(14);
-        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-        outer->addLayout(form);
-        outer->addStretch(1);
-        auto* scroll = new QScrollArea(stack);
+    auto* tabs = new QTabWidget(&dialog);
+    tabs->setObjectName(QStringLiteral("preferences-navigation"));
+    layout->addWidget(tabs, 1);
+    const auto page = [tabs](const QString& title) {
+        auto* scroll = new QScrollArea(tabs);
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
+        auto* widget = new QWidget;
+        auto* outer = new QVBoxLayout(widget);
+        outer->setContentsMargins(10, 8, 10, 10);
+        outer->setSpacing(10);
+        outer->setAlignment(Qt::AlignTop);
         scroll->setWidget(widget);
-        stack->addWidget(scroll);
-        return form;
+        tabs->addTab(scroll, title);
+        return outer;
     };
+    const auto section = [](QVBoxLayout* parent, const QString& name) {
+        auto* box = new QGroupBox(name, parent->parentWidget());
+        auto* inner = new QFormLayout(box);
+        inner->setContentsMargins(10, 8, 10, 10);
+        inner->setVerticalSpacing(7);
+        inner->setHorizontalSpacing(12);
+        inner->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        inner->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        inner->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        parent->addWidget(box);
+        return inner;
+    };
+    const auto paired = [](QComboBox* choice, QCheckBox* option) {
+        auto* row = new QHBoxLayout;
+        row->setSpacing(16);
+        row->addWidget(choice, 3);
+        row->addWidget(option, 2);
+        return row;
+    };
+    const int field_width = 28 * dialog.fontMetrics().horizontalAdvance(QLatin1Char('0'));
     QSettings settings;
-    auto* general = page(ui("General"), QStyle::SP_FileDialogDetailedView);
+    auto* general = page(ui("General"));
+    auto* startup = section(general, ui("Application"));
     auto* language = new QComboBox(&dialog);
     for (const auto& entry : ui_languages)
         language->addItem(QString::fromUtf8(entry.name), QString::fromLatin1(entry.code));
     language->setCurrentIndex(language->findData(active_language()));
-    general->addRow(ui("Language"), language);
     auto* reopen = new QCheckBox(ui("Reopen last ROM on startup"), &dialog);
     reopen->setChecked(settings.value(QStringLiteral("startup/reopen"), true).toBool());
-    general->addRow(reopen);
-    const auto section = [&dialog](QFormLayout* parent, const QString& name) {
-        auto* box = new QGroupBox(name, &dialog);
-        auto* inner = new QFormLayout(box);
-        inner->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-        inner->setVerticalSpacing(8);
-        parent->addRow(box);
-        return inner;
-    };
-    auto* arrangement = section(general, ui("Layouts"));
+    startup->addRow(ui("Language"), paired(language, reopen));
+    auto* arrangement = section(general, ui("Main window"));
     auto* layout_choice = new QComboBox(&dialog);
     layout_choice->setObjectName("preferences-layout");
     layout_choice->addItem(ui("Current layout"));
@@ -3117,12 +3082,11 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         if (!item->isSeparator() && item->objectName() != "manage-layouts")
             layout_choice->addItem(item->text().replace("&&", "&"), QVariant::fromValue(item));
     }
-    arrangement->addRow(ui("Layout"), layout_choice);
     auto* separate = new QCheckBox(ui("Separate LCD and keypad"), &dialog);
     separate->setObjectName("preferences-split");
     const bool split_display_before = split_display_;
     separate->setChecked(split_display_);
-    arrangement->addRow(separate);
+    arrangement->addRow(ui("Layout"), paired(layout_choice, separate));
     const std::array titles{ui("Rotation"), ui("LCD rotation"), ui("Keypad rotation")};
     std::array<QComboBox*, 3> angles{};
     for (std::size_t i = 0; i < angles.size(); ++i) {
@@ -3132,6 +3096,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         for (int value : {0, 90, 180, 270})
             angle->addItem(QStringLiteral("%1°").arg(value), value);
         angle->setCurrentIndex(angle->findData(rotations_[i]));
+        angle->setMaximumWidth(field_width / 2);
         arrangement->addRow(titles[i], angle);
     }
     const auto split_rows = [=](bool split) {
@@ -3141,30 +3106,41 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     split_rows(split_display_);
     connect(separate, &QCheckBox::toggled, &dialog, split_rows);
-    auto* emulation = section(general, ui("Emulation"));
+    auto* emulation = page(ui("Emulation"));
+    auto* timing = section(emulation, ui("Model clock"));
     auto* rate = new QComboBox(&dialog);
     rate->setObjectName("preferences-speed");
     for (int i = 0; i < speed_->count(); ++i)
         rate->addItem(speed_->itemText(i), speed_->itemData(i));
     rate->setCurrentIndex(speed_->currentIndex());
-    emulation->addRow(ui("Speed"), rate);
+    auto* auto_acceleration = new QCheckBox(ui("Accelerate link transfers"), &dialog);
+    auto_acceleration->setChecked(auto_accelerate_link_);
+    timing->addRow(ui("Speed"), paired(rate, auto_acceleration));
+    auto* battery = section(emulation, ui("Battery"));
+    battery->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+    std::function<void()> apply_battery;
+    if (battery_action_->isEnabled())
+        apply_battery = battery_fields(battery->parentWidget(), battery);
+    else {
+        auto* disabled = new QComboBox(&dialog);
+        disabled->addItem(ui("No ROM"));
+        disabled->setEnabled(false);
+        battery->addRow(ui("Battery type"), disabled);
+    }
+
+    auto* appearance = page(ui("Appearance"));
+    auto* appearance_fields = section(appearance, ui("Calculator"));
+    auto* keyboard = page(ui("Keyboard"));
     auto* shortcuts = new QComboBox(&dialog);
     shortcuts->setObjectName("preferences-hotkeys");
-    emulation->addRow(ui("Keyboard shortcuts"), shortcuts);
-    auto* follow = new QCheckBox(ui("Follow PC"), &dialog);
-    follow->setChecked(follow_pc_->isChecked());
-    emulation->addRow(follow);
-
-    auto* appearance = page(ui("Appearance"), QStyle::SP_DesktopIcon);
-    auto* appearance_fields = section(appearance, ui("Calculator"));
+    section(keyboard, ui("Keyboard shortcuts"))->addRow(shortcuts);
     auto* skins = new QComboBox(&dialog);
     skins->setObjectName("preferences-skin");
     populate_skin_choices(skins);
     auto* auto_skin = new QCheckBox(ui("Automatically match skin to ROM"), &dialog);
     auto_skin->setObjectName(QStringLiteral("preferences-auto-skin"));
     auto_skin->setChecked(automatic_skin_);
-    appearance_fields->addRow(auto_skin);
-    appearance_fields->addRow(ui("Skin"), skins);
+    appearance_fields->addRow(ui("Skin"), paired(skins, auto_skin));
     const auto fill_shortcuts = [&] {
         skins->setEnabled(!auto_skin->isChecked());
         auto path = skins->currentData().toString();
@@ -3196,13 +3172,13 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     for (const auto& item : display_.palettes())
         palette_choice->addItem(item.name, item.id);
     palette_choice->setCurrentIndex(palette_choice->findData(display_.selected));
-    appearance_fields->addRow(ui("LCD colors"), palette_choice);
+
     auto* backlight = new QCheckBox(ui("Backlight"), &dialog);
     backlight->setObjectName("preferences-backlight");
     const bool original_light = backlight_action_->isChecked();
     backlight->setChecked(original_light);
     backlight->setEnabled(backlight_action_->isEnabled());
-    appearance_fields->addRow(backlight);
+    appearance_fields->addRow(ui("LCD colors"), paired(palette_choice, backlight));
     auto* scale_form = section(appearance, ui("Scaling"));
     scale_form->parentWidget()->setObjectName("scaling-section");
     const auto program_font = [this] {
@@ -3217,28 +3193,60 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                        QStringLiteral("Smoothstep"), QStringLiteral("Scale2x"),
                        QStringLiteral("Scale3x")});
     scaling->setCurrentIndex(int(pixels::filter()));
+    scaling->setMaximumWidth(field_width);
     scale_form->addRow(ui("Scaling algorithm"), scaling);
-    auto* lcd_sample = new ScalingPreview(sample_screen(rendered(), display_.current()), &dialog);
-    lcd_sample->setObjectName("scaling-lcd");
-    auto* glyph_sample =
-        new ScalingPreview(sample_glyphs(program_font(), palette().text().color().rgb()), &dialog);
-    glyph_sample->setObjectName("scaling-glyphs");
-    scale_form->addRow(ui("LCD"), lcd_sample);
-    scale_form->addRow(ui("Glyphs"), glyph_sample);
-    for (auto* sample : {lcd_sample, glyph_sample})
-        connect(scaling, &QComboBox::currentIndexChanged, sample, &ScalingPreview::select);
-
-    auto* battery = section(appearance, ui("Battery"));
-    std::function<void()> apply_battery;
-    if (battery_action_->isEnabled())
-        apply_battery = battery_fields(battery->parentWidget(), battery);
-    else {
-        auto* disabled = new QComboBox(&dialog);
-        disabled->addItem(ui("No ROM"));
-        disabled->setEnabled(false);
-        battery->addRow(ui("Battery type"), disabled);
+    // Keep every column at its stated magnification, including when the
+    // dialog is resized. The middle column exposes fractional-scale sampling.
+    const auto frame = observation();
+    const auto screen_sample = [&] {
+        auto preview = display_;
+        preview.select(palette_choice->currentData().toString());
+        preview.backlight_enabled = backlight->isChecked();
+        const auto scheme = preview.current();
+        Screen lcd({}, nullptr, false);
+        lcd.set_palette(scheme);
+        lcd.present(frame.lcd, frame.lcd_contrast_offset);
+        return sample_screen(lcd.image(), scheme);
+    };
+    const auto lcd_image = screen_sample();
+    auto* samples = new QFrame(&dialog);
+    samples->setFrameShape(QFrame::StyledPanel);
+    samples->setBackgroundRole(QPalette::Base);
+    samples->setAutoFillBackground(true);
+    auto* gallery = new QGridLayout(samples);
+    gallery->setContentsMargins(6, 6, 6, 8);
+    gallery->setHorizontalSpacing(10);
+    gallery->setVerticalSpacing(8);
+    const auto glyph_image = sample_glyphs(program_font(), palette().text().color().rgb());
+    std::array<ScalingPreview*, 3> screens{};
+    for (int i = 0; i < 3; ++i) {
+        const auto factor = 1.0 + i * 0.5;
+        const auto label = QLocale(active_language()).toString(factor) + QStringLiteral("×");
+        auto* caption = new QLabel(label, samples);
+        caption->setForegroundRole(QPalette::Text);
+        gallery->addWidget(caption, 0, i, Qt::AlignCenter);
+        auto* lcd = new ScalingPreview(lcd_image, factor, samples);
+        auto* glyphs = new ScalingPreview(glyph_image, factor, samples);
+        lcd->setObjectName(QStringLiteral("scaling-lcd-%1").arg(i));
+        glyphs->setObjectName(QStringLiteral("scaling-glyphs-%1").arg(i));
+        lcd->setAccessibleName(ui("LCD") + " " + label);
+        glyphs->setAccessibleName(ui("Glyphs") + " " + label);
+        gallery->addWidget(lcd, 1, i, Qt::AlignCenter);
+        gallery->addWidget(glyphs, 2, i, Qt::AlignCenter);
+        screens[std::size_t(i)] = lcd;
+        for (auto* sample : {lcd, glyphs})
+            connect(scaling, &QComboBox::currentIndexChanged, sample, &ScalingPreview::select);
     }
-    auto* status = page(ui("Status bar"), QStyle::SP_FileDialogListView);
+    scale_form->addRow(samples);
+    const auto refresh_preview = [&] {
+        const auto image = screen_sample();
+        for (auto* sample : screens)
+            sample->set_image(image);
+    };
+    connect(palette_choice, &QComboBox::currentIndexChanged, &dialog, refresh_preview);
+    connect(backlight, &QCheckBox::toggled, &dialog, refresh_preview);
+
+    auto* status = section(general, ui("Status bar"));
     const std::array fields{std::pair{model_status_, ui("Processor")},
                             std::pair{profile_status_, ui("Machine profile")},
                             std::pair{rom_status_, ui("ROM file")},
@@ -3262,6 +3270,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsDragEnabled);
         item->setCheckState(!found->first->isHidden() ? Qt::Checked : Qt::Unchecked);
     }
+    status_list->setFixedHeight(status_list->sizeHintForRow(0) * status_list->count() +
+                                2 * status_list->frameWidth());
     status->addRow(status_list);
     status_list->setToolTip(ui("Drag to reorder. Check items to show them in the status bar."));
     auto* preview_scroll = new QScrollArea(&dialog);
@@ -3273,7 +3283,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* preview_bar = new QStatusBar(preview_scroll);
     preview_bar->setSizeGripEnabled(false);
     preview_scroll->setWidget(preview_bar);
-    status->addRow(new QLabel(ui("Preview"), &dialog));
+    preview_bar->setAccessibleName(ui("Preview"));
     status->addRow(preview_scroll);
     QList<QLabel*> preview_fields;
     const auto preview_status = [&](bool apply = false) {
@@ -3312,15 +3322,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog,
             [&] { preview_status(); });
     preview_status();
-    auto* media = page(ui("&Storage and connectivity")
-                           .remove(QRegularExpression(QStringLiteral("\\(&[A-Za-z]\\)")))
-                           .remove(QLatin1Char('&')),
-                       QStyle::SP_DriveNetIcon);
-    auto* connection = section(media, ui("Link"));
-    auto* auto_acceleration = new QCheckBox(ui("Accelerate link transfers"), &dialog);
-    auto_acceleration->setChecked(auto_accelerate_link_);
-    connection->addRow(auto_acceleration);
-    auto* storage = section(media, ui("Storage"));
+    auto* media = page(ui("Storage"));
+    auto* storage = section(media, ui("Display"));
     auto* live_refresh = storage_panel_->findChild<QCheckBox*>("storage-auto-refresh");
     auto* refresh_files = new QCheckBox(ui("Auto refresh"), &dialog);
     refresh_files->setObjectName("preferences-auto-refresh");
@@ -3330,45 +3333,39 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     sizes->addItems(
         {ui("Binary units (KiB, MiB)"), ui("Decimal units (KB, MB)"), ui("Exact bytes")});
     sizes->setCurrentIndex(storage_size_style_);
+    sizes->setMaximumWidth(2 * field_width);
     storage->addRow(ui("Size format"), sizes);
     auto* encoding = new QComboBox(&dialog);
     encoding->addItems({ui("Automatic (UTF-8 / GB18030)"), QStringLiteral("GB18030"),
                         QStringLiteral("Shift-JIS"), ui("Escaped bytes")});
     encoding->setCurrentIndex(filename_encoding_);
+    encoding->setMaximumWidth(2 * field_width);
     storage->addRow(ui("Filename encoding"), encoding);
-    auto* personalization = page(ui("Personalization"), QStyle::SP_DirHomeIcon);
+    auto* personal = section(media, ui("Personal data directory"));
     auto* personal_path = new QLabel(QDir::toNativeSeparators(personalization_root()), &dialog);
     personal_path->setTextInteractionFlags(Qt::TextSelectableByMouse);
     personal_path->setWordWrap(true);
-    auto* directory_box = new QGroupBox(ui("Personal data directory"), &dialog);
-    auto* directory_layout = new QVBoxLayout(directory_box);
-    directory_layout->setSpacing(10);
-    directory_layout->addWidget(personal_path);
+    personal->addRow(personal_path);
     auto* open_personal = new QPushButton(ui("Open data directory"), &dialog);
     auto* backup_personal = new QPushButton(ui("Export personal data…"), &dialog);
     auto* restore_personal = new QPushButton(ui("Import personal data…"), &dialog);
     backup_personal->setObjectName(QStringLiteral("personalization-export"));
     restore_personal->setObjectName(QStringLiteral("personalization-import"));
     open_personal->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
-    directory_layout->addWidget(open_personal, 0, Qt::AlignLeft);
-    personalization->addRow(directory_box);
-    auto* transfer_box = new QGroupBox(ui("Personalization"), &dialog);
-    auto* transfer_layout = new QVBoxLayout(transfer_box);
-    transfer_layout->setSpacing(12);
     const auto personal_tip = ui("Includes user skins, LCD schemes, layouts, settings and history, "
                                  "but not ROM or save-state files.");
-    transfer_box->setToolTip(personal_tip);
     backup_personal->setToolTip(personal_tip);
     restore_personal->setToolTip(personal_tip);
     open_personal->setToolTip(personal_path->text());
     auto* transfer_buttons = new QHBoxLayout;
+    transfer_buttons->setSpacing(8);
     backup_personal->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
     restore_personal->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
+    transfer_buttons->addWidget(open_personal);
     transfer_buttons->addWidget(backup_personal);
     transfer_buttons->addWidget(restore_personal);
     transfer_buttons->addStretch();
-    transfer_layout->addLayout(transfer_buttons);
-    personalization->addRow(transfer_box);
+    personal->addRow(transfer_buttons);
     connect(open_personal, &QPushButton::clicked, &dialog, [] {
         const auto path = personalization_root();
         if (QDir().mkpath(path))
@@ -3429,18 +3426,28 @@ void CalculatorWindow::preferences(const QString& editor_language) {
             QMessageBox::warning(&dialog, ui("Personalization"), localized_error(e.what()));
         }
     });
-    auto* recording = page(ui("Recording"), QStyle::SP_MediaPlay);
+    auto* recording = section(appearance, ui("Recording"));
     auto* fps = new QComboBox(&dialog);
     for (int value : {5, 10, 20, 25})
         fps->addItem(QString::number(value), value);
     fps->setCurrentIndex(fps->findData(gif_fps_));
-    recording->addRow(ui("GIF frame rate (fps)"), fps);
     auto* scale = new QSpinBox(&dialog);
     scale->setRange(1, 4);
     scale->setValue(gif_scale_);
     scale->setSuffix(QStringLiteral("×"));
-    recording->addRow(ui("GIF scale"), scale);
-    auto* macros_page = page(ui("Keyboard macros"), QStyle::SP_MediaPlay);
+    auto* gif_options = new QHBoxLayout;
+    gif_options->setSpacing(12);
+    auto* scale_label = new QLabel(ui("GIF scale"), &dialog);
+    scale_label->setBuddy(scale);
+    fps->setMinimumWidth(field_width / 2);
+    scale->setMinimumWidth(field_width / 2);
+    gif_options->addWidget(fps);
+    gif_options->addSpacing(12);
+    gif_options->addWidget(scale_label);
+    gif_options->addWidget(scale);
+    gif_options->addStretch();
+    recording->addRow(ui("GIF frame rate (fps)"), gif_options);
+    auto* macros_page = section(keyboard, ui("Keyboard macros"));
     auto* lock_keys = new QCheckBox(ui("Disable calculator input during macro playback"), &dialog);
     lock_keys->setObjectName(QStringLiteral("disable-playback-keys"));
     lock_keys->setChecked(lock_playback_keys_);
@@ -3451,27 +3458,31 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     macros_page->addRow(illustrated);
     lock_keys->setToolTip(ui("Blocks mouse and keyboard input during playback. Use Stop in the "
                              "toolbar to interrupt the macro."));
-    nav->item(nav->count() - 1)->setIcon(editor_icon(palette(), ToolIcon::macro));
-    auto* logging = page(ui("Session log"), QStyle::SP_FileIcon);
+    auto* debug = page(ui("Debug"));
+    auto* follow = new QCheckBox(ui("Follow PC"), &dialog);
+    follow->setObjectName("preferences-follow-pc");
+    follow->setChecked(follow_pc_->isChecked());
+    section(debug, ui("Disassembly"))->addRow(follow);
+    auto* logging = section(debug, ui("Session log"));
     auto* severity = new QComboBox(&dialog);
     severity->addItems({ui("Debug"), ui("Information"), ui("Warning"), ui("Error")});
     severity->setCurrentIndex(int(log_level_));
+    severity->setMaximumWidth(field_width);
     logging->addRow(ui("Minimum log level"), severity);
 
-    auto* editor_form = page(ui("Editor"), QStyle::SP_FileIcon);
-    auto* colors = new QGroupBox(ui("Color schemes"), &dialog);
-    colors->setObjectName("editor-color-section");
-    edit_colors(new QFormLayout(colors), draft, editor_language, program_font);
-    editor_form->addRow(colors);
-    auto* python = new QGroupBox("Python", &dialog);
-    python->setObjectName("editor-python-section");
-    auto* py_form = new QFormLayout(python);
-    editor_form->addRow(python);
+    auto* editor_form = page(ui("Editor"));
+    auto* colors = section(editor_form, ui("Color schemes"));
+    colors->parentWidget()->setObjectName("editor-color-section");
+    edit_colors(colors, draft, editor_language, program_font);
+    if (auto* manager = colors->parentWidget()->findChild<QPushButton*>("manage-editor"))
+        colors->setAlignment(manager, Qt::AlignLeft);
+    auto* py_form = section(editor_form, QStringLiteral("Python"));
+    py_form->parentWidget()->setObjectName("editor-python-section");
     auto* inlay = new QCheckBox(ui("Show inferred Python types inline"), &dialog);
     inlay->setObjectName("editor-inlay-types");
     inlay->setChecked(settings.value("editor/inlayTypes", false).toBool());
     py_form->addRow(inlay);
-    nav->item(nav->count() - 1)->setIcon(editor_icon(palette(), ToolIcon::settings));
+
     const auto tip = [](QFormLayout* group, QWidget* control, const QString& hint) {
         control->setToolTip(hint);
         if (auto* label = group->labelForField(control))
@@ -3480,17 +3491,18 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     tip(scale_form, scaling,
         ui("Scale the LCD and native BASIC glyphs. Screenshots and recordings keep the original "
            "pixels."));
-    tip(general, language, ui("Change the language of menus, dialogs and help."));
+    language->setToolTip(ui("Change the language of menus, dialogs and help."));
     reopen->setToolTip(ui("Load the last ROM when Emu98 starts without a file."));
     auto_skin->setToolTip(ui("Select a skin using the ROM model and SD slot."));
     auto_acceleration->setToolTip(ui("Temporarily speed up emulation during link transfers."));
     tip(storage, sizes, ui("Choose how file sizes and free space are displayed."));
     tip(storage, encoding, ui("Decode calculator filenames without renaming files."));
-    tip(recording, fps, ui("More frames per second make motion smoother and increase file size."));
-    tip(recording, scale, ui("Multiply the width and height of each recorded frame."));
+    fps->setToolTip(ui("More frames per second make motion smoother and increase file size."));
+    scale->setToolTip(ui("Multiply the width and height of each recorded frame."));
+    scale_label->setToolTip(scale->toolTip());
     tip(logging, severity, ui("Hide messages below this severity in the session log."));
-    connect(nav, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
-    nav->setCurrentRow(editor_language.isEmpty() ? 0 : nav->count() - 1);
+    if (!editor_language.isEmpty())
+        tabs->setCurrentIndex(tabs->count() - 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

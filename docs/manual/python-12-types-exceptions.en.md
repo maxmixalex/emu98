@@ -1,6 +1,6 @@
 # Built-in exceptions
 
-An exception handler matches by inheritance. Catching a base class catches its subclasses as well. The classes below are available by name in an `except` clause. See [Selecting a handler](python-09-errors.en.md).
+In Python all exceptions must be instances of a class that derives from `BaseException`. An `except` clause handles the specified exception class and its subclasses. Two unrelated exception classes never match, even if they have the same name. See [exception handler selection](python-09-errors.en.md).
 
 ```python
 for data in ([], {}):
@@ -52,7 +52,7 @@ BaseException
 
 `BaseException`
 
-Common base of the built-in exceptions.
+The base class for all built-in exceptions. User-defined exceptions normally derive directly or indirectly from [Exception](python-12-types-exceptions.en.md#api-Exception).
 
 A handler for this class also intercepts requests to interrupt a computation or terminate execution. Use `finally` to restore temporary state when these requests must continue to propagate.
 
@@ -66,9 +66,9 @@ The tuple of arguments supplied to the exception constructor. With no arguments 
 
 `Exception`
 
-Base of ordinary program errors.
+The base class for all built-in exceptions that do not signal system exit.
 
-Most errors produced by expressions and statements derive from this class. A user-defined failure can subclass it. Select a specific subclass in a handler when only one kind of failure has a defined recovery action.
+Derive a custom exception from `Exception` to let a caller handle it by type. For example, a function that requires a nonempty sample can define a distinct exception for the absence of observations.
 
 ```python
 class EmptySample(Exception):
@@ -89,7 +89,7 @@ except EmptySample:
 
 `StopIteration`
 
-The iterator is exhausted. A `for` loop consumes this exception.
+Raised by the built-in function `next` or an iterator’s `__next__` method to signal that the iterator cannot produce another item. A `for` loop catches this exception and terminates.
 
 A direct call to `next` exposes the exception to the caller. Protect just the read if later processing can itself raise the same exception. This keeps the end of the input distinct from exhaustion of an iterator used within the processing step.
 
@@ -97,7 +97,7 @@ A direct call to `next` exposes the exception to the caller. Protect just the re
 
 `GeneratorExit`
 
-A generator is being closed.
+Raised at the suspended `yield` expression when a generator is closed. See [generator.close](python-12-methods.en.md#api-generator.close).
 
 A suspended generator may hold local state across yields. Cleanup placed in a `finally` clause can release temporary state when control leaves the generator. This exception signals a request to stop producing values.
 
@@ -133,11 +133,11 @@ This includes `ZeroDivisionError` and `OverflowError`. A calculation outside a r
 
 `ZeroDivisionError`
 
-A divisor or modulus is zero.
+Raised when the second argument of a division or modulo operation is zero.
 
 Integer division, true division and integer remainder all require a nonzero divisor. When averaging a filtered sample, check the number of accepted items before dividing. A nonempty original list can still leave no accepted items.
 
-The change of base in `math.log(x, 1)` divides by `log(1)` and can also raise this exception. On fx-9860GIII OS 3.50 the exception from `math.fmod(x, 0)` is `ValueError`. See [math](python-13-math.en.md#section-6) for argument domains.
+The change-of-base formula in `math.log(x, 1)` divides by `log(1)` and also raises this exception. The call `math.fmod(x, 0)` raises `ValueError`. See [domains and errors in math](python-13-math.en.md#section-6).
 
 <a id="api-OverflowError"></a>
 
@@ -151,7 +151,7 @@ Check the operation that needs a bounded representation. A result can fit in an 
 
 `LookupError`
 
-Base of indexing and key lookup failures.
+The base class for exceptions raised when a key or index used on a mapping or sequence is invalid. Subclasses include `IndexError` and `KeyError`.
 
 The two common subclasses distinguish sequence indices from mapping keys. Handle the base class when both missing entries have the same interpretation. For a dictionary with an explicit default, `get` performs the lookup without raising a missing-key error.
 
@@ -159,7 +159,7 @@ The two common subclasses distinguish sequence indices from mapping keys. Handle
 
 `IndexError`
 
-A single index is outside the sequence.
+Raised when a sequence index is out of range. Slice bounds are silently truncated to the allowed range. Invalid index types such as floats raise `TypeError`.
 
 For a nonempty list of length `n` the valid single indices extend from `-n` through `n - 1`. A slice such as `a[n:]` is valid and empty. For `n == 0` even `a[-1]` fails.
 
@@ -167,7 +167,7 @@ For a nonempty list of length `n` the valid single indices extend from `-n` thro
 
 `KeyError`
 
-A requested mapping key is absent.
+Raised when a mapping key is absent from the set of existing keys.
 
 The key `"1"` differs from the integer key `1`. Convert input before looking up a numeric key. A missing element passed to `set.remove` also raises this exception.
 
@@ -177,23 +177,23 @@ For an optional key, `d.get(k)` returns `None` on absence. Use `k in d` to disti
 
 `TypeError`
 
-An operand has the wrong type or arguments do not bind to parameters.
+Raised when an operation or function is applied to an object of inappropriate type. A failed attempt to bind arguments to parameters also raises this exception.
 
-For example, `"3" + 1` mixes text and arithmetic, and `next(iter([]), 0)` supplies an unsupported second argument. Check the actual operands and the selected signature before changing the input data.
+For example, `"3" + 1` attempts to concatenate an integer to a string. On the calculator, `next` takes a single positional argument, so `next(iter([]), 0)` also raises `TypeError`.
 
 <a id="api-ValueError"></a>
 
 `ValueError`
 
-A value of the right type is inappropriate, as in `int("abc")`.
+Raised when an operation or function receives an argument of the right type but an inappropriate value, and no more specific exception such as `IndexError` applies.
 
-A numeric string with a decimal point cannot be converted directly with `int`. A step of zero in `range` and an unsuccessful `list.index` search also raise this exception. Restrict the protected suite to the operation whose failure you intend to handle.
+For example, `int("3.5")` receives a string, but the string does not denote an integer. Other causes include a zero step in `range` and a failed search in `list.index`.
 
 <a id="api-AttributeError"></a>
 
 `AttributeError`
 
-Attribute lookup or assignment failed.
+Raised when an attribute reference or assignment fails.
 
 After `import math`, a misspelling such as `math.squrt` fails during attribute lookup. Access to `math.sqrt` succeeds even if a later call will fail because its argument is negative.
 
@@ -201,7 +201,7 @@ After `import math`, a misspelling such as `math.squrt` fails during attribute l
 
 `NameError`
 
-A name could not be resolved.
+Raised when a local or global name is not found. This applies only to unqualified names.
 
 After `import math as m` the local name is `m`. A reference to `math` requires a separate binding. A local variable assigned only on some paths can also be missing when another path reads it.
 
@@ -225,7 +225,7 @@ The reported token can be where a previous construct becomes impossible to compl
 
 `IndentationError`
 
-Indentation does not conform to the grammar.
+The base class for syntax errors related to incorrect indentation. This is a subclass of `SyntaxError`.
 
 A subclass of `SyntaxError`. Check that a suite follows each required header and that a dedent returns to an earlier level. The calculator editor expands a tab into two spaces on opening a file.
 
@@ -233,7 +233,7 @@ A subclass of `SyntaxError`. Check that a suite follows each required header and
 
 `AssertionError`
 
-An assertion failed.
+Raised when an `assert` statement fails.
 
 The optional message expression is evaluated on failure. `assert n >= 0, n` reports the offending value. For input that the user can correct, a conditional and a prompt allow another attempt.
 

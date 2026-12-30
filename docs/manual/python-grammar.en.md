@@ -105,7 +105,7 @@ argument   ::= expr [comp_for] | NAME "=" expr | "*" expr | "**" expr
 
 Parameter names are unique. Among the positional parameters, a required parameter cannot follow a parameter with a default. A single `*` introduces keyword-only parameters. A named `*args` also collects excess positional arguments. A `**kwargs` parameter comes last. Lambda parameters use the same ordering without annotations. See [argument binding](python-08-functions.en.md#section-2) for errors that depend on the actual arguments.
 
-Individual positional arguments precede ordinary keyword arguments. A generator expression needs its own parentheses if other arguments accompany it. OS 3.50 rejects a second `*expr` or a second `**expr` within a single call. See [Calls and argument binding](python-08-functions.en.md#section-2) for stars in definitions and calls.
+Individual positional arguments precede ordinary keyword arguments. A generator expression needs its own parentheses when other arguments are present. An argument list accepts at most one `*expr` and one `**expr`. See [Calls and argument binding](python-08-functions.en.md#section-2).
 
 <a id="section-5"></a>
 

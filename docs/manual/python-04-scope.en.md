@@ -4,7 +4,9 @@
 
 ## 4.1. Code blocks
 
-A module, a function body and a class body each form a code block. A block runs in an execution frame. Every call creates a frame, including a recursive call. The frame holds local bindings and enough information to resume the caller.
+A Python program consists of code blocks. A block is a piece of program text executed as a unit. A module, a function body and a class definition are blocks. Each interactive command and each string passed to `eval()` or `exec()` is also a block.
+
+A block executes in a frame. The frame holds local bindings and determines where and how execution continues when the block completes. Each function call, including a recursive call, creates a new frame.
 
 A suite following `if`, `for`, `while` or `try` executes in the surrounding block. The suite can bind names visible after it finishes. A loop that receives no items performs no assignment to its target. Any earlier binding therefore survives an empty loop.
 
@@ -24,7 +26,7 @@ A comprehension or generator expression has its own iteration variables. Executi
 
 ## 4.2. Binding of names
 
-Parameters, assignment targets, imports, function definitions and class definitions bind names. A binding anywhere in a function makes the name local throughout the body unless a `global` or `nonlocal` declaration applies. Whether a branch executes during a particular call is immaterial.
+Names refer to objects. Parameters, assignment targets, imports, function definitions and class definitions introduce bindings. A binding operation anywhere in a function makes all references to that name local unless a `global` or `nonlocal` declaration applies.
 
 ```python
 x = 7
@@ -36,9 +38,7 @@ def read(flag):
 print(read(True))  # 12
 ```
 
-A call to `read(False)` would read an unbound local. The module binding of `x` to 7 is not consulted.
-
-On fx-9860GIII OS 3.50, `read(False)` raises `NameError` with the message `local variable referenced before assignment`. The condition is a parameter whose value becomes known at call time. If the definition itself uses `if False:` in place of `if flag:`, the compiler in this version omits the constant false branch. Its assignment no longer establishes a local name and the function reads the global value 7.
+`read(False)` refers to the local variable `x` before it is bound. It raises `NameError` with the message `local variable referenced before assignment`. The global binding of `x` is not considered.
 
 <a id="section-3"></a>
 
@@ -49,7 +49,9 @@ global_stmt   ::= "global" identifier_list
 nonlocal_stmt ::= "nonlocal" identifier_list
 ```
 
-A free variable is sought in the nearest enclosing function scope first. Global lookup searches the module and then the built-in namespace. `global` designates a module binding. `nonlocal` selects an existing binding in the nearest enclosing function that defines the name. Class attributes do not form an enclosing scope for methods.
+A scope defines the visibility of a name within a block. The nearest enclosing scope containing a binding resolves the name. The set of all scopes visible to a block is its environment.
+
+Lookup of a free variable starts with the nearest enclosing function scope. A global name is sought first in the module namespace, then in the built-in namespace. `global` refers to a module binding and `nonlocal` to an existing binding in the nearest enclosing function that defines the name. A class namespace does not enclose its methods in this sense.
 
 A function can change a global list through a method without rebinding its name. An augmented assignment to the name counts as a binding even when the object supports in-place addition. Declare `global` before using the name in a function that assigns to it.
 
@@ -152,7 +154,9 @@ The first three functions read `k` when called, after the loop has finished. Eac
 
 ## 4.6. Exceptions and stack unwinding
 
-When an exception occurs, the interpreter searches the current frame for a matching handler. An unhandled exception propagates to the caller. Each applicable `finally` clause runs on the way out. See [Exceptions](python-09-errors.en.md).
+An exception interrupts normal control flow at the point where an error is detected. It can be handled in the current block or a block further up the call chain. The corresponding `finally` clause runs when control leaves the protected suite.
+
+Python uses a termination model of error handling. A handler can identify the problem and continue at an outer level. Retrying the failed operation requires explicitly re-entering the relevant code. See [Exceptions](python-09-errors.en.md).
 
 A frame participates in handler selection while its invocation is active. A closure can read names retained from an enclosing function, yet exceptions still follow the current chain of calls. For example, a function may create and return another function within a `try`. When its caller later invokes the returned function, the creator's `try` is over and cannot catch a failure in that invocation.
 
@@ -176,7 +180,7 @@ The first dynamic statement finds `x` in the local dictionary `row`, looks up `s
 
 A `global` declaration applies only to code compiled with that declaration. It cannot change the binding rules of a function enclosing a dynamic statement. See [Top-level components](python-toplevel.en.md) for the input forms accepted for files, interactive commands and expression evaluation.
 
-In an ordinary function on fx-9860GIII OS 3.50, names in the string passed to `eval` without explicit namespaces do not have direct access to the function's parameters. A parameter can differ in value from a module global of the same name. Pass the required names explicitly in a dictionary.
+Without an explicit namespace, `eval` cannot access parameters of the calling function directly. Pass the required bindings in a dictionary.
 
 ```python
 level = 3

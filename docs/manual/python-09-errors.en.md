@@ -47,7 +47,7 @@ except ValueError as err:
 
 The arguments to the new exception supply the message. To log a failure while retaining the original exception type, use a bare `raise` as in [Exception propagation](python-09-errors.en.md#section-3).
 
-On fx-9860GIII OS 3.50 the syntax `raise ... from ...` is accepted. The new exception's `args` contains its constructor arguments. Its object lacks the `__cause__` and `__context__` attributes provided by desktop Python. Include the field name in the new exception's arguments when the caller needs to know which field was missing. A bare `raise` with no active exception raises `RuntimeError`.
+The form `raise ... from ...` can translate one exception to another. The new exception’s `args` contains its constructor arguments. Exceptions on the calculator do not expose `__cause__` or `__context__`. A field name needed by the caller can be passed to the new exception. A bare `raise` with no active exception raises `RuntimeError`.
 
 <a id="section-2"></a>
 
@@ -114,7 +114,9 @@ The output is `Bad: ?` followed by `11`. In the second iteration the call on the
 
 ## 8.8.4. Selecting a handler
 
-The interpreter tests `except` clauses in order. The first matching the exception class or one of its bases handles the exception. An exception raised in a handler is considered by enclosing handlers. `else` runs only on normal completion of the protected suite.
+If the `try` suite raises an exception, the interpreter examines the `except` clauses in order until one matches the exception class or a base class. An `except` clause without an expression must come last and matches any exception.
+
+The optional `else` suite runs if control leaves the `try` suite normally, without raising an exception or executing `return`, `continue` or `break`. Exceptions raised in `else` or in a handler are not caught by the handlers of the same `try` statement.
 
 ```python
 def read_number(text):
@@ -155,7 +157,9 @@ A name bound by `except ... as err` belongs to the current handling of the excep
 
 ## 8.8.5. Cleanup and control flow
 
-A `return` inside `try` evaluates its expression, runs `finally` and then hands the saved result to the caller. A new exception raised in the cleanup clause prevents that return.
+A `finally` clause specifies cleanup code. An unhandled exception from `try`, `except` or `else` is saved temporarily. Normal completion of `finally` re-raises the saved exception. If `finally` raises a new exception, that exception propagates.
+
+A `return` in `try` evaluates its expression, executes `finally` and then passes the saved value to the caller. An exception during cleanup prevents the original return.
 
 ```python
 def result(log):
@@ -212,8 +216,6 @@ The reference saved by `return` points to the list created at entry. Appending c
 ## 8.8.6. Reading an exception report
 
 Start at the exception type on the last line. `TypeError` often indicates unsuitable operand types or a wrong argument count. `ValueError` signals an unacceptable value of a suitable type. Find the file and line that performed the operation. If its inputs came from a caller, follow the stack back to the argument’s origin.
-
-When porting a desktop script, distinguish a missing interface from an unsupported argument form or operation. These examples apply to the models and OS versions listed under [Versions and compatibility](python-versions.en.md).
 
 | Expression | Exception | Diagnosis |
 | --- | --- | --- |
