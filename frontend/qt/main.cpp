@@ -4804,10 +4804,13 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     require(import->isEnabled(), "GIII PROGRAM directory accepts G1M archives");
     tree->clearSelection();
     find(QStringLiteral("SETUP.g2m"))->setSelected(true);
-    require(!import->isEnabled() &&
+    // Selecting an archive targets its parent memory for mixed imports.
+    // SETUP itself is a fixed slot and still needs explicit replacement.
+    require(import->isEnabled() &&
+                import->toolTip() == ui("Import into %1").arg(ui("Main memory")) &&
                 dock->findChild<QAction*>(QStringLiteral("storage-copy"))->isEnabled() &&
                 !dock->findChild<QAction*>(QStringLiteral("storage-delete"))->isEnabled(),
-            "SETUP can be copied but cannot be deleted");
+            "SETUP selects main memory for import and permits copy but not deletion");
     dock->findChild<QAction*>(QStringLiteral("storage-copy"))->trigger();
     auto* paste_fixed = dock->findChild<QAction*>(QStringLiteral("storage-paste"));
     tree->clearSelection();
