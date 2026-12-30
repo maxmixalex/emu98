@@ -3725,23 +3725,17 @@ struct ImageOutput {
     QString target;
     QTemporaryDir stage;
     std::filesystem::path temporary;
-    QFileInfo previous;
+    OutputStamp previous;
     explicit ImageOutput(const QString& path)
         : target(path), stage(QFileInfo(path).absolutePath() + "/.emu98-XXXXXX"), previous(path) {
         if (!stage.isValid())
             throw Fault(stage.errorString().toStdString());
         temporary =
             std::filesystem::path(stage.filePath(QFileInfo(path).fileName()).toStdU16String());
-        if (previous.exists()) {
-            (void)previous.size();
-            (void)previous.lastModified();
-        }
         validate();
     }
     void validate() const {
-        const QFileInfo current(target);
-        if (current.exists() != previous.exists() || current.size() != previous.size() ||
-            current.lastModified() != previous.lastModified())
+        if (OutputStamp(target) != previous)
             throw Fault(ui("The file has changed. Reopen it or use Save as.").toStdString());
         FileSdImage::check_export_target(std::filesystem::path(target.toStdU16String()));
     }
@@ -4323,11 +4317,8 @@ void CalculatorWindow::toggle_gif() {
         this, ui("Record LCD GIF…"), file_dialog_directory(), QStringLiteral("GIF (*.gif)"));
     if (path.isEmpty())
         return;
-    gif_path_ = QFileInfo(path);
-    // Remember what the user agreed to replace, even for a long recording.
-    (void)gif_path_.exists();
-    (void)gif_path_.size();
-    (void)gif_path_.lastModified();
+    gif_path_ = path;
+    gif_stamp_ = OutputStamp(path);
     gif_.emplace(unsigned(gif_scale_));
     gif_delay_ = u16(100 / gif_fps_);
     gif_warned_ = false;
@@ -4391,12 +4382,10 @@ void CalculatorWindow::stop_gif(const QString& reason) {
     auto recording = std::move(*gif_);
     gif_.reset();
     update_gif_action();
-    auto target = gif_path_.filePath();
+    auto target = gif_path_;
     for (;;) {
         try {
-            const QFileInfo current(target);
-            if (current.exists() && (!gif_path_.exists() || gif_path_.size() != current.size() ||
-                                     gif_path_.lastModified() != current.lastModified()))
+            if (OutputStamp(target) != gif_stamp_)
                 throw Fault(ui("The file has changed. Reopen it or use Save as.").toStdString());
             write_export(target, recording.finish());
             note((reason + QLatin1Char(' ') + ui("GIF saved.")).trimmed());
@@ -4416,15 +4405,13 @@ void CalculatorWindow::stop_gif(const QString& reason) {
                                                                QStringLiteral("GIF (*.gif)"));
                 if (!path.isEmpty()) {
                     target = path;
-                    gif_path_ = QFileInfo(path);
-                    (void)gif_path_.exists();
-                    (void)gif_path_.size();
-                    (void)gif_path_.lastModified();
+                    gif_stamp_ = OutputStamp(path);
                 }
             }
         }
     }
-    gif_path_ = QFileInfo{};
+    gif_path_.clear();
+    gif_stamp_ = {};
 }
 
 void CalculatorWindow::browse_storage() {

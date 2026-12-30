@@ -4,8 +4,7 @@ Development checkpoint on `codex/desktop-workspace`; version string remains 0.2.
 
 ## Changes in 0.3.0
 
-Storage operations now accept batches without a file-count limit. The GII
-importer accepts G1A files up to 768 KiB by default. Selected data
+Storage operations now accept batches without a file-count limit. Selected data, including G1A files,
 must fit the calculator's available storage. SD copy transactions stage up
 to 64 MiB of file data to keep room for rollback sectors. On GII SH4A and
 GIII, the main memory importer accepts mixed G1M/G2M archives and their

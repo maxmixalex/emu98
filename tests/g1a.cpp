@@ -1,4 +1,5 @@
 #include "emu98/g1a.hpp"
+#include "g1a_probe.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -34,6 +35,11 @@ int main(int argc, char** argv) {
             }
             throw Fault("Malformed G1A accepted");
         };
+        auto large = test::probe(800 * 1024);
+        if (inspect_g1a(large).name != "EMU98")
+            throw Fault("Large G1A metadata");
+        large.pop_back();
+        refuses(large);
         refuses(std::span<const u8>(fixture).first(0x200));
         fixture[0x10] ^= 1;
         refuses(fixture);

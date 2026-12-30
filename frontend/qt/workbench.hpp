@@ -8,6 +8,7 @@
 
 #include <QElapsedTimer>
 #include <QImage>
+#include <QDateTime>
 #include <QFileInfo>
 #include <QMainWindow>
 #include <QVariant>
@@ -51,6 +52,22 @@ inline QString sd_image_name(QString path, bool vhd) {
     }
     return path + suffix;
 }
+
+// QFileInfo can query the filesystem again when an absent file appears.
+// Keep the actual values that were confirmed in the save dialog.
+struct OutputStamp {
+    qint64 size = -1;
+    QDateTime modified;
+    OutputStamp() = default;
+    explicit OutputStamp(const QString& path) {
+        const QFileInfo file(path);
+        if (file.exists()) {
+            size = file.size();
+            modified = file.lastModified();
+        }
+    }
+    bool operator==(const OutputStamp&) const = default;
+};
 
 class Screen;
 struct SkinDefinition;
@@ -260,7 +277,8 @@ class CalculatorWindow final : public QMainWindow {
     QTimer gif_timer_;
     QElapsedTimer gif_clock_;
     std::optional<LcdGif> gif_;
-    QFileInfo gif_path_;
+    QString gif_path_;
+    OutputStamp gif_stamp_;
     void toggle_gif();
     void sample_gif();
     void stop_gif(const QString& reason = {});

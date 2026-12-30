@@ -15,7 +15,9 @@ struct G1aMetadata {
 inline G1aMetadata inspect_g1a(std::span<const u8> bytes) {
     constexpr std::array<u8, 14> magic{'U', 'S',  'B', 'P',  'o', 'w',  'e',
                                        'r', 0xf3, 0,   0x10, 0,   0x10, 0};
-    if (bytes.size() < 0x310 || bytes.size() > 768u * 1024u)
+    // The container carries a 32-bit file length. Target volume capacity
+    // and free space are checked by the selected transfer, not by the preview.
+    if (bytes.size() < 0x310)
         throw Fault("invalid G1A size");
     for (std::size_t i = 0; i < magic.size(); ++i)
         if (u8(~bytes[i]) != magic[i])

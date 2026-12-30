@@ -1358,7 +1358,13 @@ void auto_skin_test() {
         const auto choose = [&keys](const QString& path) {
             QTimer::singleShot(0, &keys, [path] {
                 if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-                    picker->selectFile(path);
+                    picker->setDirectory(QFileInfo(path).absolutePath());
+                    if (auto* field = picker->findChild<QLineEdit*>(QStringLiteral("fileNameEdit")))
+                        field->setText(QFileInfo(path).fileName());
+                    if (picker->selectedFiles() != QStringList{path}) {
+                        picker->reject();
+                        return;
+                    }
                     static_cast<QDialog*>(picker)->accept();
                 }
             });
@@ -1382,10 +1388,11 @@ void auto_skin_test() {
         });
         gif->trigger();
         QFile saved(second);
-        require(meter->isHidden() && conflict.open(QIODevice::ReadOnly) &&
-                    conflict.readAll() == "intact" && saved.open(QIODevice::ReadOnly) &&
-                    saved.read(6) == "GIF89a",
-                "Save As recovers the GIF without overwriting");
+        require(meter->isHidden(), "Recording meter closes after Save As");
+        require(conflict.open(QIODevice::ReadOnly) && conflict.readAll() == "intact",
+                "A file created during recording must survive");
+        require(saved.open(QIODevice::ReadOnly) && saved.read(6) == "GIF89a",
+                "Save As recovers the GIF at the selected destination");
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
 
         record->trigger();

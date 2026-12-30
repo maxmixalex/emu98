@@ -32,7 +32,9 @@ void boot_usb(Machine& m) {
     m.run(40'000'000);
     m.usb_connect(true);
     m.run(20'000'000);
-    check(sha256(m.lcd) == "0a6bd20149612fc029f2f221018770e006c56e4fb4d588dd2a1acdb6c998c690",
+    // Select Connection Mode on the same stock battery setting (ADC 567)
+    // as the main menu fixture. The full LCD includes the battery indicator.
+    check(sha256(m.lcd) == "2e5a9861859cae2ec6959b5ac3d16cb53a321d0b446afda7532419791064e6db",
           "native connection menu");
     m.key("F1");
     m.run(12'000'000);
