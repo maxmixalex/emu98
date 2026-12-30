@@ -193,7 +193,7 @@ Keyword arguments are incorporated after the positional argument. Their names be
 
 `dir([obj])`
 
-With no argument, return a list of names in the current local scope. With an argument, attempt to return a list of valid attributes for that object.
+With no argument, return the names listed by the interpreter. On the calculator, calling `dir()` inside a function does not list the parameters of that function. With an argument, attempt to return a list of valid attributes for that object.
 
 The result is a list of strings. Use `"sqrt" in dir(math)` to test the presence of a listed member. A listed function can still reject a particular call form. For the value of a known attribute, use `getattr`.
 
@@ -676,7 +676,7 @@ Return the text representation of obj. `str(42)` gives `"42"`.
 
 `str(data, encoding)`
 
-Interpret bytes as text using the specified encoding. The result of `str(b"AB", "utf-8")` is `"AB"`. Without an encoding, `str(b"AB")` includes the literal prefix and quotes in the representation.
+Access the byte contents as text. Even with `"utf-8"`, a two-byte sequence still occupies two characters. The result of `str(b"AB", "utf-8")` is `"AB"`. Without an encoding, `str(b"AB")` includes the literal prefix and quotes in the representation.
 
 <a id="api-sum"></a>
 

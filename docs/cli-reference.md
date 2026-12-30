@@ -120,6 +120,8 @@ For desktop builds on Debian or Ubuntu, install `qt6-base-dev qt6-svg-dev qt6-to
 
 The desktop build converts the English and Chinese Markdown pages in `docs/manual/` to HTML with Qt's Markdown reader. It generates a Qt Help project and compiles it with `qhelpgenerator`. The HTML and project stay in the build's `desktop-assets/` directory. Only `resources/manual.qch` ships. The application reads it through `QHelpEngineCore` using a temporary collection, so the program directory may be read-only. No external Qt Assistant installation is needed.
 
+Use `[[key:EXE]]` for a key on the active skin and `[[model:Graph 35+E II]]` for a named calculator in prose or table cells. A model reference uses the built-in skin catalog's `menu-model` spelling. Its label stays searchable even when no matching artwork is installed. Capture manual illustrations at 2× scale and link the PNG from `images/` using Markdown image syntax. The reader fits the illustration to its column. Clicking it opens the original pixels.
+
 The first heading supplies the page title. Second-level headings populate the sidebar and Qt Help table of contents. Inline code matching a calculator key name, such as `EXE` or `MENU`, uses a key image rendered from the current skin. The same label remains searchable with **Ctrl+F**. Unknown names stay as text.
 
 C++20 and CMake 3.20+; the desktop is optional. The core and CLI have no Qt, Go, or operating-system-specific dependencies.

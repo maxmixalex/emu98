@@ -1,12 +1,12 @@
-# 12. A brief tour of the standard library
+# 12. Brief Tour of the Standard Library
 
-Built-in functions such as `abs`, `sum` and `len` are always available. Mathematical functions, pseudorandom numbers and graphics operations are provided by separate modules. This chapter introduces some commonly used modules on the calculator and shows how they work with the built-in types.
+The interpreter provides a number of [built-in functions](python-11-builtins.en.md) that can be called directly. Other functions are supplied by modules. Two standard modules on the calculator provide mathematical operations and random selections.
 
 <a id="section-1"></a>
 
 ## 12.1. Mathematics
 
-The `math` module provides functions and constants for real arithmetic. These expressions compute the cosine of 45 degrees and the base-two logarithm of 1024.
+The `math` module gives access to the underlying C library functions for floating point mathematics.
 
 ```pycon
 >>> import math
@@ -32,9 +32,19 @@ Normally `atan2(y, x)` measures an angle anticlockwise from the positive `x` axi
 
 <a id="section-2"></a>
 
-## 12.2. Random choices
+## 12.2. Random Choices
 
-The `random` module provides tools for random selection. The call `random.choice(seq)` picks an item from a nonempty sequence. The call `random.randrange(6)` selects an integer from `range(6)`, giving a number from 0 through 5. The inclusive bounds of `random.randint(1, 6)` are convenient for simulating a die.
+The `random` module provides tools for making random selections.
+
+```pycon
+>>> import random
+>>> random.choice(['apple', 'pear', 'banana'])
+'apple'
+>>> random.randrange(6)
+4
+```
+
+Results vary from one run to another. The call `random.randrange(6)` selects an integer from 0 through 5. The endpoints of `random.randint(1, 6)` are both included, which makes it useful for simulating dice.
 
 ```python
 import random
@@ -52,7 +62,7 @@ Two dice have 36 equally likely ordered outcomes. Six give a total of 7 and only
 
 <a id="section-3"></a>
 
-## 12.3. Complex numbers
+## 12.3. Complex Numbers
 
 The built-in complex type exposes its real and imaginary parts through the attributes `real` and `imag`. For a complex number representing a vector in the plane, multiplication by `1j` rotates the vector 90 degrees anticlockwise about the origin.
 
@@ -68,7 +78,7 @@ The points are `(3, 4)`, `(-4, 3)`, `(-3, -4)` and `(4, -3)`. Four rotations ret
 
 <a id="section-4"></a>
 
-## 12.4. Inspecting module names
+## 12.4. The dir() Function
 
 The built-in function `dir` lists names defined by a module. This generator expression selects names in `math` beginning with `si` and the call to `sorted` displays them alphabetically.
 

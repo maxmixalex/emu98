@@ -4,7 +4,7 @@
 
 ## Why does importing turtle or pyplot fail?
 
-An `ImportError` indicates that the requested module or name could not be imported. Check [Available modules](python-versions.en.md#section-1) to see whether the calculator provides these extensions. Import `pyplot` with `from matplotlib import pyplot`. For points and lines, [`casioplot`](python-transform.en.md) is an alternative.
+An `ImportError` indicates that the requested module or name could not be imported. The [[model:Graph 35+E II]] provides both modules. Check [Available modules](python-versions.en.md#section-1) to see whether the calculator provides these extensions. Import `pyplot` with `from matplotlib import pyplot`. For points and lines, [`casioplot`](python-transform.en.md) is an alternative.
 
 Importing a module and selecting a local alias are separate steps. After `from matplotlib import pyplot as plt`, calls begin with `plt.`. A later `pyplot.show()` fails with `NameError` even if the import succeeded. A failure on the import line itself indicates a different problem. Check the loaded model before changing the member name.
 

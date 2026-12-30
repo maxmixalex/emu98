@@ -1,5 +1,7 @@
 # Graphics and display
 
+The three modules work in pixel, turtle and data coordinates, respectively. A square with side length 16 need not look the same in all three. A pixel drawing spans 16 pixel intervals per side. The turtle advances 16 units. In a data plot the length of one unit depends on the current axis scale.
+
 <a id="section-1"></a>
 
 ## Coordinates and state

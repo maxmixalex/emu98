@@ -1,6 +1,8 @@
 # 统计绘图 matplotlib.pyplot
 
-[可选模块](python-versions.zh_CN.md) `matplotlib.pyplot` 使用数据坐标绘图。每次调用 `plot`、`scatter` 等函数都在当前图上添加一个数据系列。坐标轴范围、网格和文字标注也应用于这幅图。调用 `show` 显示绘图结果。
+[可选模块](python-versions.zh_CN.md) `matplotlib.pyplot` 在当前坐标轴上绘制数据。传入的是观测值或函数值，绘图时才换算为像素。调用 `plot`、`scatter` 等函数可在同一组坐标轴上叠加多个系列。坐标轴的显示范围由 [axis](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.axis) 设置，调用 `show()` 显示结果。
+
+下面用四个点绘制抛物线的折线近似图。`plot` 只连接相邻的采样点，不计算它们之间的函数值。
 
 ```python
 from matplotlib import pyplot as plt
@@ -79,6 +81,24 @@ plt.show()
 `matplotlib.pyplot.boxplot(values)`
 
 添加箱线图，以概括样本的位置和离散程度。参数是原始观测值。箱体表示分布的中间部分，箱内的线标记中位数。返回 `None`。空列表引发 `IndexError`。若每个观测值要保留配对的横坐标，使用 `scatter`。
+
+**同一组观测值的两种表示**
+
+一支温度计每隔两分钟给出一次读数。将观测时刻和读数分别放入两个等长列表，就可以比较每次测量与平均值之间的偏差。
+
+```python
+from matplotlib import pyplot as plt
+
+t = [0, 2, 4, 6, 8]
+y = [19, 21, 22, 20, 18]
+mean = sum(y) / len(y)
+plt.scatter(t, y)
+plt.plot([t[0], t[-1]], [mean, mean])
+plt.axis([-1, 9, 17, 23])
+plt.show()
+```
+
+五个独立的观测值用点表示。平均值为 20，在从 0 到 8 的区间内画一条水平线即可。改变显示范围时，直线和散点同时按新刻度换算，原始数据不变。
 
 <a id="section-2"></a>
 

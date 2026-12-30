@@ -2,6 +2,22 @@
 
 These productions collect the main constructs of the preceding chapters to show how statements nest. See [lexical analysis](python-02-lexical.en.md) for tokens. Square brackets mark optional parts. Quoted punctuation stands for literal characters. Some constraints require additional checks, such as the enclosing block of a `return` statement and uniqueness of parameter names.
 
+A long production can continue on the next line. The following forms are equivalent. A leading bar on each continuation line does not introduce an empty alternative.
+
+```text
+literal ::= stringliteral | bytesliteral
+         | integer | float | imaginary
+```
+
+```text
+literal ::=
+   | stringliteral
+   | bytesliteral
+   | integer
+   | float
+   | imaginary
+```
+
 <a id="section-1"></a>
 
 ## 10.1. Files and suites

@@ -684,7 +684,13 @@ print("n={}".format(len(fields)))  # n=3
 
 ## Bytes and integers
 
-A `bytes` object is an immutable sequence of bytes. `b"AB"[0]` yields the integer `65`, while `b"AB"[:1]` yields `b"A"`. Convert text to bytes with `bytes("AB", "utf-8")` and back with `str(b"AB", "utf-8")`. On the calculator, `str` has no `encode` method, and `bytes` has no `decode` method.
+A `bytes` object is an immutable sequence of bytes. `b"AB"[0]` yields the integer `65`, while `b"AB"[:1]` yields `b"A"`. `bytes("AB", "utf-8")` gives `b"AB"` and `str(b"AB", "utf-8")` gives `"AB"`. On the calculator, `str` has no `encode` method, and `bytes` has no `decode` method. The two bytes below represent one character in UTF-8. The calculator still counts two characters.
+
+```python
+s = str(b"\xc3\xa9", "utf-8")
+print(len(s))                  # 2
+print(ord(s[0]), ord(s[1]))    # 195 169
+```
 
 <a id="api-int.from_bytes"></a>
 

@@ -40,8 +40,8 @@ HOLD SHIFT, MENU FOR 0.3s
 | --- | --- |
 | 通用 | `F1` 至 `F6`，`0` 至 `9`，`SHIFT OPTN MENU AC/ON ALPHA EXIT DEL` |
 | 通用 | `UP DOWN LEFT RIGHT + - * / . , SQUARE EXE` |
-| 标准与 Slim | `VARS XTT LOG LN SIN COS TAN FRAC FD ( ) STORE ^ EXP NEG` |
-| fx-FD10 Pro | `PROG DMS ANS SIDE_UP SIDE_DOWN SIDE_EXE` |
+| 标准与 [[model:fx-9860G Slim]] | `VARS XTT LOG LN SIN COS TAN FRAC FD ( ) STORE ^ EXP NEG` |
+| [[model:fx-FD10 Pro]] | `PROG DMS ANS SIDE_UP SIDE_DOWN SIDE_EXE` |
 
 `XTT` 输入变量，`FD` 切换分数和小数，`NEG` 输入负号，`-` 输入减号。`AC/ON` 是一个键。
 

@@ -1,72 +1,108 @@
 # 7. Modules
 
-When you leave the interpreter and start it again, the functions and variables you defined are gone. Saving definitions in a file makes them available to scripts and interactive sessions. A longer program can be split across several files, with definitions imported where needed.
+When you quit the Python interpreter and enter it again, the definitions you made are lost. If you want to write a longer program, use a text editor to prepare input in a file and run that file as a script. As your program grows, you may want to split it into several files for easier maintenance. You may also want to use a useful function in several programs without copying its definition into each one.
+
+Python provides a way to put definitions in a file and use them in a script or in an interactive session. Such a file is called a module. Definitions can be imported into other modules or into the main module.
 
 <a id="section-1"></a>
 
-## 7.1. Creating a module
+## 7.1. Creating a Module
 
-A module is a file containing Python definitions and statements. Its filename is the module name with the suffix `.py`. Save the [two functions from Chapter 5](python-functions.en.md#section-1) together in `fibo.py`.
+A module is a file containing Python definitions and statements. The file name is the module name with the suffix `.py`. Inside a module, the global variable `__name__` contains its name as a string. For instance, use the editor to create `fibo.py` in the current directory with the following contents.
 
 ```python
 def fib(n):
+    """Write Fibonacci series up to n."""
     a, b = 0, 1
     while a < n:
-        print(a, end=" ")
-        a, b = b, a + b
+        print(a, end=' ')
+        a, b = b, a+b
     print()
 
 def fib2(n):
+    """Return Fibonacci series up to n."""
     result = []
     a, b = 0, 1
     while a < n:
         result.append(a)
-        a, b = b, a + b
+        a, b = b, a+b
     return result
 ```
 
-Press [[key:F4]] (SHELL) in the directory containing the file and import the module. The statement `import fibo` binds the module name `fibo` in the current namespace, giving access to its functions through that name.
+Now enter the interpreter and import the module.
 
 ```pycon
 >>> import fibo
->>> fibo.fib(50)
-0 1 1 2 3 5 8 13 21 34
+```
+
+This adds just the module name `fibo` to the current namespace. Use this name to access the functions defined in the module.
+
+```pycon
+>>> fibo.fib(1000)
+0 1 1 2 3 5 8 13 21 34 55 89 144 233 377 610 987
 >>> fibo.fib2(100)
 [0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]
 >>> fibo.__name__
 'fibo'
 ```
 
+If you use a function often you can assign it to a local name.
+
+```pycon
+>>> fib = fibo.fib
+>>> fib(500)
+0 1 1 2 3 5 8 13 21 34 55 89 144 233 377
+```
+
 <a id="section-2"></a>
 
-## 7.2. Importing names
+## 7.2. More on Modules
 
-Every module has its own namespace. Functions defined in it use that namespace as their global namespace. Two modules can use the same global name independently. Qualify an attribute with the module name to select it.
+Each module has its own private symbol table. All functions defined in the module use this table as their global symbol table. Consequently the author of a module can use global names without accidental clashes with names in a user’s program. To access the global variables of a module explicitly, use the same syntax as for its functions, `modname.itemname`.
 
-An import with `from` binds the specified names directly in the current namespace. This statement does not itself bind the name `fibo`.
+Modules can import other modules. It is customary to put all `import` statements at the beginning of a module or script. At the top level of a module, an imported module’s name is added to the global namespace.
+
+A variant of `import` brings names from a module directly into the importing module’s namespace.
 
 ```pycon
 >>> from fibo import fib, fib2
->>> fib(30)
-0 1 1 2 3 5 8 13 21
->>> fib2(5)
-[0, 1, 1, 2, 3]
+>>> fib(500)
+0 1 1 2 3 5 8 13 21 34 55 89 144 233 377
 ```
 
-An `as` clause following a module name binds the imported module to the given alias. The `from` form can likewise give an alias to an imported object.
+This statement by itself does not bind the name `fibo` in the current namespace.
+
+Another variant imports all the names defined in a module.
 
 ```pycon
->>> import fibo as numbers
->>> from fibo import fib2 as fibonacci
->>> numbers.fib2(20) == fibonacci(20)
-True
+>>> from fibo import *
+>>> fib(500)
+0 1 1 2 3 5 8 13 21 34 55 89 144 233 377
 ```
 
-The form `from fibo import *` may overwrite existing bindings by introducing many names at once. Listing the imported names also makes the origin of each function explicit.
+This imports all names that do not start with an underscore (`_`). In most cases it is best to avoid this form because it introduces an unknown set of names and may overwrite names you have already defined.
+
+If a module name is followed by `as`, the name after `as` is bound directly to the imported module.
+
+```pycon
+>>> import fibo as fib
+>>> fib.fib(500)
+0 1 1 2 3 5 8 13 21 34 55 89 144 233 377
+```
+
+This imports the same module as `import fibo`, under the name `fib`.
+
+The same notation also works with `from`.
+
+```pycon
+>>> from fibo import fib as fibonacci
+>>> fibonacci(500)
+0 1 1 2 3 5 8 13 21 34 55 89 144 233 377
+```
 
 <a id="section-3"></a>
 
-## 7.3. Module initialization
+## 7.3. Initialising Modules
 
 A module can contain executable statements as well as function definitions. On the first import the interpreter executes top-level statements in file order to initialize the module. A function body runs only when the function is called.
 
@@ -92,7 +128,7 @@ After editing a module, leave and reopen the SHELL to load its definitions again
 
 <a id="section-4"></a>
 
-## 7.4. Module and file names
+## 7.4. Module and File Names
 
 Omit `.py` in an import statement and use a valid identifier. For example, `import fibo` imports `fibo.py`. A filename starting with a digit or containing a hyphen or space cannot be used directly in this form. Avoid naming files after built-in modules such as `math` and `random`.
 

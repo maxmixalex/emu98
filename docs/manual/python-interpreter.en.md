@@ -1,54 +1,49 @@
-# 2. Using the Python interpreter
-
-PYTHON mode provides two ways to run Python code. In the SHELL the interpreter reads and executes commands interactively. Running a program from the file list or editor executes the statements in the file and displays the output in the SHELL.
+# 2. Using the Python Interpreter
 
 <a id="section-1"></a>
 
-## 2.1. Interactive mode
+## 2.1. Invoking the Interpreter
 
-Press [[key:F4]] (SHELL) in the file list. The interpreter displays its primary prompt `>>>` when ready for the next command. Press [[key:EXE]] to submit the line. Names defined earlier in the session remain available.
-
-```pycon
->>> radius = 5
->>> import math
->>> int(math.pi * radius ** 2)
-78
->>> print("r =", radius)
-r = 5
-```
-
-After `import math`, the prefix `math.` gives access to the module's constants and functions. The operator `**` denotes a power. Here `int` takes the integer part of the area. In interactive mode the interpreter displays the representation of an expression's value unless that value is `None`. The `print` function writes its own output and returns `None`.
-
-Select a history line with [[key:UP]] or [[key:DOWN]], press [[key:EXE]] to copy it to the prompt, edit it and press [[key:EXE]] again to execute it. The history includes both input and output. Recalling the formula evaluates it with the current radius. Recalling `78` gives just that integer.
+Choose PYTHON from the main menu. The interpreter can read and execute commands interactively from the keyboard, or read and execute a script from a file. At the file list press [[key:F4]] (SHELL) to enter commands or select a file and press [[key:F1]] (RUN) to run a script.
 
 <a id="section-2"></a>
 
-## 2.2. Reading commands from a file
+## 2.2. Interactive Mode
 
-Use a program file for statements spanning several lines. Return to the file list with [[key:EXIT]] and press [[key:F3]] (NEW) to create `area.py`. The program computes areas from diameters.
+When commands are entered and executed at a terminal, the interpreter is said to be in interactive mode. In this mode it prompts for the next command with the primary prompt, usually three greater-than signs (`>>>`). Submit the current line with [[key:EXE]].
 
-```python
-import math
-
-for d in [4, 6, 8]:
-    r = d / 2  # diameter to radius
-    area = math.pi * r ** 2
-    print(d, "{:.2f}".format(area))
+```pycon
+>>> the_world_is_flat = True
+>>> if the_world_is_flat: print("Be careful not to fall off!")
+Be careful not to fall off!
 ```
 
-A Python comment starts with `#` and runs to the end of the physical line. It can occupy a whole line or follow code. A `#` inside a string is an ordinary character. The interpreter ignores comments.
+The interpreter remembers the value assigned to `the_world_is_flat` on the first line. Within the same session you can assign a new value to it and execute the same `if` statement again.
 
-Press [[key:F2]] (RUN) in the editor, or select the saved program in the file list and press [[key:F1]] (RUN). The format specification `.2f` displays two digits after the decimal point.
-
-```text
-4 12.57
-6 28.27
-8 50.27
+```pycon
+>>> the_world_is_flat = False
+>>> if the_world_is_flat: print("Be careful not to fall off!")
 ```
+
+The condition is now false. The interpreter skips `print` and displays the next prompt. Use [[key:UP]] or [[key:DOWN]] to select a line from the history and [[key:EXE]] to copy it to the input line. The history includes both commands and results.
 
 <a id="section-3"></a>
 
-## 2.3. Interrupts and session state
+## 2.3. Running a Script from a File
+
+A compound statement may extend over several lines. For example, here is an `if` statement.
+
+```python
+the_world_is_flat = True
+if the_world_is_flat:
+    print("Be careful not to fall off!")
+```
+
+```text
+Be careful not to fall off!
+```
+
+On the calculator, write the three lines above in a file. Press [[key:EXIT]] to return to the file list and [[key:F3]] (NEW) to create `world.py`. Enter the source, then press [[key:F2]] (RUN) in the editor. The result appears in the SHELL. You can now enter `the_world_is_flat` to inspect its value.
 
 The interpreter returns to the prompt when a program finishes. Pressing [[key:AC/ON]] during execution requests an interrupt, which raises `KeyboardInterrupt`. If the program leaves it unhandled, the interpreter displays the exception and returns to the prompt.
 
@@ -56,8 +51,8 @@ Leaving the SHELL clears the objects and name bindings of the session. History l
 
 <a id="section-4"></a>
 
-## 2.4. Source encoding and indentation
+## 2.4. Source Code Encoding
 
-For a source file shared between a computer and the calculator, use UTF-8 with ASCII characters. The calculator editor converts a tab to two spaces. Indent with spaces consistently to preserve the grouping of statements across editors.
+By default, Python source files are treated as encoded in UTF-8. On the calculator use only ASCII characters, including in comments and string literals. The built-in editor converts tabs to pairs of spaces.
 
-The calculator editor has limits on line count and length independent of the memory available to the interpreter. Some files can be run from the list but cannot be edited on the calculator. See [Transferring files](python-transfer.en.md) and [Creating files](python-files.en.md).
+The editor’s line count and line length limits are independent of the interpreter’s available memory. Some files can be run from the list but cannot be edited on the calculator. See [Transferring files](python-transfer.en.md) and [Creating files](python-files.en.md).

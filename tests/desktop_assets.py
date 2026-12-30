@@ -51,6 +51,13 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
     if name == f"{locale}.html":
         md = md.replace("CASIO Python", f"[CASIO Python](python.{locale}.md)")
     assert html.count("<kbd>") == md.count("[[key:") and "[[key:" not in html, name
+    models = re.findall(r"\[\[model:([^\]]+)\]\]", md)
+    assert re.findall(r'<span class="model">([^<]+)</span>', html) == models, name
+    assert "[[model:" not in html, name
+    if name.startswith("python-versions."):
+        assert models == ["fx-9750GIII", "fx-9860GIII", "Graph 35+E II"]
+    if name == "python-02-lexical.zh_CN.html":
+        assert 'class="toc-entry"' not in html and "•" in html
     links = re.findall(r'href="([^"]+)"', html)
     assert links == [
         f"{stem}.html{fragment}"
@@ -129,7 +136,10 @@ def check_manual(assets: Path, installed: Path) -> None:
         referenced.update(refs)
     assert referenced == images and len(images) >= 8
     for name in images:
-        assert (assets / name).read_bytes() == (source / name).read_bytes()
+        png = (assets / name).read_bytes()
+        assert png == (source / name).read_bytes()
+        width, height = struct.unpack_from(">II", png, 16)
+        assert width >= 960 and height >= 600, name
     toc = ET.parse(assets / "manual.toc").getroot()
     project_toc = manual.find(".//toc")
     assert project_toc is not None and ET.tostring(toc) == ET.tostring(project_toc)

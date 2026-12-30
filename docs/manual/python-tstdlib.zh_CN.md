@@ -1,12 +1,12 @@
 # 12. 标准库概览
 
-`abs`、`sum` 和 `len` 等内置函数可以直接调用。数学函数、伪随机数和图形操作则由各自的模块提供。本章介绍计算器上常用的几个模块及其与内置类型的配合方式。
+Python 解释器带有一些可以直接调用的[内置函数](python-11-builtins.zh_CN.md)。其他函数由模块提供。下面介绍计算器上用于数学运算和随机选择的两个标准模块。
 
 <a id="section-1"></a>
 
-## 12.1. 数学函数
+## 12.1. 数学
 
-`math` 模块提供实数运算所需的数学函数和常量。下面计算 45 度的余弦，以及以 2 为底的 1024 的对数。
+`math` 模块提供对用于浮点数学运算的下层 C 库函数的访问：
 
 ```pycon
 >>> import math
@@ -34,7 +34,17 @@ print("{:.1f}".format(bearing % 360))
 
 ## 12.2. 随机选择
 
-`random` 模块提供了进行随机选择的工具。`random.choice(seq)` 从非空序列中选取一项。`random.randrange(6)` 从 `range(6)` 中选取一个整数，可能的结果为 0 至 5。`random.randint(1, 6)` 则包含两个端点，适合模拟掷骰子。
+`random` 模块提供了进行随机选择的工具：
+
+```pycon
+>>> import random
+>>> random.choice(['apple', 'pear', 'banana'])
+'apple'
+>>> random.randrange(6)
+4
+```
+
+每次运行时选出的水果和整数可能不同。`random.randrange(6)` 从 `range(6)` 中选取一个整数，可能的结果为 0 至 5。`random.randint(1, 6)` 则包含两个端点，适合模拟掷骰子。
 
 ```python
 import random
@@ -68,7 +78,7 @@ print(abs(z))
 
 <a id="section-4"></a>
 
-## 12.4. 查阅模块中的名称
+## 12.4. dir() 函数
 
 内置函数 `dir` 可以列出模块中定义的名称。例如，用生成器表达式选取 `math` 模块中以 `si` 开头的名称，再按字母顺序显示。
 

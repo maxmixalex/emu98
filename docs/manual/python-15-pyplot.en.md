@@ -80,6 +80,24 @@ The counts are `[1, 3]` and the edges are `[1, 2, 3]`. The first bin covers `1 <
 
 Add a box plot summarizing the position and spread of a sample. Supply the observations themselves. The box represents the middle part of their distribution and the line within it identifies the median. Return `None`. An empty list raises `IndexError`. For paired observations that must retain their x coordinates, use `scatter`.
 
+**Two views of one sample**
+
+A thermometer supplies one reading every two minutes. Store times and readings in parallel lists to compare each observation with the mean.
+
+```python
+from matplotlib import pyplot as plt
+
+t = [0, 2, 4, 6, 8]
+y = [19, 21, 22, 20, 18]
+mean = sum(y) / len(y)
+plt.scatter(t, y)
+plt.plot([t[0], t[-1]], [mean, mean])
+plt.axis([-1, 9, 17, 23])
+plt.show()
+```
+
+The five markers denote separate readings. The horizontal line at 20 represents the mean over the interval from 0 to 8. Changing the axis limits rescales both series while preserving the data.
+
 <a id="section-2"></a>
 
 ## Axes, annotations and display

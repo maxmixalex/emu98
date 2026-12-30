@@ -1,6 +1,6 @@
 # CASIO Python documentation
 
-- [The Python tutorial](python-tutorial.en.md)
+- [The Python Tutorial](python-tutorial.en.md)　Start here for a tour of Python’s syntax and features.
 
 Press [[key:F4]] (SHELL) in the PYTHON file list to start the interpreter. Type an expression and press [[key:EXE]] to evaluate it. The interpreter displays the `>>>` prompt.
 

@@ -1,6 +1,26 @@
 # 10. 语法汇总
 
-本页合并前面各章的主要产生式，以便查阅语句的嵌套关系。词法单元的具体写法见[词法分析](python-02-lexical.zh_CN.md)。可省略部分用方括号标出，带引号的标点按字面输入。部分限制需要在解析后检查，例如 `return` 所在的代码块和函数参数名的唯一性。
+下列产生式描述 CASIO Python 接受的语句和表达式。词法单元的构成见[词法分析](python-02-lexical.zh_CN.md)，非终结符、可选项和重复的记法见[引言](python-01-files.zh_CN.md#section-1)。部分限制需要在解析后检查，例如 `return` 所在的代码块和函数参数名的唯一性。
+
+规则通常包含在一行中，但太长的规则可能会被换行：
+
+```text
+literal ::= stringliteral | bytesliteral
+         | integer | float | imaginary
+```
+
+或者，规则可以格式化为第一行以冒号结束，其余每一行以竖线开始。例如：
+
+```text
+literal ::=
+   | stringliteral
+   | bytesliteral
+   | integer
+   | float
+   | imaginary
+```
+
+这并不意味着第一个选项是空的。
 
 <a id="section-1"></a>
 

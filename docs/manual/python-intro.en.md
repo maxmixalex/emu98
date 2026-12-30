@@ -1,108 +1,25 @@
-# 1. An introduction to Python
+# 1. Whetting Your Appetite
 
-Python is an interpreted language. In the SHELL you can evaluate expressions and call functions interactively. You can also save a sequence of statements in a file and run them as a program. The same calculation illustrates both modes.
+If you do much work on a computer, eventually you find that there’s some task you’d like to automate. For example, you may wish to perform a search and replace over a large number of text files, or rename and rearrange a collection of photos in a complicated way. Perhaps you’d like to write a small database, or a specialised GUI application, or a simple game.
 
-<a id="section-1"></a>
+If you’re a professional software developer, you may have to work with several C/C++/Java libraries but find the usual write, compile, test, recompile cycle too slow. Perhaps you’re writing a test suite for such a library and find the work tedious. Or perhaps your application could use an extension language, and you don’t want to design and implement a whole new language for it.
 
-## 1.1. Interactive calculations
+Python is just the language for you.
 
-Select PYTHON in the main menu and press [[key:F4]] (SHELL) in the file list. Enter an expression at the primary prompt `>>>` and press [[key:EXE]] to evaluate it. Use `+`, `-`, `*` and `/` for arithmetic and parentheses for grouping.
+You could write a Unix shell script or a Windows batch file for some of these tasks. Shell scripts are good at moving files around and changing text, but less suited to GUI applications or games. Even a first draft in C, C++ or Java can take a lot of development time. Python is simpler to use, available on Windows, macOS and Unix, and will help you get the job done more quickly.
 
-```pycon
->>> 2 + 2
-4
->>> 50 - 5*6
-20
->>> (50 - 5*6) / 4
-5.0
->>> 8 / 5
-1.6
-```
+Python is simple to use but a real programming language, offering much more structure and support for large programs than shell scripts or batch files can offer. It offers more error checking than C, and as a very high level language it has high level data types built in, such as flexible arrays and dictionaries. Its general data types make Python applicable to a larger problem domain than Awk or even Perl, yet many things are at least as easy in Python.
 
-Whole numbers such as `2`, `4` and `20` have type `int`. Numbers with a decimal point such as `5.0` and `1.6` have type `float`. Dividing two integers with `/` also produces a float. Use `//` for the floor of the quotient and `%` for the remainder.
+Python lets you split your program into modules that can be reused in other Python programs. On the calculator you can keep frequently used functions in a single file. Import the module either at the SHELL prompt or from another program.
 
-```pycon
->>> 17 // 3
-5
->>> 17 % 3
-2
->>> 5 * 3 + 2
-17
-```
+Python is an interpreted language, which can save you considerable time during program development because no compilation and linking is necessary. The interpreter can be used interactively, which makes it easy to experiment with features of the language, write throwaway programs, or test functions during bottom-up program development. It is also a handy desk calculator.
 
-The built-in function [divmod](python-11-builtins.en.md#api-divmod) returns both values. For example, convert 367 seconds into minutes and seconds.
+Python enables programs to be written compactly and readably. Programs written in Python are typically much shorter than equivalent C, C++ or Java programs for several reasons.
 
-```pycon
->>> divmod(367, 60)
-(6, 7)
-```
+- The high level data types allow you to express complex operations in a single statement.
+- Indentation groups statements into blocks.
+- No variable or argument declarations are necessary.
 
-<a id="section-2"></a>
+By the way, the language is named after the BBC show “Monty Python’s Flying Circus” and has nothing to do with reptiles. Making references to Monty Python skits in documentation is encouraged!
 
-## 1.2. Assignment
-
-Use the equals sign (`=`) to assign a value to a variable. An assignment produces no output before the next prompt. Subsequent expressions can refer to the variable by name.
-
-```pycon
->>> width = 20
->>> height = 5 * 9
->>> width * height
-900
-```
-
-Python evaluates the expression on the right before assigning the result to the variable on the left. Thus `width = width + 1` increases `width` by one. Referring to an undefined name raises `NameError`.
-
-One statement can assign to several variables. Assigning the two results of `divmod` to `minutes` and `seconds` makes each value available separately.
-
-```pycon
->>> minutes, seconds = divmod(367, 60)
->>> minutes * 60 + seconds
-367
->>> print(minutes, "min", seconds, "s")
-6 min 7 s
-```
-
-The `print` function writes the values of its arguments. It omits quotation marks around strings, inserts a space between arguments and ends the line by default.
-
-<a id="section-3"></a>
-
-## 1.3. Saving statements in a program
-
-Press [[key:EXIT]] to return to the file list. Press [[key:F3]] (NEW), enter `clock` and press [[key:EXE]] to create `clock.py`. Enter this program.
-
-```python
-total = int(input("Seconds? "))
-minutes, seconds = divmod(total, 60)
-print(minutes, "min", seconds, "s")
-```
-
-Press [[key:F2]] (RUN) in the editor and confirm with [[key:F1]] (Yes) if prompted to save. `input` displays the prompt, reads a line and returns a string. `int` converts that string to an integer. Entering `367` produces `6 min 7 s`.
-
-In the SHELL, entering `divmod(total, 60)` displays its return value. In a file, Python evaluates the expression silently. Use `print` to display the result.
-
-<a id="section-4"></a>
-
-## 1.4. A first loop
-
-This program prints the terms of the Fibonacci series below 10. Starting with 0 and 1, each new term is the sum of the previous two.
-
-```python
-a, b = 0, 1
-while a < 10:
-    print(a)
-    a, b = b, a + b
-```
-
-```text
-0
-1
-1
-2
-3
-5
-8
-```
-
-While `a < 10` is true, the `while` loop executes the two indented statements. Python uses indentation to group statements into a block. Statements at the same level must have the same indentation.
-
-The last line is another multiple assignment. Python evaluates the expressions on the right from left to right before assigning any values. For `a` equal to 3 and `b` equal to 5, these values are 5 and 8. Splitting the line into `a = b` followed by `b = a + b` would give the second statement the new value of `a`, 5.
+The rest of the tutorial introduces various features of the Python language and system through examples. It begins with simple expressions, statements and data types, moves on to functions and modules, and finally touches upon more advanced concepts such as exceptions and user-defined classes.

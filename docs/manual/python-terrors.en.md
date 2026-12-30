@@ -1,82 +1,192 @@
-# 9. Errors and exceptions
+# 9. Errors and Exceptions
 
-Python reports two main kinds of errors. Syntax errors are detected while parsing source code. Exceptions arise during execution. A program can handle particular kinds of exception and let the rest propagate.
+Until now we have not looked closely at error messages. If you have tried the examples you have probably already seen some. There are at least two distinguishable types of errors, syntax errors and exceptions.
 
 <a id="section-1"></a>
 
-## 9.1. Syntax errors
+## 9.1. Syntax Errors
 
-Syntax errors are also known as parsing errors. The following `while` statement lacks a colon after its condition.
+Syntax errors, also known as parsing errors, are perhaps the most common complaint while you are learning Python.
 
-```text
-while True print("Hello world")
+```pycon
+>>> while True print('Hello world')
+SyntaxError: invalid syntax
 ```
 
-The parser detects the error when it reaches `print`. Its diagnostic identifies the point at which parsing failed. The text that needs changing can occur earlier. An unclosed parenthesis on one line can cause the parser to read the next line as part of the same expression.
+The place where the parser detects an error is not always the place that needs correction. In this example the error is detected at `print` because a colon is missing just before it.
 
-A syntax error in a file prevents the entire file from starting. A loop that prints a line on each iteration can be written as follows.
+Even if a statement or expression is syntactically correct it may cause an error when executed. Errors detected during execution are called exceptions. We will soon see how to handle them. Most exceptions go unhandled, resulting in messages like these.
 
-```python
-n = 3
-while n > 0:
-    print("Hello world")
-    n -= 1
+```pycon
+>>> 10 * (1/0)
+ZeroDivisionError
+>>> 4 + spam*3
+NameError
+>>> '2' + 2
+TypeError
 ```
+
+Only exception types are shown here. The last line of an error message indicates the type of exception. The rest of the line provides details about the cause.
 
 <a id="section-2"></a>
 
-## 9.2. Exceptions and their handlers
+## 9.2. Handling Exceptions
 
-Even a syntactically correct statement or expression may cause an error at run time. Errors detected during execution are called exceptions. For example, `10 * (1 / 0)` raises `ZeroDivisionError`, `"2" + 2` raises `TypeError`, and `int("2.5")` raises `ValueError`.
-
-An unhandled exception terminates the current program. The traceback gives the chain of calls leading to the exception, followed by the exception type and details. Inspect the failing statement in the innermost call, then follow the traceback to see how its arguments were supplied. See [Exception types](python-12-types-exceptions.en.md).
-
-Programs can handle selected exceptions. The following loop reads input until the user supplies a valid integer. A `KeyboardInterrupt` requested with [[key:AC/ON]] can still interrupt the program.
+A program can handle selected exceptions. This example asks for input until the user enters a valid integer. You can interrupt it with [[key:AC/ON]], which raises `KeyboardInterrupt`.
 
 ```python
 while True:
     try:
-        x = int(input("Integer? "))
+        x = int(input("Please enter a number: "))
         break
     except ValueError:
-        print("Invalid integer")
-print(x)
+        print("Oops!  That was no valid number.  Try again...")
 ```
 
-The interpreter first executes the `try` clause. If no exception occurs, it skips the `except` clause. If an exception occurs, it skips the rest of the `try` clause and runs the handler whose type matches the exception. Here a failed conversion skips the `break` and the next iteration begins after the handler finishes.
+The `try` statement works as follows.
+
+- First, the `try` clause between `try` and `except` is executed.
+- If no exception occurs, the `except` clause is skipped.
+- If an exception occurs, the rest of the `try` clause is skipped. A matching `except` clause runs and execution continues after the statement.
+- If the exception does not match, control passes to an outer `try` statement. Without a matching handler the exception remains unhandled and execution stops.
+
+A `try` statement may have several `except` clauses for different exceptions. At most one handler is executed. A handler only covers the corresponding `try` clause. It cannot handle exceptions from another handler of the same statement.
+
+An exception matches the class in an `except` clause if it is an instance of that class or a derived class. In the following program the handlers print B, C and D.
+
+```python
+class B(Exception):
+    pass
+
+class C(B):
+    pass
+
+class D(C):
+    pass
+
+for cls in [B, C, D]:
+    try:
+        raise cls()
+    except D:
+        print("D")
+    except C:
+        print("C")
+    except B:
+        print("B")
+```
+
+Reversing the handlers so that `except B` came first would print B, B, B. The first matching handler wins.
 
 <a id="section-3"></a>
 
-## 9.3. Raising and propagating exceptions
+## 9.3. Exception Arguments
 
-Use `raise` to signal an exception explicitly. Its argument can be an exception instance or an exception class. This example uses `ValueError` for a time interval outside the domain of the function.
+An exception may have an associated value known as its argument. Its presence and type depend on the exception.
+
+An `except` clause can name a variable after the exception type. The variable is bound to the exception instance. Its `args` attribute usually stores the arguments. Built-in exception types have a string representation that lets you print the arguments without explicitly accessing `args`.
 
 ```python
-def speed(distance, elapsed):
-    if elapsed <= 0:
-        raise ValueError("nonpositive time")
-    return distance / elapsed
-
-for seconds in [40, 0, 25]:
-    try:
-        value = speed(100, seconds)
-    except ValueError as error:
-        print(error)
-    else:
-        print(value)
+try:
+    raise Exception('spam', 'eggs')
+except Exception as inst:
+    print(type(inst))
+    print(inst.args)
+    print(inst)
+    x, y = inst.args
+    print('x =', x)
+    print('y =', y)
 ```
 
-A handler can also catch exceptions raised inside functions called from the `try` clause. The clause `as error` binds the exception instance to `error`. Without a matching handler the exception propagates to an enclosing `try` statement until it is handled or escapes the program.
+```text
+<class 'Exception'>
+('spam', 'eggs')
+('spam', 'eggs')
+x = spam
+y = eggs
+```
 
-The optional `else` follows all `except` clauses and runs only when the `try` suite finishes normally. Putting `print(value)` in `else` prevents an error during output from being mistaken for a rejected argument to `speed`.
+Exception handlers also handle exceptions raised inside functions called in the `try` clause, even indirectly.
 
-Handlers in the same `try` statement are tried in order. At most one executes. Put derived exception types before their base classes. A bare `raise` in a handler re-raises the current exception.
+```python
+def this_fails():
+    x = 1/0
+try:
+    this_fails()
+except ZeroDivisionError as err:
+    print('Handling run-time error:', err)
+```
+
+```text
+Handling run-time error: division by zero
+```
 
 <a id="section-4"></a>
 
-## 9.4. Defining clean-up actions
+## 9.4. Raising Exceptions
 
-The optional `finally` clause of a `try` statement defines clean-up actions. It runs on the way out of the statement whether or not an exception occurred.
+Use the `raise` statement to force a particular exception to occur.
+
+```pycon
+>>> raise NameError('HiThere')
+NameError: HiThere
+```
+
+The argument to `raise` must be an exception instance or a class derived from `BaseException`. An exception class is implicitly instantiated by calling its constructor without arguments.
+
+```text
+raise ValueError
+```
+
+To determine whether an exception occurred and then let it propagate, use a bare `raise`.
+
+```python
+try:
+    raise NameError('HiThere')
+except NameError:
+    print('An exception flew by!')
+    raise
+```
+
+<a id="section-5"></a>
+
+## 9.5. User-defined Exceptions
+
+Programs may name their own exceptions by defining a new exception class. User exceptions should normally derive from `Exception`, directly or indirectly.
+
+Exception classes can do anything other classes can do. They are usually kept simple, with attributes that let handlers obtain information about the error.
+
+Most exception names end in “Error”, in keeping with the naming of standard exceptions.
+
+```python
+class RangeError(Exception):
+    pass
+
+def percentage(value):
+    if value < 0 or value > 100:
+        raise RangeError(value)
+    return value / 100
+
+try:
+    print(percentage(120))
+except RangeError as error:
+    print("Out of range:", error.args[0])
+```
+
+<a id="section-6"></a>
+
+## 9.6. Defining Clean-up Actions
+
+When present, the `finally` clause is the last task performed before the `try` statement completes. It executes whether or not an exception occurs.
+
+An exception that is not handled by any `except` clause is raised again after `finally` completes.
+
+Exceptions raised during `except` or `else` clauses are also raised again after `finally`.
+
+If the `try` statement reaches a `break`, `continue` or `return`, the `finally` clause runs before that transfer of control.
+
+A `try` ... `except` statement may also have an `else` clause after all the handlers. It runs if the `try` clause finishes without an exception.
+
+Using `else` avoids catching an exception raised accidentally by code that is outside the operation you intend to protect.
 
 ```python
 def divide(x, y):
@@ -88,9 +198,9 @@ def divide(x, y):
         print("result is", result)
     finally:
         print("executing finally clause")
-
 divide(2, 1)
 divide(2, 0)
+divide("2", "1")
 ```
 
 ```text
@@ -98,6 +208,8 @@ result is 2.0
 executing finally clause
 division by zero!
 executing finally clause
+executing finally clause
+TypeError
 ```
 
-Calling `divide("2", "1")` would raise `TypeError`. The handler matches only `ZeroDivisionError`, so `TypeError` propagates to the caller after `finally` runs. A `return`, `break` or `continue` also executes any intervening `finally` clause before transferring control.
+In all three calls the `finally` clause executes. The `except` clause cannot handle the `TypeError` raised by dividing two strings, so that exception propagates after `finally`.

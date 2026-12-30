@@ -1,74 +1,102 @@
 # 5. 定义函数
 
-函数定义把一组语句和一个形参列表关联起来。把[第一章中的循环](python-intro.zh_CN.md#section-4)写成函数，就能在调用时指定数列的上限，也可以选择直接输出各项或将它们作为列表返回。
-
 <a id="section-1"></a>
 
-## 5.1. 形参、实参和返回值
+## 5.1. 斐波那契数列
 
-定义函数使用关键字 `def`，后跟函数名与括号内的形参列表。函数体从下一行开始，必须缩进。执行定义时，解释器把函数名与函数对象绑定在一起。调用函数时才执行函数体。
+下列代码创建一个可以输出限定数值内的斐波那契数列函数：
 
 ```python
 def fib(n):
+    """Print a Fibonacci series less than n."""
     a, b = 0, 1
     while a < n:
-        print(a, end=" ")
-        a, b = b, a + b
+        print(a, end=' ')
+        a, b = b, a+b
     print()
-
-fib(100)
+fib(2000)
 ```
 
 ```text
+0 1 1 2 3 5 8 13 21 34 55 89 144 233 377 610 987 1597
+```
+
+定义函数使用关键字 `def`，后跟函数名与括号内的形参列表。函数语句从下一行开始，并且必须缩进。
+
+函数内的第一条语句是字符串时，该字符串就是文档字符串，也称为 docstring，详见文档字符串。利用文档字符串可以自动生成在线文档或打印版文档，还可以让开发者在浏览代码时直接查阅文档；Python 开发者最好养成在代码中加入文档字符串的好习惯。
+
+函数在执行时使用函数局部变量符号表，所有函数变量赋值都存在局部符号表中；引用变量时，首先，在局部符号表里查找变量，然后，是外层函数局部符号表，再是全局符号表，最后是内置名称符号表。因此，尽管可以引用全局变量和外层函数的变量，但最好不要在函数内直接赋值（除非是 `global` 语句定义的全局变量，或 `nonlocal` 语句定义的外层函数变量）。
+
+在调用函数时会将实际参数（实参）引入到被调用函数的局部符号表中；因此，实参是使用按值调用来传递的（其中的值始终是对象的引用而不是对象的值）。 当一个函数调用另外一个函数时，会为该调用创建一个新的局部符号表。
+
+函数定义在当前符号表中把函数名与函数对象关联在一起。解释器把函数名指向的对象作为用户自定义函数。还可以使用其他名称指向同一个函数对象，并访问该函数：
+
+```pycon
+>>> f = fib
+>>> f(100)
 0 1 1 2 3 5 8 13 21 34 55 89
 ```
 
-调用 `fib(100)` 时，实参 `100` 绑定到形参 `n`。`n`、`a` 和 `b` 是局部名称，每次调用都使用独立的局部命名空间。关键字实参 `end=" "` 让 `print` 在每个数后面输出一个空格。最后的 `print()` 输出换行符。
+如果你用过其他语言，你可能会认为 `fib` 不是函数而是一个过程，因为它没有返回值。 事实上，即使没有 `return` 语句的函数也有返回值，尽管这个值可能相当无聊。 这个值被称为 `None` (是一个内置名称)。 通常解释器会屏蔽单独的返回值 `None`。 如果你确有需要可以使用 `print()` 查看它：
 
-`return` 语句结束当前调用并返回一个值。`return` 不带表达式时返回 `None`。函数执行到末尾也返回 `None`，上面的 `fib` 就属于这种情况。要对这些数进行进一步计算，可以改为返回一个列表。
+```pycon
+>>> fib(0)
+>>> print(fib(0))
+None
+```
+
+编写不直接输出斐波那契数列运算结果，而是返回运算结果列表的函数也非常简单：
 
 ```python
 def fib2(n):
+    """Return a list containing the Fibonacci series up to n."""
     result = []
     a, b = 0, 1
     while a < n:
         result.append(a)
-        a, b = b, a + b
+        a, b = b, a+b
     return result
-
-terms = fib2(100)
-print(terms)
-print(sum(terms))
+f100 = fib2(100)
+print(f100)
 ```
 
-`result.append(a)` 调用列表对象 `result` 的方法。函数返回后，调用者用名称 `terms` 引用这个列表。若 `n` 小于或等于 0，循环体不执行，返回值是空列表。
+```text
+[0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]
+```
+
+`return` 语句返回函数的值。`return` 语句不带表达式参数时，返回 `None`。函数执行完毕退出也返回 `None`。
+
+语句 `result.append(a)` 调用了列表对象 `result` 的方法。 方法是‘从属于’对象的函数，其名称为 `obj.methodname`，其中 `obj` 是某个对象（可以是一个表达式），`methodname` 是由对象的类型定义的方法名称。 不同的类型定义了不同的方法。 不同的类型的方法可以使用相同的名称而不会产生歧义。 （使用类可以定义自己的对象类型和方法，参见类。） 在示例中显示的方法 `append()` 是由列表对象定义的；它会在列表的末尾添加一个新元素。 在本例中它等同于 `result = result + [a]`，但效率更高。
 
 <a id="section-2"></a>
 
-## 5.2. 默认值和关键字实参
+## 5.2. 默认值参数
 
-为形参指定默认值后，调用函数时可以省略相应的实参。以下函数询问用户是否继续。输入既非肯定也非否定时，函数重复提问，超过重试次数则引发 `ValueError`。
+为参数指定默认值是非常有用的方式。调用函数时，可以使用比定义时更少的参数，例如：
 
 ```python
-def ask_ok(prompt, retries=4, reminder="Try again"):
+def ask_ok(prompt, retries=4, reminder='Please try again!'):
     while True:
         reply = input(prompt)
-        if reply in ("1", "y", "yes"):
+        if reply in {'y', 'ye', 'yes'}:
             return True
-        if reply in ("0", "n", "no"):
+        if reply in {'n', 'no', 'nop', 'nope'}:
             return False
-        retries -= 1
+        retries = retries - 1
         if retries < 0:
-            raise ValueError("invalid reply")
+            raise ValueError('invalid user response')
         print(reminder)
-
-if ask_ok("Continue? ", reminder="1=yes, 0=no"):
-    print("Continuing")
 ```
 
-`prompt` 是必选形参。`ask_ok("Continue? ")` 采用两个默认值。`ask_ok("Continue? ", 2)` 按位置指定重试次数。上例通过关键字实参指定 `reminder`，`retries` 仍取默认值 4。位置实参在关键字实参之前。一个形参只能接收一次赋值。
+该函数可以用以下方式调用：
 
-默认值在执行函数定义时求值。因此下例输出 `5`。
+- 只给出必选实参：`ask_ok('Do you really want to quit?')`
+- 给出一个可选实参：`ask_ok('OK to overwrite the file?', 2)`
+- 给出所有实参：`ask_ok('OK to overwrite the file?', 2, 'Come on, only yes or no!')`
+
+本例还使用了关键字 `in` ，用于确认序列中是否包含某个值。
+
+默认值在定义作用域里的函数定义中求值，所以：
 
 ```python
 i = 5
@@ -80,11 +108,13 @@ i = 6
 f()
 ```
 
+上例输出的是 `5`。
+
 <a id="section-3"></a>
 
-## 5.3. 可变对象作为默认值
+## 5.3. 可变的默认值
 
-默认值只计算一次。当默认值是列表、字典或类的实例等可变对象时，多次调用可能会修改同一对象。下面的函数会累积历次调用传入的值。
+重要警告： 默认值只计算一次。默认值为列表、字典或类实例等可变对象时，在以后的调用中会继续使用同一对象。例如，下面的函数会累积后续调用时传递的参数：
 
 ```python
 def f(a, L=[]):
@@ -96,13 +126,15 @@ print(f(2))
 print(f(3))
 ```
 
+输出结果如下：
+
 ```text
 [1]
 [1, 2]
 [1, 2, 3]
 ```
 
-如果希望每次省略实参时都建立独立的列表，可以把默认值设为 `None`，在函数体内创建列表。显式传入列表时，`append` 仍然修改传入的对象。
+不想在后续调用之间共享默认值时，应以如下方式编写函数：
 
 ```python
 def f(a, L=None):
@@ -110,45 +142,72 @@ def f(a, L=None):
         L = []
     L.append(a)
     return L
-
-print(f(1), f(2))
-values = [1, 2]
-f(3, values)
-print(values)
 ```
 
 <a id="section-4"></a>
 
-## 5.4. 函数对象与 lambda 表达式
+## 5.4. 关键字参数
 
-函数可以赋给其他名称，也可以作为实参传给另一个函数。内置函数 `sorted` 的 `key` 参数接受一个函数。排序前，`sorted` 用它从每个元素中提取一个比较键。
-
-```python
-def temperature(row):
-    return row[1]
-
-rows = [("Bay", 19), ("Hill", 11), ("Town", 16)]
-print(sorted(rows, key=temperature))
-print(sorted(rows, key=lambda row: row[0]))
-```
-
-`key=temperature` 传入函数本身，按温度排序。第二次调用时，使用 `lambda` 表达式创建匿名函数，按地名排序。`lambda` 的函数体限于一个表达式。与普通函数一样，它可以引用外层作用域中的名称。
+`kwarg=value` 形式的关键字参数也可以用于调用函数。函数示例如下：
 
 ```python
-def make_incrementor(n):
-    return lambda x: x + n
-
-f = make_incrementor(42)
-print(f(0), f(1))
+def parrot(voltage, state='a stiff', action='voom', type='Norwegian Blue'):
+    print("-- This parrot wouldn't", action, end=' ')
+    print("if you put", voltage, "volts through it.")
+    print("-- Lovely plumage, the", type)
+    print("-- It's", state, "!")
 ```
 
-返回的函数保留了对 `n` 的绑定，因此两次调用分别返回 `42` 和 `43`。
+该函数接受一个必选参数 (`voltage`) 和三个可选参数 (`state`, `action` 和 `type`)。 该函数可用下列方式调用：
+
+```text
+parrot(1000)
+parrot(voltage=1000)
+parrot(voltage=1000000, action='VOOOOOM')
+parrot(action='VOOOOOM', voltage=1000000)
+parrot('a million', 'bereft of life', 'jump')
+parrot('a thousand', state='pushing up the daisies')
+```
+
+以下调用函数的方式都无效：
+
+```text
+parrot()
+parrot(voltage=5.0, 'dead')
+parrot(110, voltage=220)
+parrot(actor='John Cleese')
+```
+
+函数调用时，关键字参数必须跟在位置参数后面。所有传递的关键字参数都必须匹配一个函数接受的参数（比如，`actor` 不是函数 `parrot` 的有效参数），关键字参数的顺序并不重要。这也包括必选参数，（比如，`parrot(voltage=1000)` 也有效）。不能对同一个参数多次赋值，下面就是一个因此限制而失败的例子：
+
+```text
+def function(a):
+    pass
+
+function(0, a=0)
+```
+
+第一个实参已传给 `a`，再指定 `a=0` 将引发 `TypeError`。
 
 <a id="section-5"></a>
 
-## 5.5. 收集和解包实参
+## 5.5. 任意实参列表与解包
 
-定义函数时，`*args` 将剩余的位置实参收集到元组中，`**kwargs` 将未匹配的关键字实参收集到字典中。调用函数时，在可迭代对象前加 `*` 可以将其元素解包成独立的位置实参。
+可变参数用于采集传递给函数的所有剩余参数，因此，它们通常在形参列表的末尾。`*args` 形参后的任何形式参数只能是仅限关键字参数，即只能用作关键字参数，不能用作位置参数：
+
+```python
+def concat(*args, sep="/"):
+    return sep.join(args)
+print(concat("earth", "mars", "venus"))
+print(concat("earth", "mars", "venus", sep="."))
+```
+
+```text
+earth/mars/venus
+earth.mars.venus
+```
+
+函数调用要求独立的位置参数，但实参在列表或元组里时，要执行相反的操作。例如，内置的 `range()` 函数要求独立的 start 和 stop 实参。如果这些参数不是独立的，则要在调用函数时，用 `*` 操作符把实参从列表或元组解包出来：
 
 ```pycon
 >>> list(range(3, 6))
@@ -158,14 +217,69 @@ print(f(0), f(1))
 [3, 4, 5]
 ```
 
-```python
-def span(first, *rest):
-    values = (first,) + rest
-    return max(values) - min(values)
+同样，字典可以用 `**` 操作符传递关键字参数：
 
-print(span(8, 3, 12))
-samples = [12, 14, 10, 11]
-print(span(*samples))
+```python
+def parrot(voltage, state='a stiff', action='voom'):
+    print("-- This parrot wouldn't", action, end=' ')
+    print("if you put", voltage, "volts through it.", end=' ')
+    print("E's", state, "!")
+d = {"voltage": "four million", "state": "bleedin' demised", "action": "VOOM"}
+parrot(**d)
 ```
 
-第一次调用中，`rest` 是元组 `(3, 12)`。第二次调用等价于 `span(12, 14, 10, 11)`。把第一个形参单独列出，要求调用者至少提供一个值。字典可以用 `**` 解包成关键字实参。完整的绑定规则见[函数定义与调用](python-08-functions.zh_CN.md)。
+```text
+-- This parrot wouldn't VOOM if you put four million volts through it. E's bleedin' demised !
+```
+
+<a id="section-6"></a>
+
+## 5.6. Lambda 表达式
+
+`lambda` 关键字用于创建小巧的匿名函数。`lambda a, b: a+b` 函数返回两个参数的和。Lambda 函数可用于任何需要函数对象的地方。在语法上，匿名函数只能是单个表达式。在语义上，它只是常规函数定义的语法糖。与嵌套函数定义一样，lambda 函数可以引用包含作用域中的变量：
+
+```python
+def make_incrementor(n):
+    return lambda x: x + n
+f = make_incrementor(42)
+print(f(0))
+print(f(1))
+```
+
+```text
+42
+43
+```
+
+上例用 lambda 表达式返回一个函数。 另一种用法是传入一个小函数作为参数。 例如，`list.sort()` 接受排序键函数 key，它可以是一个 lambda 函数：
+
+```pycon
+>>> pairs = [(1, 'one'), (2, 'two'), (3, 'three'), (4, 'four')]
+>>> pairs.sort(key=lambda pair: pair[1])
+>>> pairs
+[(4, 'four'), (1, 'one'), (3, 'three'), (2, 'two')]
+```
+
+<a id="section-7"></a>
+
+## 5.7. 文档字符串
+
+以下是文档字符串内容和格式的约定。
+
+第一行应为对象用途的简短摘要。为保持简洁，不要在这里显式说明对象名或类型，因为可通过其他方式获取这些信息（除非该名称碰巧是描述函数操作的动词）。这一行应以大写字母开头，以句点结尾。
+
+文档字符串为多行时，第二行应为空白行，在视觉上将摘要与其余描述分开。后面的行可包含若干段落，描述对象的调用约定、副作用等。
+
+```python
+def fib2(n):
+    """Return Fibonacci numbers less than n.
+
+    Return a new list on each call. The list is empty for n <= 0.
+    """
+    result = []
+    a, b = 0, 1
+    while a < n:
+        result.append(a)
+        a, b = b, a + b
+    return result
+```

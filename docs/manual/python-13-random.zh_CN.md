@@ -24,7 +24,7 @@ print(random.randrange(100) == first)  # True
 
 `random.getrandbits(k)`
 
-返回含 k 个随机位的非负整数。k 必须介于 1 和 32 之间，越界引发 `ValueError`。结果满足 `0 <= n < 2 ** k`，最高位可以是 0。例如，`random.getrandbits(3)` 的取值为 0 至 7。下例把同一个三位整数拆成三个开关状态，从最低位开始读取。
+返回具有 `k` 个随机比特位的非负 Python 整数。k 必须介于 1 和 32 之间，越界引发 `ValueError`。结果满足 `0 <= n < 2 ** k`，最高位可以是 0。例如，`random.getrandbits(3)` 的取值为 0 至 7。下例把同一个三位整数拆成三个开关状态，从最低位开始读取。
 
 ```python
 import random
@@ -47,7 +47,9 @@ print([n >> i & 1 for i in range(3)])
 
 `random.randrange(start, stop[, step])`
 
-从对应的 `range` 中选一项。stop 不在取值范围内，且范围不得为空。各参数均为整数。只给一个参数时，起点为 0。默认步长为 1。步长为正时必须有 `start < stop`，步长为负时必须有 `start > stop`。参见内置类型 [range](python-11-builtins.zh_CN.md#api-range)。
+返回从 `range(start, stop, step)` 随机选择的一个元素。
+
+`stop` 不在取值范围内，且范围不得为空。各参数均为整数。默认步长为 1。步长为正时必须有 `start < stop`，步长为负时必须有 `start > stop`。参见内置类型 [range](python-11-builtins.zh_CN.md#api-range)。
 
 如果候选序列为空，引发 `ValueError`。即使浮点数恰好有整数值，`random.randrange(1.0, 5)` 也会引发 `TypeError`。
 
@@ -55,7 +57,7 @@ print([n >> i & 1 for i in range(3)])
 
 `random.randint(a, b)`
 
-返回随机整数 `N` 满足 `a <= N <= b`。相当于 `randrange(a, b + 1)`。两个端点都可能取到。若 `a == b`，结果就是该整数。模拟一枚普通六面骰子可用 `random.randint(1, 6)`。
+返回随机整数 `N` 满足 `a <= N <= b`。相当于 `randrange(a, b+1)`。两个端点都可能取到。若 `a == b`，结果就是该整数。模拟一枚普通六面骰子可用 `random.randint(1, 6)`。
 
 <a id="api-random.choice"></a>
 
@@ -96,7 +98,9 @@ print([choose() for i in range(6)])
 
 `random.uniform(a, b)`
 
-返回 `a` 与 `b` 之间均匀分布的随机浮点数。计算 `a + (b - a) * random()` 时的浮点舍入会影响结果能否取到端点 `b`。
+返回一个随机浮点数 `N` ，当 `a <= b` 时 `a <= N <= b`，当 `b < a` 时 `b <= N <= a` 。
+
+终点值 `b` 可能包括或不包括在该范围内，具体取决于表达式 `a + (b-a) * random()` 的浮点舍入结果。
 
 例如，在测量值 x 上叠加幅度不超过 0.5 的均匀扰动，可用 `x + random.uniform(-0.5, 0.5)`。若需要等可能的整数，应直接用 `randint`。将实数四舍五入到相邻整数时，两端的区间通常只有中间区间的一半宽。
 

@@ -15,6 +15,7 @@
 #include <QFontDatabase>
 #include <QStringListModel>
 #include <QFormLayout>
+#include <QHash>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -360,7 +361,7 @@ QString category(bool editor) {
 }
 
 std::vector<Profile> library(const QString& layout, bool all_layouts = false) {
-    const bool editor = layout.isEmpty();
+    const bool editor = layout.isEmpty() && !all_layouts;
     std::vector<Profile> profiles;
     for (bool built : {true, false})
         for (const auto& ref : resource_files(category(editor), built)) {
@@ -701,6 +702,20 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
     return page;
 }
 
+struct ProfileDraft {
+    std::vector<Profile> profiles;
+    std::vector<QString> removed;
+    QSet<QString> modified;
+
+    void save() const {
+        for (const auto& profile : profiles)
+            if (modified.contains(profile.ref))
+                write_profile(profile);
+        for (const auto& path : removed)
+            trash_resource(path);
+    }
+};
+
 // A single two-pane library for native themes and keyboard layouts. All
 // changes are staged locally and validated before touching the user files.
 class ProfileManager final : public QDialog {
@@ -708,9 +723,8 @@ class ProfileManager final : public QDialog {
     const QString category_;
     QString language_;
     const ProgramFont glyphs_;
-    std::vector<Profile> profiles_;
-    std::vector<QString> removed_;
-    QSet<QString> modified_;
+    ProfileDraft* pending_;
+    ProfileDraft draft_;
     QListWidget* list_ = nullptr;
     QTreeWidget* tree_ = nullptr;
     QPushButton *rename_, *remove_, *create_, *accept_;
@@ -719,7 +733,7 @@ class ProfileManager final : public QDialog {
     int index_ = -1;
 
     Profile& selected() {
-        return profiles_.at(std::size_t(index_));
+        return draft_.profiles.at(std::size_t(index_));
     }
     void warn(const std::exception& error) {
         QMessageBox::warning(this, windowTitle(), localized_error(error.what()));
@@ -736,7 +750,7 @@ class ProfileManager final : public QDialog {
                 auto bindings = read_host_bindings_editor(page_);
                 if (bindings != item.bindings) {
                     item.bindings = std::move(bindings);
-                    modified_.insert(item.ref);
+                    draft_.modified.insert(item.ref);
                 }
             }
             return true;
@@ -767,10 +781,10 @@ class ProfileManager final : public QDialog {
                 for (auto* box : page_->findChildren<QComboBox*>())
                     if (box->objectName().startsWith("ink-family-"))
                         connect(box, &QComboBox::currentIndexChanged, this,
-                                [this] { modified_.insert(selected().ref); });
+                                [this] { draft_.modified.insert(selected().ref); });
                 for (auto* b : page_->findChildren<QAbstractButton*>())
                     connect(b, &QAbstractButton::clicked, this,
-                            [this] { modified_.insert(selected().ref); });
+                            [this] { draft_.modified.insert(selected().ref); });
             }
         } else {
             page_ = host_bindings_editor(this, selected().bindings, !editable);
@@ -796,8 +810,8 @@ class ProfileManager final : public QDialog {
             font.setBold(true);
             group->setFont(0, font);
             group->setExpanded(!collapsed.contains(title));
-            for (int i = 0; i < int(profiles_.size()); ++i) {
-                const auto& profile = profiles_[std::size_t(i)];
+            for (int i = 0; i < int(draft_.profiles.size()); ++i) {
+                const auto& profile = draft_.profiles[std::size_t(i)];
                 if (profile.layout != id)
                     continue;
                 auto* item = new QTreeWidgetItem(group, QStringList{profile.title()});
@@ -826,8 +840,8 @@ class ProfileManager final : public QDialog {
             auto font = header->font();
             font.setBold(true);
             header->setFont(font);
-            for (int i = 0; i < int(profiles_.size()); ++i) {
-                const auto& p = profiles_[std::size_t(i)];
+            for (int i = 0; i < int(draft_.profiles.size()); ++i) {
+                const auto& p = draft_.profiles[std::size_t(i)];
                 if (p.builtin() != builtin)
                     continue;
                 auto* item = new QListWidgetItem(p.title(), list_);
@@ -843,7 +857,7 @@ class ProfileManager final : public QDialog {
     QString unique_name(const QString& name, const QString& layout) const {
         QString candidate = name.left(96);
         int index = 2;
-        while (std::ranges::any_of(profiles_, [&](const Profile& p) {
+        while (std::ranges::any_of(draft_.profiles, [&](const Profile& p) {
             return p.layout == layout && p.title().compare(candidate, Qt::CaseInsensitive) == 0;
         }))
             candidate = name.left(88) + " (" + QString::number(index++) + ")";
@@ -855,13 +869,13 @@ class ProfileManager final : public QDialog {
         int i = 2;
         // Two pending names can normalize to the same portable filename.
         // Keep the counter ahead of any normalization or truncation.
-        while (find_profile(profiles_, ref))
+        while (find_profile(draft_.profiles, ref))
             ref = new_resource_path(category_, QString::number(i++) + "-" + item.name);
         item.ref = ref;
-        modified_.insert(ref);
+        draft_.modified.insert(ref);
         clear_detail();
-        profiles_.push_back(std::move(item));
-        rebuild(int(profiles_.size()) - 1);
+        draft_.profiles.push_back(std::move(item));
+        rebuild(int(draft_.profiles.size()) - 1);
     }
     void name_dialog(bool copy) {
         if (!sync())
@@ -884,7 +898,7 @@ class ProfileManager final : public QDialog {
                 append(std::move(item));
             } else {
                 selected().name = name;
-                modified_.insert(selected().ref);
+                draft_.modified.insert(selected().ref);
                 rebuild(index_);
             }
         } catch (const std::exception& e) {
@@ -911,11 +925,10 @@ class ProfileManager final : public QDialog {
         if (!sync())
             return;
         try {
-            for (const auto& profile : profiles_)
-                if (modified_.contains(profile.ref))
-                    write_profile(profile);
-            for (const auto& path : removed_)
-                trash_resource(path);
+            if (pending_)
+                *pending_ = draft_;
+            else
+                draft_.save();
             accept();
         } catch (const std::exception& e) {
             warn(e);
@@ -924,9 +937,11 @@ class ProfileManager final : public QDialog {
 
   public:
     ProfileManager(QWidget* parent, const QString& layout, const QString& ref,
-                   const QString& language = {}, ProgramFont glyphs = {})
+                   const QString& language = {}, ProgramFont glyphs = {},
+                   ProfileDraft* pending = nullptr)
         : QDialog(parent), editor_(layout.isEmpty()), category_(category(editor_)),
-          language_(language), glyphs_(std::move(glyphs)), profiles_(library(layout, !editor_)) {
+          language_(language), glyphs_(std::move(glyphs)), pending_(pending),
+          draft_(pending ? *pending : ProfileDraft{library(layout, !editor_), {}, {}}) {
         setObjectName(category_ + "-manager");
         setWindowTitle((editor_ ? ui("Editor colors") : ui("Keyboard shortcuts")) + " - Emu98");
         resize(editor_ ? 940 : 845, 585);
@@ -991,7 +1006,7 @@ class ProfileManager final : public QDialog {
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
         buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
         accept_ = buttons->button(QDialogButtonBox::Ok);
-        accept_->setText(editor_ ? ui("Save") : ui("Apply"));
+        accept_->setText(editor_ ? ui("Save") : pending_ ? ui("OK") : ui("Apply"));
         outer->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::accepted, this, [this] { save(); });
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -1005,15 +1020,16 @@ class ProfileManager final : public QDialog {
             const auto target = selected().ref;
             const auto removed_layout = selected().layout;
             if (QFileInfo::exists(resource_path(target)))
-                removed_.push_back(target);
-            modified_.remove(target);
+                draft_.removed.push_back(target);
+            draft_.modified.remove(target);
             const auto pos = index_;
             clear_detail();
-            profiles_.erase(profiles_.begin() + pos);
-            const auto fallback = std::ranges::find(profiles_, removed_layout, &Profile::layout);
-            rebuild(!editor_ && fallback != profiles_.end()
-                        ? int(fallback - profiles_.begin())
-                        : std::min(pos, int(profiles_.size()) - 1));
+            draft_.profiles.erase(draft_.profiles.begin() + pos);
+            const auto fallback =
+                std::ranges::find(draft_.profiles, removed_layout, &Profile::layout);
+            rebuild(!editor_ && fallback != draft_.profiles.end()
+                        ? int(fallback - draft_.profiles.begin())
+                        : std::min(pos, int(draft_.profiles.size()) - 1));
         });
         connect(load, &QPushButton::clicked, this, [this] { import_items(); });
         connect(directory, &QPushButton::clicked, this, [this] {
@@ -1023,15 +1039,15 @@ class ProfileManager final : public QDialog {
                 warn(e);
             }
         });
-        auto item = std::ranges::find(profiles_, ref, &Profile::ref);
-        if (item == profiles_.end() && !editor_)
-            item = std::ranges::find(profiles_, layout, &Profile::layout);
-        rebuild(item != profiles_.end() ? int(item - profiles_.begin())
-                : profiles_.empty()     ? -1
-                                        : 0);
+        auto item = std::ranges::find(draft_.profiles, ref, &Profile::ref);
+        if (item == draft_.profiles.end() && !editor_)
+            item = std::ranges::find(draft_.profiles, layout, &Profile::layout);
+        rebuild(item != draft_.profiles.end() ? int(item - draft_.profiles.begin())
+                : draft_.profiles.empty()     ? -1
+                                              : 0);
     }
     QString current() const {
-        return index_ < 0 ? QString{} : profiles_[std::size_t(index_)].ref;
+        return index_ < 0 ? QString{} : draft_.profiles[std::size_t(index_)].ref;
     }
 };
 } // namespace
@@ -1119,14 +1135,77 @@ void edit_colors(QFormLayout* form, EditorSelections& draft, const QString& lang
     });
 }
 
-void populate_hotkeys(QComboBox* choices, const QString& layout, const QString& reference) {
-    choices->clear();
-    for (const auto& profile : library(layout))
-        choices->addItem(profile.title(), profile.ref);
-    const auto index = choices->findData(reference);
-    if (index >= 0)
-        choices->setCurrentIndex(index);
+struct HotkeyDraft::Data {
+    QComboBox* choices;
+    ProfileDraft draft{library({}, true), {}, {}};
+    QHash<QString, QString> selected;
+    QString layout;
+    QString initial;
+
+    explicit Data(QComboBox* picker) : choices(picker) {}
+
+    void remember_selection() {
+        const auto ref = choices->currentData().toString();
+        if (!layout.isEmpty() && ref != initial)
+            selected.insert(layout, ref);
+    }
+
+    void refresh(const QString& fallback) {
+        choices->clear();
+        for (const auto& profile : draft.profiles)
+            if (profile.layout == layout)
+                choices->addItem(profile.title(), profile.ref);
+        const auto index = choices->findData(selected.value(layout, fallback));
+        if (index >= 0)
+            choices->setCurrentIndex(index);
+        initial = choices->currentData().toString();
+    }
+};
+
+HotkeyDraft::HotkeyDraft(QComboBox* choices) : data_(std::make_unique<Data>(choices)) {}
+HotkeyDraft::~HotkeyDraft() = default;
+
+void HotkeyDraft::populate(const QString& layout, const QString& reference) {
+    auto& state = *data_;
+    state.remember_selection();
+    state.layout = layout;
+    state.refresh(reference);
 }
+
+void HotkeyDraft::manage(QWidget* parent) {
+    auto& state = *data_;
+    const auto reference = state.choices->currentData().toString();
+    ProfileManager manager(parent, state.layout, reference, {}, {}, &state.draft);
+    if (manager.exec() == QDialog::Accepted) {
+        state.remember_selection();
+        if (const auto* item = find_profile(state.draft.profiles, manager.current()))
+            state.selected.insert(item->layout, item->ref);
+        state.refresh(reference);
+    }
+}
+
+bool HotkeyDraft::save(bool remember) {
+    const auto& state = *data_;
+    state.draft.save();
+    if (remember) {
+        // The window applies the active layout after switching skins.
+        QSettings settings;
+        for (const auto* id : keyboard_layouts) {
+            const auto layout = QString::fromLatin1(id);
+            if (layout == state.layout)
+                continue;
+            const auto key = QStringLiteral("input/layout/") + layout;
+            const auto ref = state.selected.value(layout);
+            if (find_profile(state.draft.profiles, ref))
+                settings.setValue(key, ref);
+            else if (std::ranges::find(state.draft.removed, settings.value(key).toString()) !=
+                     state.draft.removed.end())
+                settings.remove(key);
+        }
+    }
+    return state.draft.modified.contains(state.choices->currentData().toString());
+}
+
 void CalculatorWindow::select_hotkeys(const QString& reference, bool remember) {
     const auto key = QStringLiteral("input/layout/") + keyboard_layout_;
     const auto ref = reference.isEmpty() ? QSettings().value(key).toString() : reference;

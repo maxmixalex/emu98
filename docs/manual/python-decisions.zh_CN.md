@@ -1,36 +1,41 @@
-# 4. 控制流程
+# 4. 更多控制流工具
 
-用 `if` 在几组语句中选择一组执行，用 `for` 遍历一个可迭代对象，用 `while` 在条件成立时重复一组语句。三种语句的子句头都以冒号结尾，下一行开始的语句组必须缩进。
+除了刚介绍的 `while` 语句，Python 还用了一些别的。我们将在本章中遇到它们。
 
 <a id="section-1"></a>
 
 ## 4.1. if 语句
 
-下面的程序根据输入整数的值选择一个分支。条件按书写顺序求值，遇到第一个真值就执行相应的语句组，其余分支不再求值。
+最让人耳熟能详的语句应当是 `if` 语句：
 
 ```python
-x = int(input("Integer: "))
+x = int(input("Please enter an integer: "))
 if x < 0:
     x = 0
-    print("Negative changed to zero")
+    print('Negative changed to zero')
 elif x == 0:
-    print("Zero")
+    print('Zero')
 elif x == 1:
-    print("Single")
+    print('Single')
 else:
-    print("More")
+    print('More')
 ```
 
-可以有零个或多个 `elif` 部分，`else` 部分也是可选的。关键字 `elif` 是 “else if” 的缩写，用于避免过多的缩进。如果输入负数，第一个分支将 `x` 改为零。若把紧接着的 `elif` 改成独立的 `if`，第二次判断就会使用修改后的值，再输出 `Zero`。
+```text
+Please enter an integer: 42
+More
+```
+
+可有零个或多个 `elif` 部分，`else` 部分也是可选的。关键字 '`elif`' 是 'else if' 的缩写，用于避免过多的缩进。`if` ... `elif` ... `elif` ... 序列可以当作其它语言中 `switch` 或 `case` 语句的替代品。
 
 <a id="section-2"></a>
 
-## 4.2. for 语句与 range 函数
+## 4.2. for 语句
 
-Python 的 `for` 语句按元素在序列中的次序，依次取出字符串或列表等序列的每个元素。
+Python 的 `for` 语句与 C 或 Pascal 中的不同。Python 的 `for` 语句不迭代算术递增数值（如 Pascal），或是给予用户定义迭代步骤和结束条件的能力（如 C），而是在列表或字符串等任意序列的元素上迭代，按它们在序列中出现的顺序。 例如：
 
 ```python
-words = ["cat", "window", "defenestrate"]
+words = ['cat', 'window', 'defenestrate']
 for w in words:
     print(w, len(w))
 ```
@@ -41,63 +46,142 @@ window 6
 defenestrate 12
 ```
 
-内置函数 `range()` 用于生成等差数列。生成的序列不包括给定的终止值。`range(10)` 产生 10 个值，恰好是长度为 10 的序列的所有合法非负索引。起始值默认为 0，步长默认为 1。步长也可以是负数。
-
-```pycon
->>> list(range(5, 10))
-[5, 6, 7, 8, 9]
->>> list(range(0, 10, 3))
-[0, 3, 6, 9]
->>> list(range(-10, -100, -30))
-[-10, -40, -70]
-```
-
-`range` 对象在迭代时逐项给出所需的值，无须生成包含全部元素的列表。上例使用 `list` 是为了显示序列中的所有值。`for` 和 `sum` 都可以直接使用 `range`。
-
-```pycon
->>> sum(range(4))
-6
-```
-
-要按索引遍历序列，可以组合使用 `range()` 和 `len()`。遍历列表时若要删除其中的一些元素，通常更容易的做法是遍历它的副本，或者创建一个[新列表](python-data.zh_CN.md#section-2)。
+很难正确地在迭代多项集的同时修改多项集的内容。更简单的方法是迭代多项集的副本或者创建新的多项集：
 
 ```python
-words = ["cat", "window", "defenestrate"]
-for i in range(len(words)):
-    print(i, words[i])
+users = {'Hans': 'active', 'Eleonore': 'inactive', 'Keitaro': 'active'}
+
+for user, status in users.copy().items():
+    if status == 'inactive':
+        del users[user]
+
+active_users = {}
+for user, status in users.items():
+    if status == 'active':
+        active_users[user] = status
 ```
 
 <a id="section-3"></a>
 
-## 4.3. while 语句
+## 4.3. range() 函数
 
-`while` 在每次进入循环体之前判断条件。条件第一次求值就为假时，循环体一次也不执行。作为条件，数值零、空字符串和空列表都为假，非零数和非空序列为真。
-
-辗转相除法可以直接用除数作为循环条件。若 `b` 为正，`a % b` 总在 0 到 `b - 1` 之间，因而余数逐次减小，直至为零。
+内置函数 `range()` 用于生成等差数列：
 
 ```python
-a, b = 252, 105
-while b:
-    a, b = b, a % b
-print(a)
+for i in range(5):
+    print(i)
 ```
 
-每次迭代都保持两个数的最大公约数不变。循环结束时 `b` 为零，`a` 就是最大公约数 `21`。
+```text
+0
+1
+2
+3
+4
+```
+
+生成的序列绝不会包括给定的终止值；`range(10)` 生成 10 个值，长度为 10 的序列的所有合法索引。range 可以不从 0 开始，且可以按给定的步长递增（即使是负数步长）：
+
+```pycon
+>>> list(range(5, 10))
+[5, 6, 7, 8, 9]
+
+>>> list(range(0, 10, 3))
+[0, 3, 6, 9]
+
+>>> list(range(-10, -100, -30))
+[-10, -40, -70]
+```
+
+要按索引迭代序列，可以组合使用 `range()` 和 `len()`:
+
+```python
+a = ['Mary', 'had', 'a', 'little', 'lamb']
+for i in range(len(a)):
+    print(i, a[i])
+```
+
+```text
+0 Mary
+1 had
+2 a
+3 little
+4 lamb
+```
+
+`range()` 返回的对象在很多方面和列表的行为一样，但其实它和列表不一样。该对象只有在被迭代时才一个一个地返回所期望的列表项，并没有真正生成过一个含有全部项的列表，从而节省了空间。
+
+我们将这样的对象称为可迭代对象，也就是说，适合作为需要获取连续条目直到其变为耗尽状态的函数和构造的目标的对象。 我们已经看到 `for` 语句就是这样的构造，而接受可迭代对象的函数的一个例子是 `sum()`:
+
+```pycon
+>>> sum(range(4))  # 0 + 1 + 2 + 3
+6
+```
 
 <a id="section-4"></a>
 
-## 4.4. break、continue 和循环的 else 子句
+## 4.4. break 和 continue 语句
 
-`break` 语句跳出最近的一层 `for` 或 `while` 循环。`continue` 语句跳过循环体的剩余部分，开始下一次迭代。循环正常结束时执行 `else` 子句。在 `for` 循环中是迭代对象耗尽时，在 `while` 循环中是条件变为假值时。执行 `break` 提前退出循环会跳过 `else` 子句。
+`break` 语句将跳出最近的一层 `for` 或 `while` 循环：
 
 ```python
 for n in range(2, 10):
     for x in range(2, n):
         if n % x == 0:
-            print(n, "equals", x, "*", n // x)
+            print(n, 'equals', x, '*', n//x)
+            break
+```
+
+```text
+4 equals 2 * 2
+6 equals 2 * 3
+8 equals 2 * 4
+9 equals 3 * 3
+```
+
+`continue` 语句将继续执行循环的下一次迭代：
+
+```python
+for num in range(2, 10):
+    if num % 2 == 0:
+        print('Found an even number', num)
+        continue
+    print('Found an odd number', num)
+```
+
+```text
+Found an even number 2
+Found an odd number 3
+Found an even number 4
+Found an odd number 5
+Found an even number 6
+Found an odd number 7
+Found an even number 8
+Found an odd number 9
+```
+
+<a id="section-5"></a>
+
+## 4.5. 循环的 else 子句
+
+在 `for` 或 `while` 循环中 `break` 语句可能对应一个 `else` 子句。 如果循环在未执行 `break` 的情况下结束，`else` 子句将会执行。
+
+在 `for` 循环中，`else` 子句会在循环结束其最后一次迭代之后，即未执行 break 的情况下被执行。
+
+在 `while` 循环中，它会在循环条件变为假值后执行。
+
+在这两类循环中，当在循环被 `break` 终结时 `else` 子句不会被执行。 当然，其他提前结束循环的方式，如 `return` 或是引发异常，也会跳过 `else` 子句的执行。
+
+下面的搜索质数的 `for` 循环就是一个例子：
+
+```python
+for n in range(2, 10):
+    for x in range(2, n):
+        if n % x == 0:
+            print(n, 'equals', x, '*', n//x)
             break
     else:
-        print(n, "is a prime number")
+        print(n, 'is a prime number')
 ```
 
 ```text
@@ -111,37 +195,26 @@ for n in range(2, 10):
 9 equals 3 * 3
 ```
 
-`else` 与内层 `for` 对齐。找到因数后，`break` 终止搜索。内层循环遍历完所有候选值，才报告 `n` 是素数。`n` 为 2 时，`range(2, 2)` 是空序列，直接执行 `else` 子句。
+（对，这是正确的代码。 仔细看：其中 `else` 子句属于 `for` 循环，而不属于 `if` 语句。）
 
-以下程序略去缺失的记录。`continue` 只影响当前这一次迭代。
+分析 else 子句的一种方式是想象它对应于循环内的 `if`。 当循环执行时，它将运行一系列的 if/if/if/else。 `if` 位于循环内部，会出现多次。 当出现条件为真的情况时，将发生 `break`。 如果条件一直不为真，则循环外的 `else` 子句将被执行。
+
+当配合循环使用时，`else` 子句更像是 `try` 语句的 `else` 子句而不像 `if` 语句的相应子句：一个 `try` 语句的 `else` 子句会在未发生异常时运行，而一个循环的 `else` 子句会在未发生 `break` 时运行。 有关 `try` 语句和异常的详情，请参阅[异常的处理](python-terrors.zh_CN.md#section-2)。
+
+<a id="section-6"></a>
+
+## 4.6. pass 语句
+
+`pass` 语句不执行任何动作。语法上需要一个语句，但程序毋需执行任何动作时，可以使用该语句。例如：
 
 ```python
-values = [1010, None, 945, 1020, 970]
-total = count = 0
-for ms in values:
-    if ms is None:
-        continue
-    total += ms
-    count += 1
-if count:
-    print(total / count)
+class MyEmptyClass:
+    pass
 ```
 
-<a id="section-5"></a>
+`pass` 还可用作函数或条件语句体的占位符，让你保持在更抽象的层次进行思考。`pass` 会被默默地忽略：
 
-## 4.5. 条件表达式和短路求值
-
-比较可以连写。`950 <= ms < 1050` 表示 `ms` 大于等于 950 且小于 1050，中间的表达式只求值一次。用 `and` 和 `or` 组合条件，用 `not` 取反。这三个运算符的优先级低于比较运算符，其中 `not` 最高，`or` 最低。
-
-布尔运算符 `and` 和 `or` 是短路运算符。参数从左至右求值，一旦可以确定结果，求值就会停止。返回值是最后一个求了值的操作数。
-
-```pycon
->>> ms = None
->>> ms is not None and 950 <= ms < 1050
-False
->>> label = ""
->>> label or "untitled"
-'untitled'
+```python
+def initlog(*args):
+    pass
 ```
-
-第一条判断在 `ms is not None` 处结束，因而不会将 `None` 与整数进行比较。第二个表达式在 `label` 为空字符串时取备用标题。

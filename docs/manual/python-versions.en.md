@@ -10,9 +10,9 @@ All models listed here provide `casioplot`. Support for `turtle` and `matplotlib
 
 | Model | Common modules | Additional graphics |
 | --- | --- | --- |
-| fx-9750GIII | `builtins`, `math`, `random`, `casioplot` | None |
-| fx-9860GIII | `builtins`, `math`, `random`, `casioplot` | None |
-| Graph 35+E II | `builtins`, `math`, `random`, `casioplot` | `turtle`, `matplotlib.pyplot` |
+| [[model:fx-9750GIII]] | `builtins`, `math`, `random`, `casioplot` | None |
+| [[model:fx-9860GIII]] | `builtins`, `math`, `random`, `casioplot` | None |
+| [[model:Graph 35+E II]] | `builtins`, `math`, `random`, `casioplot` | `turtle`, `matplotlib.pyplot` |
 
 A script for all three models can use `casioplot` for point graphics. Keep an optional plotting import inside the function that needs it. This allows the rest of the module to load on a calculator without that library.
 
@@ -62,6 +62,6 @@ The calculator runs `main.py` as a module named `main`. Put the call at the top 
 
 ## Documentation sources
 
-The tutorial, language and library references and glossary incorporate selections from the Python Software Foundation’s Python 3.15.3 documentation and its Simplified Chinese translation. The material has been abridged, translated and adapted for the syntax and APIs implemented on the calculator, with new sections on calculator operation, graphics and debugging in Emu98. The version number identifies the source documentation.
+The tutorial, language and library references, topic guides, programming FAQ and glossary incorporate selections from the Python Software Foundation’s Python 3.15.3 documentation and its Simplified Chinese translation. The material has been abridged, translated and adapted for the syntax and APIs implemented on the calculator, with new sections on calculator operation, graphics and debugging in Emu98. The version number identifies the source documentation.
 
 For copyright notices, the PSF license and the license for code examples, see `Python documentation` under **Help → About Emu98 → Details**.

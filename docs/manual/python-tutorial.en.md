@@ -1,24 +1,28 @@
 # The Python Tutorial
 
-This tutorial introduces the basic concepts and features of Python using the interpreter in the calculator's PYTHON mode. The examples progress from interactive expressions and scripts to data structures, functions, modules, exceptions and classes. The final chapters apply these techniques to numerical data and graphics.
+Python is an easy to learn, powerful programming language. It has efficient high-level data structures and a simple but effective approach to object-oriented programming. Its elegant syntax and dynamic typing, together with its interpreted nature, make it an ideal language for scripting and rapid application development on most platforms.
 
-Examples with the `>>>` prompt show a session in the SHELL. Enter the text following the prompt. Lines without a prompt show the response. You can open program listings in the Emu98 program editor.
+This tutorial introduces the basic concepts and features of the Python language and system informally. It assumes a basic understanding of programming. Having an interpreter handy is helpful, but the examples are self-contained and the tutorial can be read offline.
 
-For the standard objects and modules, see the [Library Reference](python-library.en.md). The [Language Reference](python-language.en.md) gives a more formal definition of the language.
+At the calculator’s PYTHON file list press [[key:F4]] (SHELL) for interactive mode. Transcripts use `>>>` as the primary prompt and `...` for continuation lines. Multiline programs can be opened in the Emu98 program editor. For differences between the calculator and a computer see [Versions and compatibility](python-versions.en.md).
 
-- [1. An introduction to Python](python-intro.en.md)
-- [2. Using the Python interpreter](python-interpreter.en.md)
-- [3. Numbers, strings and lists](python-arithmetic.en.md)
-- [4. Control flow](python-decisions.en.md)
-- [5. Defining functions](python-functions.en.md)
-- [6. Data structures](python-data.en.md)
+For descriptions of standard objects and modules, see the [Library Reference](python-library.en.md). The [Python Language Reference](python-language.en.md) gives a more formal definition of the language.
+
+This tutorial does not attempt to cover every feature, or even every commonly used feature. It introduces many of Python’s most useful features and gives a sense of the language’s style. After reading it you will be able to read and write Python modules and programs and explore the standard library.
+
+- [1. Whetting Your Appetite](python-intro.en.md)
+- [2. Using the Python Interpreter](python-interpreter.en.md)
+- [3. An Informal Introduction to Python](python-arithmetic.en.md)
+- [4. More Control Flow Tools](python-decisions.en.md)
+- [5. Defining Functions](python-functions.en.md)
+- [6. Data Structures](python-data.en.md)
 - [7. Modules](python-tmodules.en.md)
-- [8. Input and output](python-tio.en.md)
-- [9. Errors and exceptions](python-terrors.en.md)
+- [8. Input and Output](python-tio.en.md)
+- [9. Errors and Exceptions](python-terrors.en.md)
 - [10. Classes](python-tclasses.en.md)
-- [11. Iterators and generators](python-titer.en.md)
-- [12. A brief tour of the standard library](python-tstdlib.en.md)
-- [13. Drawing on the screen](python-draw.en.md)
-- [14. Sharing programs between a computer and a calculator](python-tportable.en.md)
-- [15. Floating-point arithmetic and its limitations](python-tfloats.en.md)
-- [16. Querying and plotting a tide table](python-tide.en.md)
+- [11. Iterators and Generators](python-titer.en.md)
+- [12. Brief Tour of the Standard Library](python-tstdlib.en.md)
+- [13. Drawing on the Screen](python-draw.en.md)
+- [14. Sharing Programs Between a Computer and a Calculator](python-tportable.en.md)
+- [15. Floating-Point Arithmetic, Issues and Limitations](python-tfloats.en.md)
+- [16. Appendix](python-tappendix.en.md)

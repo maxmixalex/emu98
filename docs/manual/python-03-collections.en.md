@@ -28,6 +28,8 @@ Identity and equality answer different questions for mutable values. Two lists c
 
 **Sequences**　A sequence is a finite ordered collection indexed by nonnegative integers. A sequence of length `n` has indices from `0` to `n-1`. A negative index is interpreted by adding the length, so `a[-2]` and `a[n-2]` select the same item. Strings, bytes, tuples and ranges are immutable. Lists are mutable.
 
+In CASIO Python, indexing a string returns a string of length one. Each character occupies one byte, with an ordinal between 0 and 255.
+
 **Mappings**　`a[k]` selects the item with key `k` in a mapping `a`. A subscription can be an expression or the target of assignment or `del`. The built-in mapping type is `dict`.
 
 **Sets**　A set contains distinct hashable objects and has no positional indices. Sets support iteration, membership tests, intersection, union, difference and symmetric difference.
@@ -183,7 +185,7 @@ An object may outlive the call that constructed it. Returning a bound method kee
 
 ## 3.8. User-defined iterators
 
-An iterable supplies an iterator through `__iter__`. An iterator’s own `__iter__` returns itself. Each call to `__next__` either returns the next item or raises `StopIteration`. Once exhaustion has been reported, further requests should also report exhaustion.
+A user-defined iterable can supply an iterator through `__iter__`. An iterator’s own `__iter__` returns itself. Each call to `__next__` either returns the next item or raises `StopIteration`. Once exhaustion has been reported, further requests should also report exhaustion.
 
 ```python
 class Countdown:

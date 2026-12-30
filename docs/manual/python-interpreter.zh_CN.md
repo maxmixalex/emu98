@@ -1,54 +1,49 @@
-# 2. 使用 Python 解释器
-
-PYTHON 模式提供两种执行方式。在 SHELL 中，解释器交互式地读取和执行命令。从文件列表或编辑器运行程序时，解释器读取并执行文件中的语句，程序的输出也显示在 SHELL 中。
+# 2. 使用 Python 的解释器
 
 <a id="section-1"></a>
 
-## 2.1. 交互模式
+## 2.1. 唤出解释器
 
-在文件列表按 [[key:F4]] (SHELL)。解释器显示主提示符 `>>>`，等待输入下一条命令。按 [[key:EXE]] 提交当前行。在同一次会话中，后续命令可以使用先前定义的名称。
-
-```pycon
->>> radius = 5
->>> import math
->>> int(math.pi * radius ** 2)
-78
->>> print("r =", radius)
-r = 5
-```
-
-`import math` 使数学模块中的常量和函数可以通过 `math.` 访问。`**` 表示乘方，`int` 取面积的整数部分。在交互模式下，表达式的值只要不是 `None`，解释器就显示它的表示形式。`print` 自行输出文本并返回 `None`。
-
-用 [[key:UP]] 或 [[key:DOWN]] 选中历史行，按 [[key:EXE]] 将它复制到输入位置，编辑后再次按 [[key:EXE]] 执行。历史记录包括输入和输出。调回面积公式会按当前半径重新计算，调回 `78` 则只得到这个整数。
+从主菜单选择 PYTHON。解释器可以从键盘交互式地读取并执行命令，也可以读取并执行文件中的脚本。要输入命令，在文件列表按 [[key:F4]] (SHELL)。要执行脚本，先在列表中选中文件，按 [[key:F1]] (RUN)。
 
 <a id="section-2"></a>
 
-## 2.2. 从文件读取命令
+## 2.2. 交互模式
 
-多行语句适合写在程序文件中。按 [[key:EXIT]] 返回文件列表，按 [[key:F3]] (NEW) 创建 `area.py`。下面的程序根据直径计算圆的面积。
+在终端输入并执行指令时，解释器在交互模式中运行。在这种模式中，会显示主提示符，提示输入下一条指令，主提示符通常用三个大于号 (`>>>`) 表示。按 [[key:EXE]] 提交当前行。
 
-```python
-import math
-
-for d in [4, 6, 8]:
-    r = d / 2  # diameter to radius
-    area = math.pi * r ** 2
-    print(d, "{:.2f}".format(area))
+```pycon
+>>> the_world_is_flat = True
+>>> if the_world_is_flat: print("Be careful not to fall off!")
+Be careful not to fall off!
 ```
 
-Python 注释以 `#` 开头，直到该物理行结束。注释可以出现在行首或代码之后。字符串内的 `#` 是普通字符。解释器忽略注释。
+解释器记住了第一行中赋给 `the_world_is_flat` 的值。在同一会话中，可以重新给它赋值，再执行刚才的 `if` 语句。
 
-在编辑器按 [[key:F2]] (RUN)，或在文件列表选中已保存的程序并按 [[key:F1]] (RUN)。格式说明 `.2f` 将面积显示为小数点后两位。
-
-```text
-4 12.57
-6 28.27
-8 50.27
+```pycon
+>>> the_world_is_flat = False
+>>> if the_world_is_flat: print("Be careful not to fall off!")
 ```
+
+现在条件为假，解释器不执行 `print`，直接显示下一个提示符。用 [[key:UP]] 或 [[key:DOWN]] 选中历史行，按 [[key:EXE]] 将它复制到输入位置。历史记录包括输入和输出。
 
 <a id="section-3"></a>
 
-## 2.3. 中断与会话状态
+## 2.3. 从文件执行脚本
+
+输入多行结构的语句时，要用连续行。以 `if` 为例：
+
+```python
+the_world_is_flat = True
+if the_world_is_flat:
+    print("Be careful not to fall off!")
+```
+
+```text
+Be careful not to fall off!
+```
+
+在计算器上，可以把上面的三行写进一个文件。按 [[key:EXIT]] 返回文件列表，按 [[key:F3]] (NEW) 创建 `world.py`。输入源码后，在编辑器按 [[key:F2]] (RUN)。输出显示在 SHELL 中。此时还可以输入 `the_world_is_flat` 查看它的值。
 
 程序执行完毕后，解释器回到提示符。在程序运行时按 [[key:AC/ON]] 可以中断执行，引发 `KeyboardInterrupt`。如果程序没有处理这个异常，解释器将显示异常信息并返回提示符。
 
@@ -56,8 +51,8 @@ Python 注释以 `#` 开头，直到该物理行结束。注释可以出现在�
 
 <a id="section-4"></a>
 
-## 2.4. 源文件的字符编码与缩进
+## 2.4. 源文件的字符编码
 
-在电脑上编辑供计算器使用的源文件时，使用 UTF-8 编码并将内容限制在 ASCII 字符集内。机内编辑器会将制表符转换为两个空格。统一用空格缩进可以避免同一份程序在两个编辑器中出现不同的代码层次。
+默认情况下，Python 源码文件的编码是 UTF-8。在计算器上，程序的内容还应限制在 ASCII 字符集内，包括注释和字符串字面值。机内编辑器把制表符转换成两个空格。
 
 机内编辑器对行数和行长的限制与解释器可用的内存相互独立。某些文件可以从文件列表运行，却无法在计算器上编辑。参阅[文件交换](python-transfer.zh_CN.md)和[创建文件](python-files.zh_CN.md)。

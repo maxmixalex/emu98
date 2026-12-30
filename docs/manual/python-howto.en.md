@@ -1,6 +1,8 @@
 # Topic guides
 
-Some calculations call the same function many times. Others have only one chance to read each observation. These guides cover bracketing a zero, estimating variance as readings arrive, choosing a sampling position for each screen column and processing long sequences in limited memory. The [library reference](python-library.en.md) describes individual functions and their results.
+Each guide covers a specific programming task. The [library reference](python-library.en.md) describes individual functions and their results.
+
+- [Sorting techniques](python-sorting.en.md)
 
 - [Finding a real root by bisection](python-roots.en.md)
   - [Bracket the root](python-roots.en.md#section-1)

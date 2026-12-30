@@ -10,6 +10,27 @@ Storage memory holds the source. At runtime the interpreter also allocates compi
 
 ## Produce values on demand
 
+Two common operations on iterators are applying a function to each element and selecting elements that satisfy a condition. For example, strip whitespace from each string in a list.
+
+```pycon
+>>> line_list = ['  line 1\n', 'line 2  \n', ' \n', '']
+
+>>> # a generator expression returns an iterator
+>>> stripped_iter = (line.strip() for line in line_list)
+
+>>> # a comprehension returns a list
+>>> stripped_list = [line.strip() for line in line_list]
+```
+
+Add an `if` clause to select elements.
+
+```pycon
+>>> stripped_list = [line.strip() for line in line_list
+...                  if line != ""]
+```
+
+A list comprehension stores all results. A generator expression returns an iterator that computes each result when needed. This makes it useful when the input is large or unbounded.
+
 ```python
 def sumsq(n):
     return sum(i * i for i in range(n))

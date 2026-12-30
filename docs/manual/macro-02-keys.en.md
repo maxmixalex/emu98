@@ -40,8 +40,8 @@ Use calculator key names. Changing host shortcuts does not change these names.
 | --- | --- |
 | All | `F1` through `F6`, `0` through `9`, `SHIFT OPTN MENU AC/ON ALPHA EXIT DEL` |
 | All | `UP DOWN LEFT RIGHT + - * / . , SQUARE EXE` |
-| Standard and Slim | `VARS XTT LOG LN SIN COS TAN FRAC FD ( ) STORE ^ EXP NEG` |
-| fx-FD10 Pro | `PROG DMS ANS SIDE_UP SIDE_DOWN SIDE_EXE` |
+| Standard and [[model:fx-9860G Slim]] | `VARS XTT LOG LN SIN COS TAN FRAC FD ( ) STORE ^ EXP NEG` |
+| [[model:fx-FD10 Pro]] | `PROG DMS ANS SIDE_UP SIDE_DOWN SIDE_EXE` |
 
 `XTT` enters a variable, `FD` switches between fractions and decimals, `NEG` enters a negative sign and `-` subtracts. `AC/ON` names one key.
 

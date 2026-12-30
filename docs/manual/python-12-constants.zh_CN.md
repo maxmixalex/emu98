@@ -10,13 +10,13 @@
 
 `False`
 
-[bool](python-11-builtins.zh_CN.md#api-bool) 类型的假值。比较 `3 < 2`、成员检测 `7 in []` 以及 `not True` 均得到这个对象。转换为整数时得到 0。
+[bool](python-11-builtins.zh_CN.md#api-bool) 类型的假值。给 `False` 赋值是非法的并会引发 `SyntaxError`。比较 `3 < 2`、成员检测 `7 in []` 以及 `not True` 均得到这个对象。转换为整数时得到 0。
 
 <a id="api-True"></a>
 
 `True`
 
-`bool` 类型的真值。转换为整数时得到 1。可直接累加比较结果，统计有多少项符合条件。
+`bool` 类型的真值。给 `True` 赋值是非法的并会引发 `SyntaxError`。转换为整数时得到 1。可直接累加比较结果，统计有多少项符合条件。
 
 ```python
 values = [1010, 945, 1020, 970]
@@ -35,7 +35,7 @@ print(inside == len(values))  # False
 
 `None`
 
-常用于表示无值的对象。`None` 是其类型的唯一实例。函数执行到末尾或执行不带表达式的 `return` 时返回此对象。`None` 的真值为假。用 `is None` 可以区分没有结果和结果为零的情形。
+常用于表示无值的对象，例如未向某个函数传入默认参数时。给 `None` 赋值是非法的并会引发 `SyntaxError`。`None` 是 `NoneType` 类型的唯一实例。函数执行到末尾或执行不带表达式的 `return` 时返回此对象。`None` 的真值为假。用 `is None` 可以区分没有结果和结果为零的情形。
 
 ```python
 def locate(values, target):
@@ -78,7 +78,7 @@ print(lookup(table, "one", None))   # None
 
 `Ellipsis`
 
-字面值 `...` 指向这个对象。`... is Ellipsis` 为真。单独一行省略号是一条表达式语句。在[存根](python-16-types.zh_CN.md#section-4)中，它表示实现位于别处。普通函数体若只有 `...`，调用会直接到达函数末尾，返回 `None`。
+与省略号字面值 `...` 相同，常用于表示某些东西被省略的对象。可以给 `Ellipsis` 赋值，但是给 `...` 赋值会引发 `SyntaxError`。`... is Ellipsis` 为真。单独一行省略号是一条表达式语句。在[存根](python-16-types.zh_CN.md#section-4)中，它表示实现位于别处。普通函数体若只有 `...`，调用会直接到达函数末尾，返回 `None`。
 
 <a id="api-__debug__"></a>
 

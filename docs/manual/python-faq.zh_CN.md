@@ -30,6 +30,9 @@
   - [为什么同一个迭代器第二次没有值？](python-faq-code.zh_CN.md#section-4)
   - [为什么默认参数会保留上一次调用的内容？](python-faq-code.zh_CN.md#section-5)
   - [为什么小数计算结果与预期稍有差异？](python-faq-code.zh_CN.md#section-6)
+  - [为什么在循环中定义的参数各异的 lambda 都返回相同的结果？](python-faq-code.zh_CN.md#section-7)
+  - [什么是负数索引？](python-faq-code.zh_CN.md#section-8)
+  - [为什么 -22 // 10 会返回 -3？](python-faq-code.zh_CN.md#section-9)
 
 - [机型、图形和工具问题](python-faq-model.zh_CN.md)
   - [为什么导入 turtle 或 pyplot 失败？](python-faq-model.zh_CN.md#section-1)

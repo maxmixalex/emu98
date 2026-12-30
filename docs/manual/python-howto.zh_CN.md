@@ -1,6 +1,8 @@
 # 专题指南
 
-有些计算需要反复求同一个函数的值，有些计算只允许读一遍数据。本组指南分别讨论如何夹逼一个零点、由逐次读数估计方差、为屏幕每一列选取采样位置，以及怎样在有限内存中处理长序列。函数的参数和返回值可在[库参考](python-library.zh_CN.md)中查阅。
+以下各篇分别讨论一个编程问题。函数的参数和返回值可在[库参考](python-library.zh_CN.md)中查阅。
+
+- [排序技巧](python-sorting.zh_CN.md)
 
 - [用二分法求方程的实根](python-roots.zh_CN.md)
   - [选取区间](python-roots.zh_CN.md#section-1)

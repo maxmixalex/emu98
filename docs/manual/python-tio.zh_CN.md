@@ -1,39 +1,48 @@
 # 8. 输入与输出
 
-在交互模式下，解释器显示表达式的值。程序则常用 `print` 输出若干项，并指定分隔符和行结束符。需要控制每项的宽度、对齐方式或小数位数时，可以先用 `str.format` 构造字符串。
+到目前为止我们已遇到过两种写入值的方式: 表达式语句和 `print()` 函数。在计算器上，表达式的值在 SHELL 中回显。脚本用 `print()` 输出结果。
 
 <a id="section-1"></a>
 
 ## 8.1. str 和 repr
 
-`str()` 返回供人阅读的字符串，`repr()` 返回对象的表示形式。对于许多数值对象，两者的结果相同。对字符串调用 `str` 得到字符串本身，`repr` 的结果则包含引号和必要的转义字符。
+如果不需要花哨的输出，只想快速显示变量进行调试，可以用 `repr()` 或 `str()` 函数把值转化为字符串。
+
+`str()` 函数返回供人阅读的值，`repr()` 则生成适于解释器读取的值。对于没有支持供人阅读展示结果的对象， `str()` 返回与 `repr()` 相同的值。 一般情况下，数字、列表或字典等结构的值，使用这两个函数输出的表现形式是一样的。 字符串有两种不同的表现形式。
 
 ```pycon
 >>> s = 'Hello, world.'
->>> print(str(s))
-Hello, world.
->>> print(repr(s))
+>>> str(s)
 'Hello, world.'
+>>> repr(s)
+"'Hello, world.'"
 >>> str(1/7) == repr(1/7)
 True
->>> print(repr("A\nB"))
-'A\nB'
-```
-
-打印列表或元组时，容器用元素各自的表示形式来显示它们。这样可以区分字符串 `"42"` 和整数 `42`，也可以看出字段两端的空格。
-
-```pycon
->>> print("42", 42)
-42 42
->>> print(["42", 42, " A "])
-['42', 42, ' A ']
+>>> x = 10 * 3.25
+>>> y = 200 * 200
+>>> s = 'The value of x is ' + repr(x) + ', and y is ' + repr(y) + '...'
+>>> print(s)
+The value of x is 32.5, and y is 40000...
+>>> hello = 'hello, world\n'
+>>> hellos = repr(hello)
+>>> print(hellos)
+'hello, world\n'
+>>> repr((x, y, ('spam', 'eggs')))
+"(32.5, 40000, ('spam', 'eggs'))"
 ```
 
 <a id="section-2"></a>
 
-## 8.2. 格式化输出
+## 8.2. 字符串的 format() 方法
 
-花括号及其中的字符称为替换字段。调用 `str.format` 时，替换字段由传给该方法的对象格式化后替代。花括号内的数字指明位置实参的索引，省略编号时，按从左到右的顺序使用位置实参。
+`str.format()` 方法的基本用法如下所示：
+
+```pycon
+>>> print('We are the {} who say "{}!"'.format('knights', 'Ni'))
+We are the knights who say "Ni!"
+```
+
+花括号及之内的字符（称为格式字段）被替换为传递给 `str.format()` 方法的对象。花括号中的数字表示传递给 `str.format()` 方法的对象所在的位置。
 
 ```pycon
 >>> print('{0} and {1}'.format('spam', 'eggs'))
@@ -42,11 +51,35 @@ spam and eggs
 eggs and spam
 ```
 
-在字段的冒号后指定最小宽度，常用于列对齐。下面的程序输出整数及其平方和立方。`d` 表示以十进制整数形式输出。
+`str.format()` 方法中使用关键字参数名引用值。
+
+```python
+print('This {food} is {adjective}.'.format(
+      food='spam', adjective='absolutely horrible'))
+```
+
+```text
+This spam is absolutely horrible.
+```
+
+位置参数和关键字参数可以任意组合：
+
+```python
+print('The story of {0}, {1}, and {other}.'.format('Bill', 'Manfred',
+                                                   other='Georg'))
+```
+
+```text
+The story of Bill, Manfred, and Georg.
+```
+
+在 `':'` 后传递整数，为该字段设置最小字符宽度，常用于列对齐：
+
+举个例子，以下几行代码将产生一组整齐的数据列，包含给定的整数及其平方与立方：
 
 ```python
 for x in range(1, 11):
-    print("{0:2d} {1:3d} {2:4d}".format(x, x*x, x*x*x))
+    print('{0:2d} {1:3d} {2:4d}'.format(x, x*x, x*x*x))
 ```
 
 ```text
@@ -62,15 +95,7 @@ for x in range(1, 11):
 10 100 1000
 ```
 
-宽度不足时会显示完整的数。`.3f` 指定小数点后三位，`02d` 指定至少两位十进制数字并在左侧补零。字段外的双花括号 `{{` 和 `}}` 分别表示一个左花括号和一个右花括号。详见[格式说明](python-12-methods.zh_CN.md#section-8)。
-
-```pycon
->>> import math
->>> print("{:.3f}".format(math.pi))
-3.142
->>> print("{:02d}:{:02d}".format(6, 7))
-06:07
-```
+`d` 表示以十进制整数形式输出。有关对齐、填充和精度，参阅[替换字段与格式说明](python-12-methods.zh_CN.md#section-8)。
 
 <a id="section-3"></a>
 

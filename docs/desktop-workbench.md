@@ -516,12 +516,13 @@ not start a console window. Use `emu98-cli.exe` for console and scripted use.
 
 Open **File → Preferences…** or use the gear on the main toolbar.
 
-| Tab | Controls |
+| Page | Controls |
 | --- | --- |
 | General | Language, startup, window layout, rotation and status bar |
 | Emulation | Clock speed, transfer acceleration and battery |
-| Appearance | Skin, LCD colors, backlight, scaling and GIF recording |
-| Keyboard | Shortcut set, macro playback and preview |
+| Appearance | Skin, LCD colors, backlight and scaling |
+| Keyboard | Shortcut sets, macro playback and preview |
+| Recording | GIF frame rate and scale |
 | Storage | File list refresh, size units, filename encoding and personal data |
 | Debug | Follow PC in disassembly and minimum log level |
 | Editor | Editor color schemes and inline Python type hints |
@@ -664,14 +665,16 @@ your choice. The horizontal fx-9860G Slim and the fx-FD10 Pro with three
 side keys each have their own layout.
 
 The skin manager shows the keyboard layout, key count and canvas size below
-each preview. **Manage keyboard shortcuts…** groups all sets by keyboard
-layout. Expand a layout and choose **New…** to copy a set.
+each preview. Open **Manage keyboard shortcuts…** from the **View** submenu
+or **Preferences → Keyboard**. The manager groups sets by keyboard layout.
+Expand a layout and choose **New…** to copy a set.
 Click a cell to assign one host key or a Shift combination. Each calculator
 key accepts up to two shortcuts. Ctrl, Alt and Meta are reserved for menus.
 **Clear selected** removes one binding. **Restore defaults** resets the
-current draft. **Apply** validates the selected set. A set for the current
-layout takes effect immediately. A set for a different layout becomes active
-when you switch to a matching skin. Each host shortcut can appear only once
+current draft. From the **View** menu, **Apply** validates and activates the
+selected set. In **Preferences**, confirm the set in the manager, then click
+**OK** in Preferences to save changes or **Cancel** to discard them. A set for another layout becomes
+active when you switch to a matching skin. Each host shortcut can appear only once
 in a set.
 
 A `.e98hotkey` file is UTF-8 JSON. It contains `format` set to `e98hotkey`,
@@ -776,7 +779,7 @@ to reorder them. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
 **Tools → Record LCD GIF** captures the logical 128 × 64 display at 10 fps
-by default. Set the rate and output scale in **Preferences → Appearance → Recording**. The
+by default. Set the rate and output scale in **Preferences → Recording**. The
 status bar shows elapsed seconds and the number of distinct frames that
 still fit. Repeated frames extend the duration of the previous frame. Stop
 recording from the same action. Capture stops at five minutes, 3000 distinct

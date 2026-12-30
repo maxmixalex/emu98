@@ -1,32 +1,42 @@
-# 11. Iterators and generators
-
-Most containers can be traversed with `for`. A string supplies characters, lists and tuples supply items, and a dictionary supplies keys. The `for` statement uses the same protocol to obtain values from all of these objects.
+# 11. Iterators and Generators
 
 <a id="section-1"></a>
 
-## 11.1. The iterator protocol
+## 11.1. Iterators
 
-The `for` statement first calls `iter()` on the iterable to obtain an iterator. The built-in `next()` retrieves the next item from that iterator. When no more items remain, the iterator raises `StopIteration`, which `for` catches to end the loop.
+Most container objects can be looped over using a `for` statement.
+
+```python
+for element in [1, 2, 3]:
+    print(element)
+for element in (1, 2, 3):
+    print(element)
+for key in {'one':1, 'two':2}:
+    print(key)
+for char in "123":
+    print(char)
+```
+
+This style of access is clear, concise and convenient. Behind the scenes `for` calls `iter()` on the container. The function returns an iterator object with a method `__next__()` that provides access to successive elements. Once the elements are exhausted the method raises `StopIteration` to terminate the loop. You can call it through the built-in function `next()`.
 
 ```pycon
->>> s = "abc"
+>>> s = 'abc'
 >>> it = iter(s)
 >>> next(it)
 'a'
 >>> next(it)
 'b'
->>> list(it)
-['c']
->>> list(it)
-[]
->>> list(s)
-['a', 'b', 'c']
+>>> next(it)
+'c'
+>>> next(it)
+StopIteration
 ```
 
-The call `list(it)` consumes the iterator from its current position. The original string is unchanged, so `iter(s)` can make a fresh iterator. An iterator's own `__iter__` method returns itself and `__next__` returns the next item. The following class visits a sequence in reverse order.
+To add iteration to your classes, define an `__iter__()` method that returns an object with a `__next__()` method. If your class already defines `__next__()`, then `__iter__()` can simply return `self`.
 
 ```python
 class Reverse:
+    """Iterate over a sequence backwards."""
     def __init__(self, data):
         self.data = data
         self.index = len(data)
@@ -37,28 +47,33 @@ class Reverse:
     def __next__(self):
         if self.index == 0:
             raise StopIteration
-        self.index -= 1
+        self.index = self.index - 1
         return self.data[self.index]
 
-rev = Reverse("spam")
-print(next(rev))
-print(list(rev))
+rev = Reverse('spam')
+for char in rev:
+    print(char)
 ```
 
-The first `next` returns `"m"`. The following `list` collects the remaining three characters as `['a', 'p', 's']`. With an empty sequence the index starts at zero, so the first call raises `StopIteration`.
+```text
+m
+a
+p
+s
+```
 
 <a id="section-2"></a>
 
-## 11.2. Generator functions
+## 11.2. Generators
 
-Generators provide another way to create iterators. A generator function resembles an ordinary function but uses `yield` to produce successive values. Calling the function creates a generator object. The body starts running on the first call to `next()`.
+Generators are a simple and powerful tool for creating iterators. They are written like regular functions but use `yield` to return data. Each call to `next()` resumes execution where it left off, with all the data values remembered. Here is a simple example.
 
 ```python
 def reverse(data):
-    for index in range(len(data) - 1, -1, -1):
+    for index in range(len(data)-1, -1, -1):
         yield data[index]
 
-for char in reverse("golf"):
+for char in reverse('golf'):
     print(char)
 ```
 
@@ -69,58 +84,44 @@ o
 g
 ```
 
-Each `yield` supplies a value and suspends execution. The next call to `next()` resumes at that point with local variables and execution state intact. When the function ends, the generator automatically raises `StopIteration`. This dispenses with the explicit index attribute and the `__iter__` and `__next__` methods of `Reverse`.
+Anything that can be done with a generator can also be done with a class-based iterator. Generators are more compact because the `__iter__()` and `__next__()` methods are created automatically.
 
-A generator can retain a reading between iterations. Here the difference between successive readings gives the duration of each interval.
+Local variables and execution state are also saved automatically between calls. This makes the function easier to write and much clearer than an approach relying on instance variables such as `self.index` and `self.data`.
 
-```python
-def changes(readings):
-    previous = None
-    for value in readings:
-        if previous is not None:
-            yield value - previous
-        previous = value
-
-intervals = changes([0, 63, 127, 188])
-print(next(intervals))
-print(list(intervals))
-```
-
-The first request returns `63` while `previous` is still 0. The next request resumes with `previous = value`. The call to `list` obtains `64` and `61`. With fewer than two readings the generator yields no values.
+When a generator terminates it automatically raises `StopIteration`. These features together make creating an iterator as easy as writing a regular function.
 
 <a id="section-3"></a>
 
-## 11.3. Generator expressions
+## 11.3. Generator Expressions
 
-Simple generators can be written as expressions with syntax similar to list comprehensions, enclosed in parentheses. When a generator expression is the sole argument to a call, its own parentheses can be omitted. These examples compute a sum of squares, a dot product and a string's characters in reverse order.
+Simple generators can be written as expressions using the syntax of list comprehensions with parentheses in place of brackets. They work particularly well when consumed immediately by an enclosing function. They are more compact but less flexible than full generators, and tend to require less memory than equivalent list comprehensions.
 
 ```pycon
 >>> sum(i*i for i in range(10))
 285
+
 >>> xvec = [10, 20, 30]
 >>> yvec = [7, 5, 3]
->>> sum(x*y for x, y in zip(xvec, yvec))
+>>> sum(x*y for x,y in zip(xvec, yvec))
 260
->>> data = "golf"
+
+>>> data = 'golf'
 >>> list(data[i] for i in range(len(data)-1, -1, -1))
 ['f', 'l', 'o', 'g']
 ```
 
-The `sum` function accumulates one term at a time, so the generator need not store a list of products. A generator can be consumed only once. For repeated use, create fresh generators or keep the results in a list.
+A generator expression supplied as the sole argument to a function does not require an additional pair of parentheses. These two forms are equivalent.
 
-```python
-errors = [-3, 1, 0, 2]
-squares = (e * e for e in errors)
-print(sum(squares))
-print(sum(squares))
-print(max(abs(e) for e in errors))
+```pycon
+>>> sum((i*i for i in range(10)))
+285
+>>> sum(i*i for i in range(10))
+285
 ```
-
-The first sum is `14`. Summing the exhausted iterator a second time gives `0`. The last line creates a fresh generator.
 
 <a id="section-4"></a>
 
-## 11.4. Combining iterators
+## 11.4. Combining Iterators
 
 The `map` function applies a function to successive items. The `zip` function combines one item from each of several iterables into a tuple. Both return iterators, so one can supply the input for the other.
 

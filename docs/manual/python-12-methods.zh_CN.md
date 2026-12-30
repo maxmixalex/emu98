@@ -1,12 +1,30 @@
 # 内置类型
 
+以下部分描述了解释器中内置的标准类型。
+
+主要内置类型有数字、序列、映射、类、实例和异常。
+
+有些操作受多种对象类型的支持；特别地，实际上所有对象都可以比较是否相等、检测逻辑值，以及转换为字符串（使用 `repr()` 函数或略有差异的 `str()` 函数）。后一个函数是在对象由 `print()` 函数输出时被隐式地调用的。
+
 数值、序列、映射和集合的构造函数见[内置函数](python-11-builtins.zh_CN.md)。下文用所属类型标明实例方法。例如 `list.append(x)` 表示在列表 `a` 上调用 `a.append(x)`。除非另有说明，原地修改容器的方法返回 `None`。
 
 <a id="section-1"></a>
 
 ## 逻辑值检测
 
-`None`、`False`、数值零以及空的标准容器为假。非空容器为真，即使所有元素本身都为假。`bool([0])` 因此为 `True`。逻辑运算的返回值见[表达式](python-05-expressions.zh_CN.md)。
+任何对象都可以进行逻辑值的检测，以便在 `if` 或 `while` 作为条件或是作为下文所述布尔运算的操作数来使用。
+
+以下内置对象的逻辑值为假：
+
+- 被定义为假值的常量: `None` 和 `False`
+
+- 任何数值类型的零: `0`, `0.0`, `0j`
+
+- 空的序列和多项集: `''`, `()`, `[]`, `{}`, `set()`, `range(0)`
+
+产生布尔值结果的运算和内置函数总是返回 `0` 或 `False` 作为假值，`1` 或 `True` 作为真值，除非另行说明。 （重要例外：布尔运算 `or` 和 `and` 总是返回其中一个操作数。）
+
+非空容器为真，即使所有元素本身都为假。`bool([0])` 因此为 `True`。逻辑运算的返回值见[表达式](python-05-expressions.zh_CN.md#section-4)。
 
 真值检测针对容器本身。要检查其中的元素，使用 [all](python-11-builtins.zh_CN.md#api-all) 或 [any](python-11-builtins.zh_CN.md#api-any)。非空容器也可能没有任何真值元素。
 
@@ -42,7 +60,7 @@
 
 `list.count(x)`
 
-返回列表中等于 `x` 的元素个数。重复出现的引用分别计数。`[[1], [1]].count([1])` 为 2。
+返回列表中 `x` 出现的次数。重复出现的引用分别计数。`[[1], [1]].count([1])` 为 2。
 
 这里计数的是相等的项。`[1, True, 1.0].count(1)` 为 3。若只需判断值是否出现，`1 in values` 在第一处匹配时即可结束。
 
@@ -50,7 +68,7 @@
 
 `tuple.count(x)`
 
-返回元组中等于 `x` 的元素个数。`(1, 0, 1).count(1)` 为 2。
+返回 `x` 在元组中出现的总次数。`(1, 0, 1).count(1)` 为 2。
 
 值不存在时返回零。成员检测可以在首次匹配时结束，若无须知道次数可使用 `x in s`。
 
@@ -58,13 +76,17 @@
 
 `list.index(x[, start[, end]])`
 
-返回列表中第一项等于 `x` 的下标。只搜索切片 `a[start:end]` 对应的部分。结果相对于列表开头，找不到时引发 `ValueError`。
+返回列表中 `x` 首次出现所在的从零开始的索引。如无此条目则会引发 `ValueError`。
+
+可选参数 `start` 和 `end` 是切片符号，用于将搜索限制为列表的特定子序列。返回的索引是相对于整个序列的开始计算的，而不是 `start` 参数。
 
 <a id="api-tuple.index"></a>
 
 `tuple.index(x[, start[, end]])`
 
-返回元组中第一项等于 `x` 的下标。搜索从 `start` 开始，在 `end` 之前结束。`(4, 2, 4).index(4, 1)` 为 2。将搜索范围限制到下标 1 时，两处匹配都被排除，`(4, 2, 4).index(4, 1, 2)` 引发 `ValueError`。
+返回 `x` 在元组中首次出现所在的索引号。
+
+如果 `x` 不存在于元组中则会引发 `ValueError`。搜索从 `start` 开始，在 `end` 之前结束。`(4, 2, 4).index(4, 1)` 为 2。将搜索范围限制到下标 1 时，两处匹配都被排除，`(4, 2, 4).index(4, 1, 2)` 引发 `ValueError`。
 
 <a id="section-3"></a>
 
@@ -76,7 +98,7 @@
 
 `list.append(x)`
 
-将 x 作为一项追加。
+在列表末尾添加一项。类似于 `a[len(a):] = [x]`。
 
 追加列表会存入对该列表的一份引用。之后仍可通过原引用修改其中的元素。循环内反复追加同一个可变的行对象会产生多个指向同一行的引用。若需保留当时的行内容，可追加 `row[:]` 这个浅副本。
 
@@ -84,7 +106,7 @@
 
 `list.extend(iterable)`
 
-按迭代顺序逐项追加。
+通过添加来自 iterable 的所有项来扩展列表。类似于 `a[len(a):] = iterable`。
 
 用 `(2, 3)` 扩展 `[1]` 得到 `[1, 2, 3]`。用 `"AB"` 扩展则追加两个独立字符。要把整行文本保存为一项，用 `append`。
 
@@ -92,15 +114,15 @@
 
 `list.insert(i, x)`
 
-在下标 i 之前插入 x。
+在指定位置插入元素。第一个参数是插入元素的索引，因此，`a.insert(0, x)` 在列表开头插入元素， `a.insert(len(a), x)` 等同于 `a.append(x)` 。
 
-下标为 0 时插在开头，等于当前长度时插在末尾。对于非空列表，`-1` 表示插在原末项之前。插入位置及其后的元素依次向右移动一位。
+对于非空列表，`-1` 表示插在原末项之前。插入位置及其后的元素依次向右移动一位。
 
 <a id="api-list.remove"></a>
 
 `list.remove(x)`
 
-移除第一个等于 x 的元素。找不到时引发 `ValueError`。
+从列表中移除第一个值为 `x` 的条目。如果无此条目则会引发 `ValueError`。
 
 若 `a = [4, 2, 4]`，则 `a.remove(4)` 后剩下 `[2, 4]`。若按位置删除，使用 `del a[i]` 或 `a.pop(i)`。从左向右遍历时删除当前位置，会使下一项左移，循环可能跳过它。
 
@@ -108,7 +130,7 @@
 
 `list.pop([i])`
 
-移除并返回下标 i 的项。默认移除末项。空列表或无效下标引发 `IndexError`。
+移除列表中给定位置上的条目，并返回该条目。如果未指定索引号，则 `a.pop()` 将移除并返回列表中的最后一个条目。如果列表为空或索引号在列表索引范围之外则会引发 `IndexError`。
 
 把 `append` 和 `pop()` 配合使用，可以用列表实现栈。每次移除前先检查列表是否为空。从末尾移除时，其余元素无须移动。
 
@@ -124,7 +146,7 @@ while stack:
 
 `list.clear()`
 
-移除所有元素。引用同一列表的其他名称也会看到空列表。
+移除列表中的所有项。类似于 `del a[:]`。引用同一列表的其他名称也会看到空列表。
 
 效果等同于 `del a[:]`。若 `b = a`，执行 `a.clear()` 后 `len(b)` 为零。执行 `a = []` 则只使 `a` 指向新列表。
 
@@ -132,7 +154,7 @@ while stack:
 
 `list.copy()`
 
-返回浅副本，等价于 `a[:]`。
+返回列表的浅拷贝。类似于 `a[:]`。
 
 替换副本中的某一项不影响原列表对应位置。修改两份列表共同引用的对象时，双方都能看到修改。多行列表的复制见[容器与引用](python-03-collections.zh_CN.md#section-3)。
 
@@ -140,7 +162,7 @@ while stack:
 
 `list.reverse()`
 
-就地反转元素顺序，返回 `None`。
+翻转列表中的元素。
 
 反转无须比较元素，因而也适用于含不同类型的列表。若要保留原列表，切片 `a[::-1]` 会得到倒序的浅副本。逐项从后向前访问时，使用 `range(len(a) - 1, -1, -1)` 可以省去这个副本。
 
@@ -148,7 +170,15 @@ while stack:
 
 `list.sort(*, key=None, reverse=False)`
 
-就地排序，返回 `None`。若要保留原列表，请使用 [sorted](python-11-builtins.zh_CN.md)。
+此方法会对列表进行原地排序，只使用 `<` 来进行各项间比较。异常不会被屏蔽。如果有任何比较操作失败，整个排序操作将失败（而列表可能会处于被部分修改的状态）。
+
+`sort()` 接受两个仅限以关键字形式传入的参数：
+
+`key` 指定带有一个参数的函数，用于从每个列表元素中提取比较键 (例如 `key=str.lower`)。
+
+`reverse` 为一个布尔值。如果设为 `True`，则每个列表元素将按反向顺序比较进行排序。
+
+排序就地完成，返回 `None`。若要保留原列表，请使用 [sorted](python-11-builtins.zh_CN.md#api-sorted)。
 
 传入 `key=abs` 可按绝对值排序，比较时使用键值，存入列表的数仍保留原符号。若输入混合了整数和文本，定义一个将所有元素映射为可比较值的键函数。只想颠倒现有顺序而无须比较时，用 `reverse()`。
 
@@ -175,7 +205,7 @@ print(a)        # [1, 2, 3, 4]
 
 `dict.get(key[, default])`
 
-如果 `key` 存在于字典中则返回它的值，否则返回 `default`。`default` 默认为 `None`。因此 `get` 不会引发 `KeyError`，也不会在字典中插入新条目。
+如果 `key` 存在于字典中则返回 `key` 的值，否则返回 `default`。如果 `default` 未给出则默认为 `None`，因而此方法绝不会引发 `KeyError`。
 
 ```pycon
 >>> d = {'x': 1}
@@ -191,7 +221,7 @@ False
 
 `dict.setdefault(key[, default])`
 
-如果键 `key` 存在于字典中，返回它的值。否则，插入值为 `default` 的键 `key` 并返回 `default`。省略 `default` 时使用 `None`。
+如果字典存在键 `key` ，返回它的值。如果不存在，插入值为 `default` 的键 `key` ，并返回 `default` 。 `default` 默认为 `None`。
 
 利用返回值可以在一个表达式中按键分组。已有的键保留原列表。即使最终不用默认值，用作默认值的表达式仍会在调用前求值。
 
@@ -206,7 +236,7 @@ print(groups["r"])  # ['red', 'rose']
 
 `dict.pop(key[, default])`
 
-移除并返回对应值。缺键且未指定默认值时引发 `KeyError`。
+如果 `key` 存在于字典中则将其移除并返回其值，否则返回 `default`。如果 `default` 未给出且 `key` 不存在于字典中，则会引发 `KeyError`。
 
 若键缺失且给定了默认值，直接返回它，不会在映射中增加新条目。因而在无需知道先前状态时，`d.pop(k, None)` 可以删除可选字段。
 
@@ -238,7 +268,7 @@ print(groups["r"])  # ['red', 'rose']
 
 `dict.items()`
 
-返回 `(key, value)` 对的视图。`for key, value in d.items():` 在每次迭代中解包一对。遍历视图时不要增删键。要在循环中删除条目，可先用 `list(d)` 保存循环开始时的键。
+返回由字典项 (`(键，值)` 对) 组成的一个新视图。`for key, value in d.items():` 在每次迭代中解包一对。遍历视图时不要增删键。要在循环中删除条目，可先用 `list(d)` 保存循环开始时的键。
 
 ```python
 d = {"a": 0, "b": 2}
@@ -254,7 +284,9 @@ print(list(d.items()))  # [('b', 2)]
 
 `dict.fromkeys(iterable[, value])`
 
-使用来自 `iterable` 的键创建一个新字典，并将键值设为 `value`。所有键都引用同一个值。
+使用来自 `iterable` 的键创建一个新字典，并将键值设为 `value`。
+
+`fromkeys()` 是一个返回新字典的类方法。 `value` 默认为 `None`。所有值都只引用一个单独的实例，因此让 `value` 成为一个可变对象例如空列表通常是没有意义的。要获取不同的值，请改用字典推导式。
 
 省略值时使用 `None`。对于 `dict.fromkeys("ab", [])`，向键 `"a"` 对应的列表追加一项后，从 `"b"` 取得的列表也会变化。若各键应有独立列表，在循环体或字典推导式中分别创建。
 
@@ -272,7 +304,7 @@ False
 
 `dict.update([other], **kwargs)`
 
-写入其他映射或键值对序列的各项，覆盖同名键。
+使用 `mapping` 或 `iterable` 以及 `kwargs` 中的键值对更新字典，并覆盖现有键。返回 `None`。
 
 返回 `None`。原有键若未出现在更新数据中，其值保持不变。键值对序列可多次提供同一键，最后一个值保留在字典中。
 
@@ -282,7 +314,7 @@ False
 
 `dict.copy()`
 
-返回字典的浅副本。两份字典各自维护其条目，键和值仍然共享。
+返回原字典的浅拷贝。两份字典各自维护其条目，键和值仍然共享。
 
 若 `old = {"a": [1]}` 且 `new = old.copy()`，执行 `new["a"].append(2)` 会使 `old["a"]` 变为 `[1, 2]`。给 `new["a"]` 重新赋一个列表才会使这个键在两份映射中指向不同对象。
 
@@ -290,7 +322,7 @@ False
 
 `dict.clear()`
 
-移除所有条目。已有视图也随之变空。
+移除字典中的所有元素。已有视图也随之变空。
 
 ```python
 counts = {}
@@ -312,7 +344,7 @@ print(list(keys))   # []
 
 `set.add(x)`
 
-把 `x` 加入集合。若有相等的元素，集合的长度不变。不可哈希的元素引发 `TypeError`。
+将元素 `x` 添加到集合中。若有相等的元素，集合的长度不变。不可哈希的元素引发 `TypeError`。
 
 <a id="api-set.discard"></a>
 
@@ -324,13 +356,13 @@ print(list(keys))   # []
 
 `set.remove(x)`
 
-移除 `x`。若集合中没有 `x`，引发 `KeyError`。例如从待处理集合移除刚处理完的编号时，此异常能发现编号重复。
+从集合中移除元素 `x`。如果 `x` 不存在于集合中则会引发 `KeyError`。例如从待处理集合移除刚处理完的编号时，此异常能发现编号重复。
 
 <a id="api-set.pop"></a>
 
 `set.pop()`
 
-移除并返回任一元素。空集合引发 `KeyError`。
+从集合中移除并返回任意一个元素。如果集合为空则会引发 `KeyError`。
 
 集合没有首项或末项的概念。若须优先取最小值，先求 `x = min(s)`，再执行 `s.remove(x)`，这要求元素之间能够比较大小。
 
@@ -338,13 +370,13 @@ print(list(keys))   # []
 
 `set.isdisjoint(other)`
 
-两者没有公共元素时返回 `True`。空集与任一集合都不相交，包括它自身。
+如果集合中没有与 `other` 共有的元素则返回 `True`。当且仅当两个集合的交集为空集合时，两者为不相交集合。空集与任一集合都不相交，包括它自身。
 
 <a id="api-set.issubset"></a>
 
 `set.issubset(other)`
 
-若集合的每一项都出现在 `other` 中，返回 `True`。对集合操作数，相应运算符是 `<=`，真子集测试用 `<`。
+检测是否集合中的每个元素都在 `other` 之中。对集合操作数，相应运算符是 `<=`，真子集测试用 `<`。
 
 `{1, 2}.issubset([2, 2, 1])` 为真。成员出现的次数无关紧要。空集是包括自身在内的任一集合的子集。
 
@@ -352,31 +384,31 @@ print(list(keys))   # []
 
 `set.issuperset(other)`
 
-若 `other` 的每一项都在集合中，返回 `True`。集合是自身的超集。集合间的 `>` 要求左侧还含有右侧没有的项。
+检测是否 `other` 中的每个元素都在集合之中。集合是自身的超集。集合间的 `>` 要求左侧还含有右侧没有的项。
 
 <a id="api-set.union"></a>
 
 `set.union(other)`
 
-返回并集，包含至少在一方出现的元素。方法接受一个可迭代对象，因此 `{1}.union([2, 2])` 得到 `{1, 2}`。中缀并集运算符要求两边都是集合。
+返回一个新集合，其中包含来自原集合以及 `other`中的元素。方法接受一个可迭代对象，因此 `{1}.union([2, 2])` 得到 `{1, 2}`。中缀并集运算符要求两边都是集合。
 
 <a id="api-set.intersection"></a>
 
 `set.intersection(other)`
 
-返回交集，只含双方共有的元素。`a.intersection(b)` 接受一个可迭代对象。若 `b` 是集合，也可写成 `a & b`。
+返回一个新集合，其中包含原集合以及 `other`中共有的元素。`a.intersection(b)` 接受一个可迭代对象。若 `b` 是集合，也可写成 `a & b`。
 
 <a id="api-set.difference"></a>
 
 `set.difference(*others)`
 
-返回差集，包含当前集合中没有出现在其余任何输入中的元素。`{1, 2, 3}.difference([1], [3])` 的结果是 `{2}`。
+返回一个新集合，其中包含原集合中在 `others` 指定的其他集合中不存在的元素。`{1, 2, 3}.difference([1], [3])` 的结果是 `{2}`。
 
 <a id="api-set.symmetric_difference"></a>
 
 `set.symmetric_difference(other)`
 
-返回对称差集，只保留恰在一方出现的元素。若 `b` 为集合，`a.symmetric_difference(b)` 等价于 `a ^ b`。
+返回一个新集合，其中的元素或属于原集合或属于 `other` 指定的其他集合，但不能同时属于两者。若 `b` 为集合，`a.symmetric_difference(b)` 等价于 `a ^ b`。
 
 以下示例对同一对集合分别求并集、交集、差集和对称差集。
 
@@ -395,25 +427,25 @@ print(sorted(a.symmetric_difference(b)))  # [1, 3, 4]
 
 `set.update(*others)`
 
-将各输入中的元素加入本集合。可传多个可迭代对象。`a.update([1], [2])` 与依次调用 `a.add(1)`、`a.add(2)` 的效果相同。
+更新集合，添加来自 `others` 中的所有元素。可传多个可迭代对象。`a.update([1], [2])` 与依次调用 `a.add(1)`、`a.add(2)` 的效果相同。
 
 <a id="api-set.intersection_update"></a>
 
 `set.intersection_update(other)`
 
-只保留也出现在 `other` 中的项。此方法接收一个可迭代对象。对三个集合取交集可依次调用两次。
+更新集合，只保留其中在`other` 中也存在的元素。此方法接收一个可迭代对象。对三个集合取交集可依次调用两次。
 
 <a id="api-set.difference_update"></a>
 
 `set.difference_update(*others)`
 
-从本集合中删去在任一输入中出现的元素。可传多个可迭代对象。输入中重复的值只会使集合中的相应项删去一次。
+更新集合，移除其中也存在于 `others` 中的元素。可传多个可迭代对象。输入中重复的值只会使集合中的相应项删去一次。
 
 <a id="api-set.symmetric_difference_update"></a>
 
 `set.symmetric_difference_update(other)`
 
-用对称差集替换当前内容。`a` 和 `b` 为集合时，调用一次 `a.symmetric_difference_update(b)` 会反转 `b` 中每一项在 `a` 中的成员资格。
+更新集合，只保留存在于集合的一方而非共同存在的元素。`a` 和 `b` 为集合时，调用一次 `a.symmetric_difference_update(b)` 会反转 `b` 中每一项在 `a` 中的成员资格。
 
 指向同一集合的名称能观察到更新。先执行 `b = a`，再执行 `a.intersection_update(allowed)`，则 `b` 指向的也是缩小后的集合。要保留原集合，可写 `a = a.intersection(allowed)`。
 
@@ -421,13 +453,13 @@ print(sorted(a.symmetric_difference(b)))  # [1, 3, 4]
 
 `set.copy()`
 
-返回集合的浅副本。添加和移除元素只改变各自的集合。
+返回原集合的浅拷贝。添加和移除元素只改变各自的集合。
 
 <a id="api-set.clear"></a>
 
 `set.clear()`
 
-移除所有元素。`s.clear()` 之后 `len(s)` 为 0，`s` 仍是同一个集合。
+从集合中移除所有元素。`s.clear()` 之后 `len(s)` 为 0，`s` 仍是同一个集合。
 
 <a id="section-6"></a>
 
@@ -439,7 +471,7 @@ print(sorted(a.symmetric_difference(b)))  # [1, 3, 4]
 
 `str.find(sub[, start[, end]])`
 
-返回子串 `sub` 在切片 `s[start:end]` 中第一次出现的位置。`start` 和 `end` 按切片规则解释，返回值是原字符串中的下标。如果找不到子串，返回 `-1`。
+返回子字符串 `sub` 在 `s[start:end]` 切片内被找到的最小索引。可选参数 `start` 与 `end` 会被解读为切片表示法。如果 `sub` 未被找到则返回 `-1`。例如：
 
 ```pycon
 >>> 'spam, spam, spam'.find('sp')
@@ -459,7 +491,14 @@ True
 
 `str.rfind(sub[, start[, end]])`
 
-返回切片 `s[start:end]` 中最右一次匹配的起始下标。找不到时返回 `-1`。
+返回找到的 `sub` 在字符串中的最高索引号，`sub` 应包含在 `s[start:end]` 区间内。可选参数 `start` 和 `end` 将被解读为切片序号。失败时返回 `-1`。例如：
+
+```pycon
+>>> 'spam, spam, spam'.rfind('sp')
+12
+>>> 'spam, spam, spam'.rfind('sp', 0, 10)
+6
+```
 
 可选边界指定搜索区域。返回的下标仍从原字符串的开头计算。判断是否找到时与 `-1` 比较或检查 `>= 0`。直接做真值检测会把有效下标零判为假，把失败值 −1 判为真。
 
@@ -474,19 +513,19 @@ print(name.find("x"))                   # -1
 
 `str.index(sub[, start[, end]])`
 
-返回最左一次匹配的起始下标。找不到时引发 `ValueError`。在要求每一行都含有分隔符的文本中，`line.index("=")` 可同时检查分隔符并给出位置。
+类似于 `find()`，但在找不到子串时会引发 `ValueError`。在要求每一行都含有分隔符的文本中，`line.index("=")` 可同时检查分隔符并给出位置。
 
 <a id="api-str.rindex"></a>
 
 `str.rindex(sub[, start[, end]])`
 
-返回最右一次匹配的起始下标。与 `rfind` 不同，找不到时引发 `ValueError`。`"a.b.py".rindex(".")` 为 3。
+类似于 `rfind()` 但在找不到子串 `sub` 时会引发 `ValueError`。`"a.b.py".rindex(".")` 为 3。
 
 <a id="api-str.count"></a>
 
 `str.count(sub[, start[, end]])`
 
-返回子串 `sub` 在切片 `s[start:end]` 中不重叠出现的次数。
+返回子字符串 `sub` 在 `s[start:end]` 范围内非重叠出现的次数。可选参数 `start` 与 `end` 会被解读为切片表示法。
 
 `"aaaa".count("aa")` 为 2。找到一处后从最后一个匹配字符之后继续。边界参数可以限制统计区间。例如 `"ababa".count("a", 1, 4)` 为 1。
 
@@ -494,13 +533,15 @@ print(name.find("x"))                   # -1
 
 `str.startswith(prefix[, start])`
 
-检测从 `start` 开始的文本是否以 `prefix` 开头。省略 `start` 时从下标 0 开始。`prefix` 必须是字符串。本机不接受前缀元组，可用 `any(s.startswith(p) for p in prefixes)` 测试多个前缀。
+如果字符串以指定的 `prefix` 开始则返回 `True`，否则返回 `False`。
+
+给出 `start` 时，从该位置开始检查。`prefix` 必须是字符串。本机不接受前缀元组，可用 `any(s.startswith(p) for p in prefixes)` 测试多个前缀。
 
 <a id="api-str.endswith"></a>
 
 `str.endswith(suffix)`
 
-字符串以 `suffix` 结尾时返回 `True`。匹配区分大小写。对 ASCII 文件后缀，`name.lower().endswith(".py")` 可同时接受大写字母。
+如果字符串以指定的 `suffix` 结束则返回 `True`，否则返回 `False`。匹配区分大小写。对 ASCII 文件后缀，`name.lower().endswith(".py")` 可同时接受大写字母。
 
  `"abc".endswith("c", 1)` 引发 `NotImplementedError`。给 `startswith` 或 `endswith` 同时传入起止边界会引发 `TypeError`。对限定区间的检测可以先切片，例如 `"run.py"[1:3].endswith("n")` 为真。
 
@@ -508,9 +549,11 @@ print(name.find("x"))                   # -1
 
 `str.split([sep[, maxsplit]])`
 
-返回一个由字符串内单词组成的列表，使用 `sep` 作为分隔字符串。如果给出了非负整数 `maxsplit`，则最多进行 `maxsplit` 次拆分，列表最多有 `maxsplit + 1` 个元素。省略 `maxsplit` 时不限制拆分次数。
+返回一个由字符串内单词组成的列表，使用 `sep` 作为分隔字符串。如果给出了 `maxsplit`，则最多进行 `maxsplit` 次拆分（因此，列表最多会有 `maxsplit+1` 个元素）。如果 `maxsplit` 未指定或为 `-1`，则不限制拆分次数（进行所有可能的拆分）。
 
-指定分隔符时，连续出现的分隔符之间会产生空字符串。分隔符本身可以包含多个字符。使用指定的分隔符拆分空字符串将返回 `['']`。分隔符为空字符串时引发 `ValueError`。
+如果给出了 `sep`，则连续的分隔符不会被组合在一起而是会被视为分隔空字符串 (例如 `'1,,2'.split(',')` 将返回 `['1', '', '2']`)。 `sep` 参数可能是由多个字符组成的单个分隔符。使用指定的分隔符拆分一个空字符串将返回 `['']`。
+
+分隔符为空字符串时引发 `ValueError`。
 
 ```pycon
 >>> '1,2,3'.split(',')
@@ -523,7 +566,7 @@ print(name.find("x"))                   # -1
 ['1', '2', '3<4']
 ```
 
-如果没有指定 `sep` 或指定为 `None`，连续的空白符被视为单个分隔符，开头和结尾的空白符不会产生空字符串。拆分空字符串或全为空白符的字符串将返回 `[]`。
+如果 `sep` 未指定或为 `None`，则会应用另一种拆分算法：连续的 `空白符` 会被视为单个分隔符，如果字符串包含前导或尾随空白，其结果将不包含开头或末尾的空字符串。因此，使用 `None` 分隔符拆分空字符串或仅包含空白符的字符串将返回 `[]`。
 
 ```pycon
 >>> '   1   2   3   '.split()
@@ -536,7 +579,9 @@ print(name.find("x"))                   # -1
 
 `str.rsplit([sep[, maxsplit]])`
 
-返回由 `sep` 分隔的子串列表。如果给出了正整数 `maxsplit`，则从最右边开始，最多进行 `maxsplit` 次拆分。结果中的字段仍按原顺序排列。
+返回一个由字符串内单词组成的列表，使用 `sep` 作为定界字符串。如果给出了 `maxsplit`，则最多进行 `maxsplit` 次拆分，从最右边开始。
+
+结果中的字段仍按原顺序排列。
 
 ```pycon
 >>> 'run.3.py'.split('.', 1)
@@ -551,7 +596,7 @@ print(name.find("x"))                   # -1
 
 `str.join(iterable)`
 
-返回一个由 `iterable` 中的字符串拼接而成的字符串。如果 `iterable` 中存在任何非字符串值，包括 `bytes` 对象，则引发 `TypeError`。调用该方法的字符串将作为元素之间的分隔符。
+返回一个由 `iterable` 中的字符串拼接而成的字符串。如果 `iterable` 中存在任何非字符串值包括 `bytes` 对象则会引发 `TypeError`。调用该方法的字符串将作为元素之间的分隔符。例如：
 
 ```pycon
 >>> ', '.join(['spam', 'spam', 'spam'])
@@ -566,7 +611,7 @@ print(name.find("x"))                   # -1
 
 `str.strip([chars])`
 
-返回原字符串移除开头和末尾字符后的副本。`chars` 指定要移除的字符集合，省略时移除空白符。只要两端字符属于该集合就会继续移除，字符出现的顺序没有影响。
+返回原字符串移除前导和末尾字符后的副本。 `chars` 参数为指定要移除字符的字符串。如果省略，则 `chars` 参数默认移除空白符。 `chars` 参数指定的不是前缀或后缀，参数值的所有组合都会被移除。
 
 ```pycon
 >>> '   spacious   '.strip()
@@ -581,7 +626,7 @@ print(name.find("x"))                   # -1
 
 `str.lstrip([chars])`
 
-返回原字符串移除开头字符后的副本。`chars` 的含义与 `strip` 相同。
+返回原字符串的副本，移除其中的前导字符。 `chars` 参数为指定要移除字符的字符串。如果省略，则 `chars` 参数默认移除空白符。实际上 `chars` 参数并非指定单个前缀；而是会移除参数值的所有组合：
 
 ```pycon
 >>> '   spacious   '.lstrip()
@@ -594,7 +639,7 @@ print(name.find("x"))                   # -1
 
 `str.rstrip([chars])`
 
-返回原字符串移除末尾字符后的副本。`chars` 的含义与 `strip` 相同。
+返回原字符串移除末尾字符后的副本。 `chars` 参数为指定要移除字符的字符串。如果省略，则 `chars` 参数默认移除空白符。 `chars` 参数指定的不是后缀，参数值的所有组合都会被去除，例如：
 
 ```pycon
 >>> '   spacious   '.rstrip()
@@ -609,7 +654,7 @@ print(name.find("x"))                   # -1
 
 `str.replace(old, new[, count])`
 
-返回字符串的副本，其中出现的所有子串 `old` 都将被替换为 `new`。如果给出了非负整数 `count`，则只替换前 `count` 次出现。
+返回字符串的副本，其中出现的所有子串 `old` 都将被替换为 `new`。如果给出了 `count`，则只替换前 `count` 次出现。如果 `count` 未指定或为 `-1`，则全部替换。例如：
 
 ```pycon
 >>> 'spam, spam, spam'.replace('spam', 'eggs')
@@ -638,13 +683,13 @@ print(name.find("x"))                   # -1
 
 `str.isalpha()`
 
-对非空 ASCII 字符串，所有字符均为英文字母时返回 `True`。下划线不属于字母，`"a_b".isalpha()` 为假。
+如果字符串中的所有字符均为字母字符且至少包含一个字符，则返回 `True`；否则返回 `False`。下划线不属于字母，`"a_b".isalpha()` 为假。
 
 <a id="api-str.isdigit"></a>
 
 `str.isdigit()`
 
-对非空 ASCII 字符串，所有字符均在 `"0"` 至 `"9"` 之间时返回 `True`。`"003".isdigit()` 为真。
+如果字符串中的所有字符都是数字且至少有一个字符，则返回 `True`，否则返回 `False`。`"003".isdigit()` 为真。
 
 `"-3"`、`"1.0"` 和 `" 7"` 都含非数字字符。若允许空白和正负号，可直接调用 `int` 并处理 `ValueError`，使判定与实际转换采用同一套规则。
 
@@ -652,19 +697,19 @@ print(name.find("x"))                   # -1
 
 `str.isspace()`
 
-字符串非空且每个字符都是空白时返回 `True`。空格、制表符和换行符都是空白。`" \n".isspace()` 为真，`"".isspace()` 为假。
+如果字符串中只有空白字符且至少有一个字符则返回 `True`，否则返回 `False`。空格、制表符和换行符都是空白。`" \n".isspace()` 为真，`"".isspace()` 为假。
 
 <a id="api-str.islower"></a>
 
 `str.islower()`
 
-至少含一个小写字母且没有大写字母时返回 `True`。`"a2".islower()` 为真，`"2".islower()` 为假。
+如果字符串中至少有一个区分大小写的字符且此类字符均为小写则返回 `True`，否则返回 `False`。`"a2".islower()` 为真，`"2".islower()` 为假。
 
 <a id="api-str.isupper"></a>
 
 `str.isupper()`
 
-至少含一个大写字母且没有小写字母时返回 `True`。`"A2".isupper()` 为真，`"Aa".isupper()` 为假。
+如果字符串中至少有一个区分大小写的字符且此类字符均为大写则返回 `True`，否则返回 `False`。`"A2".isupper()` 为真，`"Aa".isupper()` 为假。
 
 <a id="api-str.format"></a>
 
@@ -684,7 +729,13 @@ print("n={}".format(len(fields)))  # n=3
 
 ## 字节与整数
 
-`bytes` 是不可变的字节序列。`b"AB"[0]` 得到整数 `65`，`b"AB"[:1]` 得到 `b"A"`。文本到字节的转换使用 `bytes("AB", "utf-8")`，反向转换使用 `str(b"AB", "utf-8")`。本机的 `str` 没有 `encode` 方法，`bytes` 也没有 `decode` 方法。
+`bytes` 是不可变的字节序列。`b"AB"[0]` 得到整数 `65`，`b"AB"[:1]` 得到 `b"A"`。`bytes("AB", "utf-8")` 得到 `b"AB"`，`str(b"AB", "utf-8")` 得到 `"AB"`。本机的 `str` 没有 `encode` 方法，`bytes` 也没有 `decode` 方法。以下两个字节是同一个字符的 UTF-8 表示。计算器仍把它们当成两个字符。
+
+```python
+s = str(b"\xc3\xa9", "utf-8")
+print(len(s))                  # 2
+print(ord(s[0]), ord(s[1]))    # 195 169
+```
 
 <a id="api-int.from_bytes"></a>
 
@@ -770,31 +821,31 @@ for n in (7, -11, 125):
 
 `bytes.find(sub[, start[, end]])`
 
-返回区间中第一次匹配 `sub` 的字节偏移，找不到时返回 −1。即使查找一个字节也要用 `b"A"` 等字节串，整数参数会引发 `TypeError`。
+返回子序列 `sub` 在数据中被找到的最小索引，`sub` 包含于切片 `s[start:end]` 之内。可选参数 `start` 与 `end` 会被解读为切片表示法。如果 `sub` 未被找到则返回 `-1`。即使查找一个字节也要用 `b"A"` 等字节串，整数参数会引发 `TypeError`。
 
 <a id="api-bytes.rfind"></a>
 
 `bytes.rfind(sub[, start[, end]])`
 
-返回 `sub` 在指定区间内最后一次出现的字节偏移。区间不含 `end`。找不到时返回 `-1`。
+返回子序列 `sub` 在序列内被找到的最大（最右）索引，这样 `sub` 将包含在 `s[start:end]` 当中。可选参数 `start` 与 `end` 会被解读为切片表示法。如果未找到则返回 `-1`。
 
 <a id="api-bytes.index"></a>
 
 `bytes.index(sub[, start[, end]])`
 
-返回区间中第一次匹配的字节偏移。找不到时引发 `ValueError`。`b"A\x00B".index(b"\x00")` 得到 1。
+类似于 `find()`，但在找不到子序列时会引发 `ValueError`。`b"A\x00B".index(b"\x00")` 得到 1。
 
 <a id="api-bytes.rindex"></a>
 
 `bytes.rindex(sub[, start[, end]])`
 
-返回区间内最右一次匹配的字节偏移。找不到时引发 `ValueError`。
+类似于 `rfind()`，但在子序列 `sub` 未找到时会引发 `ValueError`。
 
 <a id="api-bytes.count"></a>
 
 `bytes.count(sub[, start[, end]])`
 
-统计指定区域内互不重叠的匹配次数。非空子序列不存在时返回零。例如 `b"aaa".count(b"aa")` 得到 1。
+返回子序列 `sub` 在 `s[start:end]` 范围内非重叠出现的次数。可选参数 `start` 与 `end` 会被解读为切片表示法。非空子序列不存在时返回零。例如 `b"aaa".count(b"aa")` 得到 1。
 
 <a id="api-bytes.startswith"></a>
 
@@ -812,7 +863,7 @@ for n in (7, -11, 125):
 
 `bytes.split([sep[, maxsplit]])`
 
-按最左侧的分隔位置拆分成字节串列表。`b"a,b,c".split(b",", 1)` 得到 `[b"a", b"b,c"]`。省略分隔符时按 ASCII 空白分割。
+将二进制序列拆分为相同类型的子序列，使用 `sep` 作为分隔符。如果给出了 `maxsplit` 且非负值，则最多进行 `maxsplit` 次拆分（因此，列表最多会有 `maxsplit+1` 个元素）。如果 `maxsplit` 未指定或为 `-1`，则不限制拆分次数（进行所有可能的拆分）。`b"a,b,c".split(b",", 1)` 得到 `[b"a", b"b,c"]`。省略分隔符时按 ASCII 空白分割。
 
 ```pycon
 >>> b'1,2,3'.split(b',')
@@ -835,7 +886,7 @@ for n in (7, -11, 125):
 
 `bytes.join(iterable)`
 
-将接收者放在相邻字段之间，拼接得到一个字节串。若输入是一组整数，用 `bytes(values)` 构造字节串。
+返回一个由 `iterable` 中的二进制数据序列拼接而成的 `bytes` 对象。如果 `iterable` 中存在任何非字节类对象包括存在 `str` 对象值则会引发 `TypeError`。提供该方法的 `bytes` 对象的内容将作为元素之间的分隔。若输入是一组整数，用 `bytes(values)` 构造字节串。
 
 分隔字节串可以为空。`b"".join([b"A", b"\x00", b"B"])` 生成三个字节，其中间一项为零。直接传入整数列表构造字节串时，用 `bytes([65, 0, 66])`。
 
@@ -843,7 +894,7 @@ for n in (7, -11, 125):
 
 `bytes.strip([chars])`
 
-移除两端属于 `chars` 的字节。省略参数时移除 ASCII 空白，零字节保留。
+返回原序列的副本，移除指定的前导和末尾字节。 `chars` 参数为指定要移除字节值集合的二进制序列。如果省略，则 `chars` 参数默认移除 `ASCII 空白符`。 `chars` 参数并非指定单个前缀或后缀；而是会移除参数值的所有组合。省略参数时移除 ASCII 空白，零字节保留。
 
 ```pycon
 >>> b'   spacious   '.strip()
@@ -858,13 +909,13 @@ b'example'
 
 `bytes.lstrip([chars])`
 
-只移除开头匹配的字节。`b"\x00A\x00".lstrip(b"\x00")` 留下 `b"A\x00"`。
+返回原序列的副本，移除指定的前导字节。 `chars` 参数为指定要移除字节值集合的二进制序列。如果省略，则 `chars` 参数默认移除 `ASCII 空白符`。 `chars` 参数并非指定单个前缀；而是会移除参数值的所有组合。`b"\x00A\x00".lstrip(b"\x00")` 留下 `b"A\x00"`。
 
 <a id="api-bytes.rstrip"></a>
 
 `bytes.rstrip([chars])`
 
-移除右端属于 `chars` 的字节。省略参数时移除 ASCII 空白。`b"AB\x00\x00".rstrip(b"\x00")` 返回 `b"AB"`。
+返回原序列的副本，移除指定的末尾字节。 `chars` 参数为指定要移除字节值集合的二进制序列。如果省略，则 `chars` 参数默认移除 `ASCII 空白符`。 `chars` 参数并非指定单个后缀；而是会移除参数值的所有组合。省略参数时移除 ASCII 空白。`b"AB\x00\x00".rstrip(b"\x00")` 返回 `b"AB"`。
 
 ```pycon
 >>> b'   spacious   '.rstrip()
@@ -877,7 +928,7 @@ b'mississ'
 
 `bytes.replace(old, new[, count])`
 
-自左向右将 `old` 换成 `new`，达到给定的次数上限后停止。返回的字节串与原串长度可以不同。
+返回序列的副本，其中出现的所有子序列 `old` 都将被替换为 `new`。如果给出了 `count`，则只替换前 `count` 次出现。如果 `count` 未指定或为 `-1`，则全部替换。返回的字节串与原串长度可以不同。
 
 ```python
 record = b"ID=AB\x00\x00"
@@ -891,43 +942,43 @@ print(b":".join([key, clean]))     # b'ID:AB'
 
 `bytes.lower()`
 
-返回将 ASCII 大写字母变为小写的字节串。`b"A1".lower()` 得到 `b"a1"`。
+返回原序列的副本，其所有大写 ASCII 字符均转换为对应的小写形式。`b"A1".lower()` 得到 `b"a1"`。
 
 <a id="api-bytes.upper"></a>
 
 `bytes.upper()`
 
-返回将 ASCII 小写字母变为大写的字节串。其他字节的值不变。
+返回原序列的副本，其所有小写 ASCII 字符均转换为对应的大写形式。其他字节的值不变。
 
 <a id="api-bytes.isalpha"></a>
 
 `bytes.isalpha()`
 
-每个字节都是 ASCII 字母且序列非空时返回 `True`。`b"A1".isalpha()` 为假。
+如果序列中所有字节都是字母类 ASCII 字符并且序列非空则返回 `True`，否则返回 `False`。字母类 ASCII 字符就是字节值包含在序列 `b'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'` 中的字符。`b"A1".isalpha()` 为假。
 
 <a id="api-bytes.isdigit"></a>
 
 `bytes.isdigit()`
 
-每个字节都是 ASCII 数字且序列非空时返回 `True`。`b"0".isdigit()` 为真，`b"\x00".isdigit()` 为假。
+如果序列中所有字节都是 ASCII 十进制数码并且序列非空则返回 `True`，否则返回 `False`。ASCII 十进制数码就是字节值包含在序列 `b'0123456789'` 中的字符。`b"0".isdigit()` 为真，`b"\x00".isdigit()` 为假。
 
 <a id="api-bytes.isspace"></a>
 
 `bytes.isspace()`
 
-字节串非空且每个字节都是 ASCII 空白时返回 `True`。零字节不属于空白。
+如果序列中的所有字节都是 ASCII 空白字符且序列非空则返回 `True`，否则返回 `False`。ASCII 空白字符即序列 `b' \t\n\r\x0b\f'` 中的那些字节值（空格、制表符、换行、回车、垂直制表、换页）。零字节不属于空白。
 
 <a id="api-bytes.islower"></a>
 
 `bytes.islower()`
 
-至少含一个小写 ASCII 字母且没有大写字母时返回 `True`。`b"r2".islower()` 为真。
+如果序列中至少有一个小写的 ASCII 字符并且没有大写的 ASCII 字符则返回 `True`，否则返回 `False`。`b"r2".islower()` 为真。
 
 <a id="api-bytes.isupper"></a>
 
 `bytes.isupper()`
 
-至少含一个大写 ASCII 字母且没有小写字母时返回 `True`。`b"A2".isupper()` 为真。
+如果序列中至少有一个大写字母 ASCII 字符并且没有小写 ASCII 字符则返回 `True`，否则返回 `False`。`b"A2".isupper()` 为真。
 
 <a id="api-bytes.format"></a>
 
@@ -939,7 +990,32 @@ print(b":".join([key, clean]))     # b'ID:AB'
 
 ## 整数序列 range
 
-[range](python-11-builtins.zh_CN.md#api-range) 表示等差整数序列。对非负下标 `i`，第 `i` 项的值为 `start + i * step`。步长为正时，序列在首个大于或等于 `stop` 的值之前结束。步长为负时，在首个小于或等于 `stop` 的值之前结束。序列可以为空。
+[range](python-11-builtins.zh_CN.md#api-range) 表示等差整数序列。
+
+如果 `step` 为正值，确定 range `r` 内容的公式为 `r[i] = start + step*i` 其中 `i >= 0` 且 `r[i] < stop`。
+
+如果 `step` 为负值，确定 range 内容的公式仍然为 `r[i] = start + step*i`，但限制条件改为 `i >= 0` 且 `r[i] > stop`.
+
+如果 `r[0]` 不符合值的限制条件，则该 range 对象为空。
+
+一些 range 对象的例子：
+
+```pycon
+>>> list(range(10))
+[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+>>> list(range(1, 11))
+[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+>>> list(range(0, 30, 5))
+[0, 5, 10, 15, 20, 25]
+>>> list(range(0, 10, 3))
+[0, 3, 6, 9]
+>>> list(range(0, -10, -1))
+[0, -1, -2, -3, -4, -5, -6, -7, -8, -9]
+>>> list(range(0))
+[]
+>>> list(range(1, 0))
+[]
+```
 
 <a id="api-range.start"></a>
 
@@ -1015,13 +1091,19 @@ print(z*w == 25)     # True
 
 `generator.send(value)`
 
-让当前暂停的 `yield` 表达式求得 `value`。继续执行到下一次 `yield`，返回它产出的值。若生成器结束则引发 `StopIteration`。首次启动只能使用 `next(g)` 或 `g.send(None)`，提前传入其他值会引发 `TypeError`。
+将某个值“发送”到生成器函数中：`value` 参数将作为当前 yield 表达式的结果。
+
+除此之外，该方法的行为与 `__next__()` 相同：它会恢复底层函数，随后返回下一个产生的值，或抛出 `StopIteration`。
+
+首次启动只能使用 `next(g)` 或 `g.send(None)`，提前传入其他值会引发 `TypeError`。
 
 <a id="api-generator.throw"></a>
 
 `generator.throw(exception)`
 
-在暂停处引发指定异常。生成器捕获后若继续产出值，方法返回这个值。未处理的异常传播到调用者。
+在生成器当前处于暂停状态的位置抛出异常。
+
+除此之外，该方法的行为与 `__next__()` 类似：它会恢复底层函数，随后返回下一个被生成的值，或抛出 `StopIteration`。如果生成器函数未能捕获所传递的异常，或抛出了不同的异常，则该异常将传播至调用者。
 
 若处理异常之后执行 `return`，调用者得到 `StopIteration`。生成器通过 `return value` 指定的结束值可从异常的 `args` 读取。`for` 循环把正常耗尽当成迭代结束，结束值不作为循环中的最后一项。
 
@@ -1046,7 +1128,9 @@ except StopIteration as end:
 
 `generator.close()`
 
-要求生成器结束。暂停处收到 `GeneratorExit`，执行相应的 `finally` 子句。正常关闭时返回 `None`。关闭后调用 `next` 引发 `StopIteration`。
+在生成器函数当前处于暂停状态的位置引发 `GeneratorExit` 异常（相当于调用 `throw(GeneratorExit)`）。
+
+解释器执行相应的 `finally` 子句。正常关闭时返回 `None`，关闭后调用 `next` 引发 `StopIteration`。
 
 ```python
 def total():

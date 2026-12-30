@@ -10,9 +10,9 @@ CASIO Python 基于 MicroPython。计算器的操作系统提供解释器和内�
 
 | 机型 | 通用模块 | 扩展绘图模块 |
 | --- | --- | --- |
-| fx-9750GIII | `builtins`、`math`、`random`、`casioplot` | 无 |
-| fx-9860GIII | `builtins`、`math`、`random`、`casioplot` | 无 |
-| Graph 35+E II | `builtins`、`math`、`random`、`casioplot` | `turtle`、`matplotlib.pyplot` |
+| [[model:fx-9750GIII]] | `builtins`、`math`、`random`、`casioplot` | 无 |
+| [[model:fx-9860GIII]] | `builtins`、`math`、`random`、`casioplot` | 无 |
+| [[model:Graph 35+E II]] | `builtins`、`math`、`random`、`casioplot` | `turtle`、`matplotlib.pyplot` |
 
 三个机型共用的程序可以用 `casioplot` 逐点绘图。若某个函数依赖扩展绘图库，在函数体内导入该库。这样即使机型缺少该库，仍能加载模块并使用其余功能。
 
@@ -62,6 +62,6 @@ plot([0, 1, 2], [0, 1, 4])
 
 ## 文档来源
 
-本手册的教程、语言参考、库参考和术语表节选并改编自 Python 软件基金会发布的《Python 3.15.3 文档》及其简体中文译本。根据计算器解释器支持的语法和接口作了删节和改写，并补充机内操作、绘图及 Emu98 调试示例。文档版本号指原文版本。
+教程、语言参考、库参考、专题指南、编程常见问题和术语表节选并改编自 Python 软件基金会发布的《Python 3.15.3 文档》及其简体中文译本。根据计算器解释器支持的语法和接口作了删节和改写，并补充机内操作、绘图及 Emu98 调试示例。文档版本号指原文版本。
 
 版权声明、PSF 许可证和示例代码许可收录在 **帮助 → 关于 Emu98 → 详情** 的 `Python documentation` 条目中。

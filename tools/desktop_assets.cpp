@@ -46,6 +46,8 @@ QString inline_html(const QTextBlock& block) {
         text += content;
     }
     static const QRegularExpression physical_key(R"(\[\[key:([A-Za-z0-9/+.^-]+)\]\])");
+    static const QRegularExpression model(R"(\[\[model:([A-Za-z0-9][A-Za-z0-9+ .-]*)\]\])");
+    text.replace(model, QStringLiteral("<span class=\"model\">\\1</span>"));
     return text.replace(physical_key, QStringLiteral("<kbd>\\1</kbd>"));
 }
 
@@ -174,13 +176,25 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             const auto indent = block.textList()->format().indent();
             // A Python contents page lists its child pages in reading order.
             // A fragment link goes to a section and never creates a tree item.
-            if (pending && indent == 1 && !block.begin().atEnd()) {
-                const auto child = block.begin().fragment().charFormat().anchorHref();
-                if (child.startsWith("python-") && child.endsWith(".md"))
+            const auto child = block.begin().atEnd()
+                                   ? QString{}
+                                   : block.begin().fragment().charFormat().anchorHref();
+            if (child.startsWith("python-")) {
+                if (pending && indent == 1 && child.endsWith(".md"))
                     children.append(child);
+                html += QStringLiteral("<p class=\"%1\">%2</p>\n")
+                            .arg(indent <= 1 ? "toc-entry" : "toc-child", paragraph);
+            } else {
+                // Source lists in the reference are body text, not chapter links.
+                const auto* list = block.textList();
+                const auto marker = list->format().style() == QTextListFormat::ListDecimal
+                                        ? list->itemText(block)
+                                        : QString(QChar(0x2022));
+                html += QStringLiteral(
+                            "<p style=\"margin-left:%1px;text-indent:-16px\">%2 &nbsp;%3</p>\n")
+                            .arg(18 * indent)
+                            .arg(marker, paragraph);
             }
-            html += QStringLiteral("<p class=\"%1\">%2</p>\n")
-                        .arg(indent <= 1 ? "toc-entry" : "toc-child", paragraph);
         } else if (signature) {
             const auto symbol = block.text().section('(', 0, 0);
             const auto anchor =

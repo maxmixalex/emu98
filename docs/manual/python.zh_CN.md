@@ -1,6 +1,6 @@
 # CASIO Python 文档
 
-- [Python 教程](python-tutorial.zh_CN.md)
+- [Python 教程](python-tutorial.zh_CN.md)　从这里开始：Python 语法和特性之旅
 
 在 PYTHON 的文件列表中按 [[key:F4]] (SHELL) 打开解释器。输入表达式后按 [[key:EXE]] 即可求值。提示符 `>>>` 由解释器显示。
 

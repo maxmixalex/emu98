@@ -138,6 +138,29 @@ The display reads `Pixels: 32`. Columns 120 through 127 and rows 60 through 63 g
 
 For overlapping rectangles, adding the individual visible areas counts the intersection twice. When both are black the buffer already contains their union. Traverse their bounding rectangle once and count the black pixels to find the area actually painted. If axes have already been drawn, their black pixels contribute too. Draw them after the count to exclude them.
 
+**Drawing a bitmap glyph**
+
+Each integer represents a row. Its five low bits encode the five columns. The point `(x, y)` is the top left of the bounding box. Writing only the set bits leaves the background intact, so a glyph need not erase an axis behind it.
+
+```python
+import casioplot as cp
+
+def glyph(x, y, rows):
+    for row in rows:
+        for i in range(5):
+            if row & (16 >> i):
+                cp.set_pixel(x + i, y)
+        y += 1
+
+cp.clear_screen()
+a = [14, 17, 17, 31, 17, 17, 17]
+glyph(2, 2, a)
+glyph(8, 2, a)
+cp.show_screen()
+```
+
+Read each row from the most significant of the five bits. The first row, 14 (binary `01110`), draws three pixels in the middle. The fourth, 31 (`11111`), spans all five columns. A blank column separates the two letters.
+
 <a id="section-4"></a>
 
 ## Common questions

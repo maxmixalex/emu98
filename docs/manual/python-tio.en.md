@@ -1,39 +1,48 @@
-# 8. Input and output
+# 8. Input and Output
 
-In interactive mode the interpreter displays expression values. Programs commonly use `print` to write several items with a separator and line ending. For control over field width, alignment or the number of decimal places, construct a string with `str.format` first.
+So far we have encountered two ways of writing values, expression statements and the `print()` function. On the calculator, expressions are echoed in the SHELL. Use `print()` to produce output from a script.
 
 <a id="section-1"></a>
 
 ## 8.1. str and repr
 
-The `str()` function produces a human-readable string. The `repr()` function produces a representation of the object. For many numeric objects they give the same result. On a string, `str` returns the string itself while `repr` includes quotation marks and any necessary escapes.
+If you just need to display a variable for debugging, convert the value to a string with `repr()` or `str()`.
+
+The `str()` function returns a human-readable representation. The `repr()` function aims for an expression readable by the interpreter. When an object has no special human-readable representation, `str()` returns the same value as `repr()`. Numbers, lists and dictionaries often look the same with either function. Strings have two distinct representations.
 
 ```pycon
 >>> s = 'Hello, world.'
->>> print(str(s))
-Hello, world.
->>> print(repr(s))
+>>> str(s)
 'Hello, world.'
+>>> repr(s)
+"'Hello, world.'"
 >>> str(1/7) == repr(1/7)
 True
->>> print(repr("A\nB"))
-'A\nB'
-```
-
-A printed list or tuple shows the representation of each element. This distinguishes the string `"42"` from the integer `42` and reveals leading and trailing spaces.
-
-```pycon
->>> print("42", 42)
-42 42
->>> print(["42", 42, " A "])
-['42', 42, ' A ']
+>>> x = 10 * 3.25
+>>> y = 200 * 200
+>>> s = 'The value of x is ' + repr(x) + ', and y is ' + repr(y) + '...'
+>>> print(s)
+The value of x is 32.5, and y is 40000...
+>>> hello = 'hello, world\n'
+>>> hellos = repr(hello)
+>>> print(hellos)
+'hello, world\n'
+>>> repr((x, y, ('spam', 'eggs')))
+"(32.5, 40000, ('spam', 'eggs'))"
 ```
 
 <a id="section-2"></a>
 
-## 8.2. Formatting output
+## 8.2. The String format() Method
 
-Braces and the characters between them form a replacement field. The `str.format` method replaces each field with the formatted value of an argument. A number inside the braces identifies a positional argument by index. With no numbers, the fields consume positional arguments from left to right.
+Here is the basic usage of `str.format()`.
+
+```pycon
+>>> print('We are the {} who say "{}!"'.format('knights', 'Ni'))
+We are the knights who say "Ni!"
+```
+
+The braces and the characters inside them, called format fields, are replaced with objects passed into `str.format()`. A number in braces refers to the position of an object in the argument list.
 
 ```pycon
 >>> print('{0} and {1}'.format('spam', 'eggs'))
@@ -42,11 +51,35 @@ spam and eggs
 eggs and spam
 ```
 
-A minimum width after the colon is useful for aligning columns. This program prints integers, their squares and their cubes. The format code `d` denotes a decimal integer.
+Keyword arguments are referred to by name.
+
+```python
+print('This {food} is {adjective}.'.format(
+      food='spam', adjective='absolutely horrible'))
+```
+
+```text
+This spam is absolutely horrible.
+```
+
+Positional and keyword arguments can be combined.
+
+```python
+print('The story of {0}, {1}, and {other}.'.format('Bill', 'Manfred',
+                                                   other='Georg'))
+```
+
+```text
+The story of Bill, Manfred, and Georg.
+```
+
+An integer after the `:` specifies a minimum field width. This is useful for aligning columns.
+
+For example, these lines produce a neatly aligned table of integers, their squares and their cubes.
 
 ```python
 for x in range(1, 11):
-    print("{0:2d} {1:3d} {2:4d}".format(x, x*x, x*x*x))
+    print('{0:2d} {1:3d} {2:4d}'.format(x, x*x, x*x*x))
 ```
 
 ```text
@@ -62,19 +95,11 @@ for x in range(1, 11):
 10 100 1000
 ```
 
-A value wider than the field is displayed in full. The specification `.3f` requests three decimal places, while `02d` requests a decimal integer with a minimum width of two and leading zeros. Outside a field, `{{` and `}}` stand for single braces. See [Format specifications](python-12-methods.en.md#section-8).
-
-```pycon
->>> import math
->>> print("{:.3f}".format(math.pi))
-3.142
->>> print("{:02d}:{:02d}".format(6, 7))
-06:07
-```
+The `d` presentation type produces decimal integers. For alignment, padding and precision see [Replacement Fields and Format Specifications](python-12-methods.en.md#section-8).
 
 <a id="section-3"></a>
 
-## 8.3. Reading keyboard input
+## 8.3. Reading from the Keyboard
 
 The `input` function displays a prompt, reads a line submitted with [[key:EXE]] and returns the string without its line ending. Keeping a station identifier such as `025` as a string preserves the leading zero. Convert the height to an integer for arithmetic.
 
@@ -93,7 +118,7 @@ print(int(x) + int(y))
 
 <a id="section-4"></a>
 
-## 8.4. Reading data from a module
+## 8.4. Reading Data from a Module
 
 The calculator's `open` does not provide desktop Python's regular file stream interface. A fixed data set needed across runs can be stored as a Python module. Save the following definition as `levels.py`.
 

@@ -25,6 +25,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSet>
 #include <QShortcut>
@@ -201,6 +202,31 @@ KeyImages illustrate(QWidget* window) {
     return result;
 }
 
+// Model illustrations refer to the named machine, even if a different skin
+// is selected. Only the shipped catalog can supply a faceplate.
+QImage model_portrait(const QString& name) {
+    for (const auto& entry : builtin_skins()) {
+        if (name != QString::fromUtf8(entry.menu_model))
+            continue;
+        try {
+            const auto skin = load_skin(QString::fromUtf8(entry.path));
+            Faceplate face(skin);
+            LcdPalette colors;
+            colors.foreground = QColor(skin.lcd_on);
+            colors.background = QColor(skin.lcd_off);
+            face.attach_lcd(preview_lcd(skin, {}, colors, 0, &face));
+            face.resize(face.sizeHint());
+            QImage art(face.size(), QImage::Format_ARGB32_Premultiplied);
+            art.fill(Qt::transparent);
+            face.render(&art, QPoint(), QRegion(), QWidget::DrawChildren);
+            return art;
+        } catch (const std::exception&) {
+            // A missing optional skin leaves the model name readable.
+        }
+    }
+    return {};
+}
+
 // Several chapters can refer to the same physical key. Qt's sort need
 // not be stable, so break ties in reading order for keyword navigation.
 class IndexEntry final : public QListWidgetItem {
@@ -272,7 +298,7 @@ class Manual final : public QDialog {
     explicit Manual(QWidget* parent) : QDialog(parent, Qt::Window) {
         setObjectName(QStringLiteral("user-manual-dialog"));
         setAttribute(Qt::WA_DeleteOnClose);
-        resize(QSize(930, 650).boundedTo(screen()->availableGeometry().size() - QSize(40, 70)));
+        resize(QSize(1100, 750).boundedTo(screen()->availableGeometry().size() - QSize(40, 70)));
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(3, 0, 3, 3);
         layout->setSpacing(2);
@@ -400,6 +426,14 @@ class Manual final : public QDialog {
         // Only generated topic links can navigate this browser. Keep the
         // native tree, history and search selection on the same page.
         connect(reader, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
+            if (url.scheme() == QStringLiteral("figure")) {
+                for (const auto& figure : figures.value(reader->document()))
+                    if (figure.selection.charFormat().toImageFormat().name() == url.path()) {
+                        open_screenshot(figure);
+                        break;
+                    }
+                return;
+            }
             if (!url.isRelative() || url.path() != url.fileName())
                 return;
             for (int i = 0; i < topics.size(); ++i) {
@@ -446,7 +480,7 @@ class Manual final : public QDialog {
         });
         splitter->setStretchFactor(0, 0);
         splitter->setStretchFactor(1, 1);
-        splitter->setSizes({246, 680});
+        splitter->setSizes({246, 820});
         connect(toggle, &QAction::triggered, this, [this] { show_sidebar(tabs->isHidden()); });
         connect(home, &QAction::triggered, this, [this] { visit(0); });
         connect(back, &QAction::triggered, this, [this] { move_history(-1); });
@@ -557,9 +591,59 @@ class Manual final : public QDialog {
     QString current_snippet;
     struct Figure {
         QTextCursor selection;
-        QSize pixels;
+        QImage original;
     };
     QHash<QTextDocument*, QList<Figure>> figures;
+    QHash<QString, QImage> portraits;
+    void insert_models(QTextDocument* doc, QString& rich) {
+        static const QRegularExpression tag(R"(<span class="model">([^<]+)</span>)");
+        auto matches = tag.globalMatch(rich);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const auto model = match.captured(1);
+            if (!portraits.contains(model))
+                portraits.insert(model, model_portrait(model));
+            const auto image = portraits.value(model);
+            if (image.isNull())
+                continue;
+            const QString url = QStringLiteral("model:") + model;
+            const QSize logical = image.size().scaled(4 * size, 3 * size, Qt::KeepAspectRatio);
+            auto thumbnail = image.scaled(logical * devicePixelRatioF(), Qt::IgnoreAspectRatio,
+                                          Qt::SmoothTransformation);
+            thumbnail.setDevicePixelRatio(devicePixelRatioF());
+            doc->addResource(QTextDocument::ImageResource, QUrl(url), thumbnail);
+            rich.replace(match.captured(),
+                         QStringLiteral("<img alt=\"\" src=\"%1\" width=\"%2\" height=\"%3\" "
+                                        "style=\"vertical-align:middle\" />&nbsp;%4")
+                             .arg(url)
+                             .arg(logical.width())
+                             .arg(logical.height())
+                             .arg(model));
+        }
+    }
+    void open_screenshot(const Figure& figure) {
+        auto* dialog = new QDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setObjectName(QStringLiteral("manual-figure"));
+        const auto alt =
+            figure.selection.charFormat().property(QTextFormat::ImageAltText).toString();
+        dialog->setWindowTitle(alt);
+        auto* layout = new QVBoxLayout(dialog);
+        layout->setContentsMargins(0, 0, 0, 0);
+        auto* area = new QScrollArea(dialog);
+        area->setAlignment(Qt::AlignCenter);
+        area->setFrameShape(QFrame::NoFrame);
+        auto* label = new QLabel;
+        auto pixels = QPixmap::fromImage(figure.original);
+        pixels.setDevicePixelRatio(devicePixelRatioF());
+        label->setPixmap(pixels);
+        label->adjustSize();
+        area->setWidget(label);
+        layout->addWidget(area);
+        dialog->resize(
+            label->size().boundedTo(screen()->availableGeometry().size() - QSize(48, 90)));
+        dialog->open();
+    }
     QRect text_column() const {
         // setHtml can import margins into the root frame independently of
         // documentMargin(). Use the title's actual inset on both sides.
@@ -577,10 +661,19 @@ class Manual final : public QDialog {
         for (const auto& figure : figures.value(doc)) {
             auto cursor = figure.selection;
             auto format = cursor.charFormat().toImageFormat();
-            const int w = std::min(available, figure.pixels.width());
-            if (format.width() != w) {
+            // Each illustration is captured at 2x. Resample once, from the
+            // original into device pixels, including fractional desktop scales.
+            const int w = std::min(available, figure.original.width() / 2);
+            const auto dpr = reader->devicePixelRatioF();
+            constexpr int density = QTextFormat::UserProperty + 1;
+            if (format.width() != w || format.property(density).toReal() != dpr) {
+                auto image = figure.original.scaledToWidth(qMax(1, qRound(w * dpr)),
+                                                           Qt::SmoothTransformation);
+                image.setDevicePixelRatio(dpr);
+                doc->addResource(QTextDocument::ImageResource, QUrl(format.name()), image);
+                format.setProperty(density, dpr);
                 format.setWidth(w);
-                format.setHeight(qreal(w) * figure.pixels.height() / figure.pixels.width());
+                format.setHeight(image.height() / dpr);
                 cursor.setCharFormat(format);
             }
         }
@@ -638,6 +731,10 @@ class Manual final : public QDialog {
                     c.setPosition(pos);
                     c.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
                     const auto url = c.charFormat().toImageFormat().name();
+                    if (url.startsWith("model:")) {
+                        QToolTip::showText(help->globalPos(), url.mid(6), reader->viewport());
+                        return true;
+                    }
                     if (!url.startsWith("key:"))
                         return QDialog::eventFilter(watched, event);
                     const auto id = url.mid(4);
@@ -648,7 +745,11 @@ class Manual final : public QDialog {
                     return true;
                 }
             }
-            if (event->type() == QEvent::Resize)
+            if (event->type() == QEvent::Resize
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+                || event->type() == QEvent::DevicePixelRatioChange
+#endif
+            )
                 fit_screenshots();
             if (event->type() == QEvent::MouseMove)
                 hover_code(static_cast<QMouseEvent*>(event)->position().toPoint());
@@ -925,7 +1026,7 @@ class Manual final : public QDialog {
                     }
                     add_term(bold, start, part.position());
                     bold.clear();
-                    if (fmt.isImageFormat())
+                    if (fmt.isImageFormat() && fmt.toImageFormat().name().startsWith("key:"))
                         add_term(fmt.toImageFormat().name().mid(4), part.position(),
                                  part.position() + 1);
                 }
@@ -969,7 +1070,10 @@ class Manual final : public QDialog {
                 for (auto it = block.begin(); !it.atEnd(); ++it) {
                     const auto part = it.fragment();
                     if (part.charFormat().isImageFormat()) {
-                        text += part.charFormat().toImageFormat().name().mid(4);
+                        const auto name = part.charFormat().toImageFormat().name();
+                        if (!name.startsWith("key:"))
+                            continue;
+                        text += name.mid(4);
                         while (map.size() < text.size())
                             map.append(part.position());
                     } else {
@@ -1079,6 +1183,8 @@ class Manual final : public QDialog {
                          dark ? "#a1d8b9" : "#075637", dark ? "#262e36" : "#f1f4f7",
                          dark ? "#303f50" : "#e3ebf4", dark ? "#526070" : "#c9d2db"));
             auto rich = topics.at(pageNumber).html;
+            if (rich.contains(QStringLiteral("class=\"model\"")))
+                insert_models(doc, rich);
             if (pageNumber > 0 && !topics.at(pageNumber).file.startsWith("python"))
                 rich.replace(QStringLiteral("<code>EXE</code>"), QStringLiteral("<kbd>EXE</kbd>"));
             if (pageNumber == 0 || rich.contains("<kbd>"))
@@ -1127,7 +1233,11 @@ class Manual final : public QDialog {
                         QTextCursor selection(doc);
                         selection.setPosition(fragment.position());
                         selection.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
-                        figures[doc].append({selection, shots.value(name).size()});
+                        auto format = selection.charFormat();
+                        format.setAnchor(true);
+                        format.setAnchorHref(QStringLiteral("figure:") + name);
+                        selection.setCharFormat(format);
+                        figures[doc].append({selection, shots.value(name)});
                     }
                 }
             }

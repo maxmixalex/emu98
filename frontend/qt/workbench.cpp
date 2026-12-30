@@ -89,7 +89,6 @@
 #include <QFormLayout>
 #include <QDateTime>
 #include <QStackedWidget>
-#include <QTabWidget>
 #include <QStyle>
 #include <QStatusBar>
 #include <QTextDocument>
@@ -3025,13 +3024,25 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     QDialog dialog(QApplication::activeModalWidget() ? QApplication::activeModalWidget() : this);
     dialog.setObjectName(QStringLiteral("preferences-dialog"));
     dialog.setWindowTitle(ui("Preferences…"));
-    dialog.resize(QSize(732, 578).boundedTo(screen()->availableGeometry().size() - QSize(40, 64)));
+    dialog.resize(QSize(890, 594).boundedTo(screen()->availableGeometry().size() - QSize(40, 64)));
     auto* layout = new QVBoxLayout(&dialog);
-    auto* tabs = new QTabWidget(&dialog);
-    tabs->setObjectName(QStringLiteral("preferences-navigation"));
-    layout->addWidget(tabs, 1);
-    const auto page = [tabs](const QString& title) {
-        auto* scroll = new QScrollArea(tabs);
+    auto* content = new QHBoxLayout;
+    auto* nav = new QListWidget(&dialog);
+    nav->setObjectName(QStringLiteral("preferences-navigation"));
+    nav->setSpacing(4);
+    nav->setIconSize(QSize(20, 20));
+    nav->setUniformItemSizes(true);
+    nav->setFrameShape(QFrame::NoFrame);
+    nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* stack = new QStackedWidget(&dialog);
+    content->addWidget(nav);
+    content->addWidget(stack, 1);
+    layout->addLayout(content, 1);
+    const auto page = [&](const QString& title, const QIcon& icon) {
+        auto* item = new QListWidgetItem(icon, title, nav);
+        item->setSizeHint(QSize(nav->fontMetrics().horizontalAdvance(title) + 44,
+                                std::max(36, nav->fontMetrics().height() + 12)));
+        auto* scroll = new QScrollArea(stack);
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         auto* widget = new QWidget;
@@ -3040,7 +3051,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         outer->setSpacing(10);
         outer->setAlignment(Qt::AlignTop);
         scroll->setWidget(widget);
-        tabs->addTab(scroll, title);
+        stack->addWidget(scroll);
         return outer;
     };
     const auto section = [](QVBoxLayout* parent, const QString& name) {
@@ -3064,7 +3075,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     const int field_width = 28 * dialog.fontMetrics().horizontalAdvance(QLatin1Char('0'));
     QSettings settings;
-    auto* general = page(ui("General"));
+    auto* general = page(ui("General"), style()->standardIcon(QStyle::SP_FileDialogDetailedView));
     auto* startup = section(general, ui("Application"));
     auto* language = new QComboBox(&dialog);
     for (const auto& entry : ui_languages)
@@ -3106,7 +3117,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     split_rows(split_display_);
     connect(separate, &QCheckBox::toggled, &dialog, split_rows);
-    auto* emulation = page(ui("Emulation"));
+    auto* emulation = page(ui("Emulation"), menu_art(palette(), MenuArt::device));
     auto* timing = section(emulation, ui("Model clock"));
     auto* rate = new QComboBox(&dialog);
     rate->setObjectName("preferences-speed");
@@ -3128,12 +3139,22 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         battery->addRow(ui("Battery type"), disabled);
     }
 
-    auto* appearance = page(ui("Appearance"));
+    auto* appearance = page(ui("Appearance"), style()->standardIcon(QStyle::SP_DesktopIcon));
     auto* appearance_fields = section(appearance, ui("Calculator"));
-    auto* keyboard = page(ui("Keyboard"));
+    auto* keyboard = page(ui("Keyboard"),
+                          QIcon::fromTheme(QStringLiteral("input-keyboard"),
+                                           style()->standardIcon(QStyle::SP_FileDialogListView)));
     auto* shortcuts = new QComboBox(&dialog);
     shortcuts->setObjectName("preferences-hotkeys");
-    section(keyboard, ui("Keyboard shortcuts"))->addRow(shortcuts);
+    auto* manage_keys = new QPushButton(ui("Manage keyboard shortcuts…"), &dialog);
+    manage_keys->setObjectName("preferences-manage-hotkeys");
+    auto* key_row = new QHBoxLayout;
+    key_row->setSpacing(8);
+    key_row->addWidget(shortcuts, 1);
+    key_row->addWidget(manage_keys);
+    section(keyboard, ui("Keyboard shortcuts"))->addRow(key_row);
+    HotkeyDraft hotkeys(shortcuts);
+    connect(manage_keys, &QPushButton::clicked, &dialog, [&] { hotkeys.manage(&dialog); });
     auto* skins = new QComboBox(&dialog);
     skins->setObjectName("preferences-skin");
     populate_skin_choices(skins);
@@ -3159,9 +3180,11 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                 scheme == keyboard_layout_
                     ? hotkey_profile_
                     : settings.value(QStringLiteral("input/layout/") + scheme).toString();
-            populate_hotkeys(shortcuts, scheme, ref);
+            hotkeys.populate(scheme, ref);
+            manage_keys->setEnabled(!scheme.isEmpty());
         } catch (const std::exception&) {
-            shortcuts->clear();
+            hotkeys.populate({}, {});
+            manage_keys->setEnabled(false);
         }
     };
     connect(skins, &QComboBox::currentIndexChanged, &dialog, fill_shortcuts);
@@ -3322,7 +3345,23 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog,
             [&] { preview_status(); });
     preview_status();
-    auto* media = page(ui("Storage"));
+    auto* recording =
+        section(page(ui("Recording"), menu_art(palette(), MenuArt::film)), QStringLiteral("GIF"));
+    auto* fps = new QComboBox(&dialog);
+    fps->setObjectName("preferences-gif-fps");
+    for (int value : {5, 10, 20, 25})
+        fps->addItem(QString::number(value), value);
+    fps->setCurrentIndex(fps->findData(gif_fps_));
+    fps->setFixedWidth(field_width / 2);
+    auto* scale = new QSpinBox(&dialog);
+    scale->setObjectName("preferences-gif-scale");
+    scale->setRange(1, 4);
+    scale->setValue(gif_scale_);
+    scale->setSuffix(QStringLiteral("×"));
+    scale->setFixedWidth(field_width / 2);
+    recording->addRow(ui("GIF frame rate (fps)"), fps);
+    recording->addRow(ui("GIF scale"), scale);
+    auto* media = page(ui("Storage"), style()->standardIcon(QStyle::SP_DriveHDIcon));
     auto* storage = section(media, ui("Display"));
     auto* live_refresh = storage_panel_->findChild<QCheckBox*>("storage-auto-refresh");
     auto* refresh_files = new QCheckBox(ui("Auto refresh"), &dialog);
@@ -3426,27 +3465,6 @@ void CalculatorWindow::preferences(const QString& editor_language) {
             QMessageBox::warning(&dialog, ui("Personalization"), localized_error(e.what()));
         }
     });
-    auto* recording = section(appearance, ui("Recording"));
-    auto* fps = new QComboBox(&dialog);
-    for (int value : {5, 10, 20, 25})
-        fps->addItem(QString::number(value), value);
-    fps->setCurrentIndex(fps->findData(gif_fps_));
-    auto* scale = new QSpinBox(&dialog);
-    scale->setRange(1, 4);
-    scale->setValue(gif_scale_);
-    scale->setSuffix(QStringLiteral("×"));
-    auto* gif_options = new QHBoxLayout;
-    gif_options->setSpacing(12);
-    auto* scale_label = new QLabel(ui("GIF scale"), &dialog);
-    scale_label->setBuddy(scale);
-    fps->setMinimumWidth(field_width / 2);
-    scale->setMinimumWidth(field_width / 2);
-    gif_options->addWidget(fps);
-    gif_options->addSpacing(12);
-    gif_options->addWidget(scale_label);
-    gif_options->addWidget(scale);
-    gif_options->addStretch();
-    recording->addRow(ui("GIF frame rate (fps)"), gif_options);
     auto* macros_page = section(keyboard, ui("Keyboard macros"));
     auto* lock_keys = new QCheckBox(ui("Disable calculator input during macro playback"), &dialog);
     lock_keys->setObjectName(QStringLiteral("disable-playback-keys"));
@@ -3458,7 +3476,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     macros_page->addRow(illustrated);
     lock_keys->setToolTip(ui("Blocks mouse and keyboard input during playback. Use Stop in the "
                              "toolbar to interrupt the macro."));
-    auto* debug = page(ui("Debug"));
+    auto* debug = page(ui("Debug"), style()->standardIcon(QStyle::SP_FileDialogContentsView));
     auto* follow = new QCheckBox(ui("Follow PC"), &dialog);
     follow->setObjectName("preferences-follow-pc");
     follow->setChecked(follow_pc_->isChecked());
@@ -3470,7 +3488,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     severity->setMaximumWidth(field_width);
     logging->addRow(ui("Minimum log level"), severity);
 
-    auto* editor_form = page(ui("Editor"));
+    auto* editor_form = page(ui("Editor"), style()->standardIcon(QStyle::SP_FileIcon));
     auto* colors = section(editor_form, ui("Color schemes"));
     colors->parentWidget()->setObjectName("editor-color-section");
     edit_colors(colors, draft, editor_language, program_font);
@@ -3497,12 +3515,12 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto_acceleration->setToolTip(ui("Temporarily speed up emulation during link transfers."));
     tip(storage, sizes, ui("Choose how file sizes and free space are displayed."));
     tip(storage, encoding, ui("Decode calculator filenames without renaming files."));
-    fps->setToolTip(ui("More frames per second make motion smoother and increase file size."));
-    scale->setToolTip(ui("Multiply the width and height of each recorded frame."));
-    scale_label->setToolTip(scale->toolTip());
+    tip(recording, fps, ui("More frames per second make motion smoother and increase file size."));
+    tip(recording, scale, ui("Multiply the width and height of each recorded frame."));
     tip(logging, severity, ui("Hide messages below this severity in the session log."));
-    if (!editor_language.isEmpty())
-        tabs->setCurrentIndex(tabs->count() - 1);
+    nav->setFixedWidth(std::max(158, nav->sizeHintForColumn(0) + 2 * nav->spacing()));
+    connect(nav, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
+    nav->setCurrentRow(editor_language.isEmpty() ? 0 : nav->count() - 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -3516,8 +3534,9 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                 select_manual_skin(path);
             }
             update_skin_checks();
+            const bool edited = hotkeys.save(!test_mode_);
             if (const auto ref = shortcuts->currentData().toString();
-                !ref.isEmpty() && ref != hotkey_profile_)
+                !ref.isEmpty() && (edited || ref != hotkey_profile_))
                 select_hotkeys(ref, true);
             if (auto* choice = layout_choice->currentData().value<QAction*>())
                 choice->trigger();

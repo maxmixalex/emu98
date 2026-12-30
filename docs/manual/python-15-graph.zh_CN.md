@@ -1,6 +1,8 @@
 # 海龟绘图 turtle
 
-想象有一只海龟位于坐标系的原点，面朝右方。在程序中写下 `t.forward(15)`，它就向前移动 15 个单位，沿途画出一条直线。`t.left(90)` 使它原地向左转 90 度。交替使用移动和转向命令，就能画出多边形。
+使用海龟绘图可以编写重复执行简单动作的程序画出精细复杂的形状。
+
+请想象绘图区有一只机器海龟位于 x-y 平面中的起始位置 (0, 0)。在 `import turtle` 之后，向它发出命令 `turtle.forward(15)`，它将朝它所面对的方向移动 15 个像素，随着它的移动画一条线段。再向它发出命令 `turtle.right(25)`，它将原地顺时针旋转 25 度。
 
 `turtle` 是[可选模块](python-versions.zh_CN.md)。以下示例用 `import turtle as t` 导入。要直接访问单个像素，参见 [casioplot](python-14-plot.zh_CN.md)。
 
@@ -38,7 +40,7 @@ print(t.position(), t.heading())
 
 `turtle.backward(d)`
 
-海龟沿当前朝向的反方向后退 `d` 个单位。海龟的朝向不会改变。等效于 `forward(-d)`。
+让海龟沿其朝向的反方向后退 `d` 距离。海龟的朝向不会改变。等效于 `forward(-d)`。
 
 <a id="api-turtle.back"></a>
 
@@ -56,7 +58,7 @@ print(t.position(), t.heading())
 
 `turtle.goto(x, y)`
 
-直线移动到绝对坐标 `(x, y)`，保留当前朝向。坐标分两个实参给出。已有坐标对 `p` 时用 `goto(*p)` 解包。`goto(p)` 会引发 `TypeError`。
+将海龟移动到绝对位置。如果画笔落下，则会画一条线。海龟的朝向不会改变。坐标分两个实参给出。已有坐标对 `p` 时用 `goto(*p)` 解包。`goto(p)` 会引发 `TypeError`。
 
 <a id="api-turtle.setpos"></a>
 
@@ -74,7 +76,7 @@ print(t.position(), t.heading())
 
 `turtle.setx(x)`
 
-将横坐标设为 `x`，纵坐标和朝向不变。落笔时画水平线。
+设置海龟的 x 坐标为 `x`。 y 坐标保持不变。落笔时画水平线。
 
 从 `(3, 4)` 执行 `setx(-2)` 后，位置为 `(-2, 4)`。横向位移是 −5，落笔时留下长度为 5 的水平线段，即使此时海龟朝向正上方也是如此。
 
@@ -82,13 +84,13 @@ print(t.position(), t.heading())
 
 `turtle.sety(y)`
 
-将纵坐标设为 `y`，横坐标和朝向不变。落笔时画竖直线。依次调用 `setx` 与 `sety` 可画折线，直接调用 `goto` 则只画一条直线。
+将海龟的 y 坐标设置为 `y` 。x 坐标保持不变。落笔时画竖直线。依次调用 `setx` 与 `sety` 可画折线，直接调用 `goto` 则只画一条直线。
 
 <a id="api-turtle.left"></a>
 
 `turtle.left(angle)`
 
-原地逆时针转动 `angle` 度。角度可以是小数。朝向为 0 时，`left(22.5)` 得到 22.5 度。
+将海龟向左转动指定的 `angle` 度。角度可以是小数。朝向为 0 时，`left(22.5)` 得到 22.5 度。
 
 <a id="api-turtle.lt"></a>
 
@@ -100,7 +102,7 @@ print(t.position(), t.heading())
 
 `turtle.right(angle)`
 
-原地顺时针转动 `angle` 度。负角度转向相反方向。绘制正 `n` 边形时，每走完一条边，可向右转过外角 `360 / n`。
+将海龟向右转动指定的 `angle` 度。负角度转向相反方向。绘制正 `n` 边形时，每走完一条边，可向右转过外角 `360 / n`。
 
 <a id="api-turtle.rt"></a>
 
@@ -131,7 +133,7 @@ print(t.position(), t.heading())
 
 `turtle.circle(radius[, extent])`
 
-绘制半径为 `radius` 的圆。圆心位于海龟左侧 `radius` 个单位的位置。`extent` 表示圆心角，以度为单位。省略它时画完整的圆，否则从当前位置开始画圆弧。画弧时海龟的朝向沿圆的切线改变。例如，从原点面向右方画半径为 5 的四分之一圆，终点为 `(5, 5)`，朝向上方。
+绘制一个半径为 `radius` 的圆。圆心位于海龟左边 `radius` 个单位处； `extent` 是一个角度值，确定要绘制圆的哪个部分。如果未给出 `extent`，则绘制整个圆。如果 `extent` 不是一个完整的圆，则圆弧的一个端点是当前的画笔位置。如果 `radius` 为正值则按逆时针方向绘制圆弧，否则按顺时针方向绘制。最后，海龟的朝向将根据 `extent` 值而改变。
 
 ```python
 import turtle as t
@@ -183,7 +185,7 @@ print(t.heading())   # 90
 
 `turtle.distance(x, y)`
 
-返回当前位置到指定点的直线距离。在原点调用 `distance(3, 4)` 得到 5。查询不会移动海龟。
+以海龟步长单位返回从海龟到 (x,y) 的距离。在原点调用 `distance(3, 4)` 得到 5。查询不会移动海龟。
 
 已知两端点的坐标时，可以先抬笔并用 `goto` 移到第一点，再以第二点的坐标调用 `distance`。若要沿这条线段继续前进，先用 `towards` 求出目标方向，再用 `setheading` 改变朝向。
 
@@ -191,7 +193,7 @@ print(t.heading())   # 90
 
 `turtle.towards(x, y)`
 
-返回从当前位置指向目标点的角度。把结果传给 `setheading` 即可朝向目标点。距离为零时没有唯一方向，须先检查距离。
+返回从海龟位置到 (x,y) 的连线的度。把结果传给 `setheading` 即可朝向目标点。距离为零时没有唯一方向，须先检查距离。
 
 ```python
 import turtle as t
@@ -251,7 +253,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.isdown()`
 
-落笔时返回 `True`。绘图函数可先保存该状态，抬笔移动，在返回前恢复原状态。
+若画笔处于落下状态则返回 `True`，处于抬起状态则返回 `False`。绘图函数可先保存该状态，抬笔移动，在返回前恢复原状态。
 
 <a id="api-turtle.pensize"></a>
 
@@ -283,7 +285,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.showturtle()`
 
-显示海龟图标。图标在当前位置出现，画笔状态不变。
+使海龟可见。图标在当前位置出现，画笔状态不变。
 
 <a id="api-turtle.st"></a>
 
@@ -295,7 +297,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.hideturtle()`
 
-隐藏海龟图标以露出线条的端点。图标隐藏后仍能移动和绘图。
+使海龟变为不可见状态。如果画笔处于落下状态，移动时仍会继续绘图。
 
 <a id="api-turtle.ht"></a>
 
@@ -307,7 +309,7 @@ print(t.position(), t.heading())  # (3, 9) 90
 
 `turtle.isvisible()`
 
-图标可见时返回 `True`。海龟初始可见。图标是否可见与画笔是否落下是独立的状态。
+如果海龟可见，则返回 `True`；如果海龟被隐藏，则返回 `False`。
 
 <a id="api-turtle.shape"></a>
 

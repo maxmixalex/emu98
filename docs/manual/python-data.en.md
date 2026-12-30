@@ -1,12 +1,69 @@
-# 6. Data structures
+# 6. Data Structures
 
-Lists, tuples and strings are sequences, with indexing by position and slicing. Dictionaries retrieve values by key. Sets hold distinct items and support membership tests and set operations. The appropriate structure depends on the operations performed most often and whether the contents need to change.
+This chapter covers some things you have already seen in more detail and adds a few new ones.
 
 <a id="section-1"></a>
 
-## 6.1. List methods and stacks
+## 6.1. More on Lists
 
-A list can serve as a last-in, first-out stack. The `append` method pushes an item onto the stack. Calling `pop` without an index removes and returns the top item.
+List objects provide several additional methods.
+
+`list.append(value)`  Append an item to the end. Similar to `a[len(a):] = [x]`.
+
+`list.extend(iterable)`  Extend the list with all items from the iterable.
+
+`list.insert(index, value)`  Insert an item before a given index. The call `a.insert(0, x)` inserts an item at the front.
+
+`list.remove(value)`  Remove the first item equal to the given value. Raise `ValueError` if no such item exists.
+
+`list.pop(index=-1)`  Remove and return the item at a given position, by default the last. An invalid index raises `IndexError`.
+
+`list.clear()`  Remove all items, as in `del a[:]`.
+
+`list.index(value[, start[, stop]])`  Return the zero-based index of the first occurrence of the value, raising `ValueError` if absent.
+
+`list.count(value)`  Return the number of occurrences of the value.
+
+`list.sort(*, key=None, reverse=False)`  Sort the items in place.
+
+`list.reverse()`  Reverse the items in place.
+
+`list.copy()`  Return a shallow copy, as in `a[:]`.
+
+Here are examples using most of these methods.
+
+```pycon
+>>> fruits = ['orange', 'apple', 'pear', 'banana', 'kiwi', 'apple', 'banana']
+>>> fruits.count('apple')
+2
+>>> fruits.count('tangerine')
+0
+>>> fruits.index('banana')
+3
+>>> fruits.index('banana', 4)
+6
+>>> fruits.reverse()
+>>> fruits
+['banana', 'apple', 'kiwi', 'banana', 'pear', 'apple', 'orange']
+>>> fruits.append('grape')
+>>> fruits
+['banana', 'apple', 'kiwi', 'banana', 'pear', 'apple', 'orange', 'grape']
+>>> fruits.sort()
+>>> fruits
+['apple', 'apple', 'banana', 'banana', 'grape', 'kiwi', 'orange', 'pear']
+>>> fruits.pop()
+'pear'
+```
+
+Methods such as `insert`, `remove` and `sort` that only modify the list have no return value printed. They return `None`. This is a design principle for可变data structures in Python.
+
+Not all data can be sorted. For example, `[None, "hello", 10]` cannot be sorted, since integers and strings cannot be compared and `None` cannot be ordered relative to either. Some types have no ordering, so `3+4j < 5+7j` is also invalid.
+
+<a id="section-2"></a>
+
+## 6.2. Using Lists as Stacks and Queues
+
+A list can serve as a stack in which the last element added is the first retrieved. Use `append()` to add an item on top and `pop()` without an index to retrieve it.
 
 ```pycon
 >>> stack = [3, 4, 5]
@@ -26,39 +83,208 @@ A list can serve as a last-in, first-out stack. The `append` method pushes an it
 [3, 4]
 ```
 
-The call `pop(i)` removes and returns the item at index `i`. The call `remove(x)` deletes the first item equal to `x`. The `del` statement can also delete an item by index. Methods such as `insert`, `remove` and `sort` that only modify the list return `None`.
+A list can also serve as a queue, where the first element added is the first retrieved. Appends and pops from the end are fast. Inserting or removing at the beginning is slow because the other elements have to move.
 
 ```pycon
->>> a = [3, 1, 2, 1]
->>> a.remove(1)
->>> a
-[3, 2, 1]
->>> a.sort()
->>> a
-[1, 2, 3]
+>>> queue = ['Eric', 'John', 'Michael']
+>>> queue.append('Terry')
+>>> queue.append('Graham')
+>>> queue.pop(0)
+'Eric'
+>>> queue.pop(0)
+'John'
+>>> queue
+['Michael', 'Terry', 'Graham']
+```
+
+<a id="section-3"></a>
+
+## 6.3. List Comprehensions
+
+List comprehensions are a concise way to create lists. Typical uses include computing a value for each member of a sequence or iterable and selecting a subsequence whose elements satisfy a condition.
+
+For example, here is a list of squares.
+
+```python
+squares = []
+for x in range(10):
+    squares.append(x**2)
+print(squares)
+```
+
+```text
+[0, 1, 4, 9, 16, 25, 36, 49, 64, 81]
+```
+
+The loop creates or overwrites the variable `x`, which still exists afterwards. The same list can be calculated without this side effect.
+
+```python
+squares = [x**2 for x in range(10)]
+```
+
+A list comprehension consists of an expression followed by a `for` clause and zero or more `for` or `if` clauses, enclosed in square brackets. The result is a new list obtained by evaluating the expression in the context of those clauses.
+
+```pycon
+>>> [(x, y) for x in [1,2,3] for y in [3,1,4] if x != y]
+[(1, 3), (1, 4), (2, 3), (2, 1), (2, 4), (3, 1), (3, 4)]
+```
+
+This is equivalent to
+
+```python
+combs = []
+for x in [1,2,3]:
+    for y in [3,1,4]:
+        if x != y:
+            combs.append((x, y))
+print(combs)
+```
+
+```text
+[(1, 3), (1, 4), (2, 3), (2, 1), (2, 4), (3, 1), (3, 4)]
+```
+
+Note the identical order of the `for` and `if` statements in these two forms.
+
+If the expression is a tuple, as in `(x, y)`, it must be parenthesised.
+
+```pycon
+>>> vec = [-4, -2, 0, 2, 4]
+>>> [x*2 for x in vec]
+[-8, -4, 0, 4, 8]
+>>> [x for x in vec if x >= 0]
+[0, 2, 4]
+>>> [abs(x) for x in vec]
+[4, 2, 0, 2, 4]
+>>> freshfruit = ['  banana', '  loganberry ', 'passion fruit  ']
+>>> [weapon.strip() for weapon in freshfruit]
+['banana', 'loganberry', 'passion fruit']
+>>> [(x, x**2) for x in range(6)]
+[(0, 0), (1, 1), (2, 4), (3, 9), (4, 16), (5, 25)]
+>>> vec = [[1,2,3], [4,5,6], [7,8,9]]
+>>> [num for elem in vec for num in elem]
+[1, 2, 3, 4, 5, 6, 7, 8, 9]
+```
+
+List comprehensions can contain complex expressions and nested functions.
+
+```pycon
+>>> from math import pi
+>>> [str(round(pi, i)) for i in range(1, 6)]
+['3.1', '3.14', '3.142', '3.1416', '3.14159']
+```
+
+<a id="section-4"></a>
+
+## 6.4. Nested List Comprehensions
+
+The initial expression in a comprehension can be any expression, including another comprehension.
+
+Consider this three-by-four matrix represented by a list of three lists of length four.
+
+```pycon
+>>> matrix = [
+...     [1, 2, 3, 4],
+...     [5, 6, 7, 8],
+...     [9, 10, 11, 12],
+... ]
+```
+
+This list comprehension transposes rows and columns.
+
+```pycon
+>>> [[row[i] for row in matrix] for i in range(4)]
+[[1, 5, 9], [2, 6, 10], [3, 7, 11], [4, 8, 12]]
+```
+
+The nested list comprehension is evaluated in the context of the `for` that follows it. The result is the same as in this loop.
+
+```pycon
+>>> transposed = []
+>>> for i in range(4):
+...     transposed.append([row[i] for row in matrix])
+...
+>>> transposed
+[[1, 5, 9], [2, 6, 10], [3, 7, 11], [4, 8, 12]]
+```
+
+In turn, that is equivalent to the following.
+
+```pycon
+>>> transposed = []
+>>> for i in range(4):
+...     transposed_row = []
+...     for row in matrix:
+...         transposed_row.append(row[i])
+...     transposed.append(transposed_row)
+...
+>>> transposed
+[[1, 5, 9], [2, 6, 10], [3, 7, 11], [4, 8, 12]]
+```
+
+In practice a built-in function is often preferable to a complex loop. Here `zip()` does the job.
+
+```pycon
+>>> list(zip(*matrix))
+[(1, 5, 9), (2, 6, 10), (3, 7, 11), (4, 8, 12)]
+```
+
+See [Unpacking Argument Lists](python-functions.en.md#section-5) for the asterisk in this line.
+
+<a id="section-5"></a>
+
+## 6.5. The del Statement
+
+The `del` statement removes an item by index rather than by value. It can also remove slices or clear the whole list.
+
+```pycon
+>>> a = [-1, 1, 66.25, 333, 333, 1234.5]
 >>> del a[0]
 >>> a
-[2, 3]
+[1, 66.25, 333, 333, 1234.5]
+>>> del a[2:4]
+>>> a
+[1, 66.25, 1234.5]
+>>> del a[:]
+>>> a
+[]
 ```
 
-A list can also serve as a first-in, first-out queue. Appending and popping at the end are fast. Inserting or deleting at the front shifts the remaining items. For a long queue, one strategy is to advance a head index and occasionally discard the processed prefix in one slice.
-
-<a id="section-2"></a>
-
-## 6.2. Tuples, sequence unpacking and list comprehensions
-
-A tuple consists of values separated by commas. The statement `t = 12345, 54321, "hello!"` packs three values into a tuple. The reverse operation, sequence unpacking, works with many iterables. Without a starred target, the number of variables on the left must match the number of items on the right.
+It can also delete an entire variable.
 
 ```pycon
->>> t = 12345, 54321, "hello!"
->>> t[0]
-12345
->>> x, y, z = t
->>> z
-'hello!'
+>>> del a
 ```
 
-Write an empty tuple as `()`. A one-item tuple requires a trailing comma. The items of a tuple cannot be reassigned, although they can themselves be mutable objects such as lists.
+Referring to `a` after this point is an error until another value is assigned to it.
+
+<a id="section-6"></a>
+
+## 6.6. Tuples and Sequences
+
+Lists and strings have many common properties, including indexing and slicing. Both are sequence types. Another standard sequence type is the tuple.
+
+A tuple consists of a number of values separated by commas.
+
+```pycon
+>>> t = 12345, 54321, 'hello!'
+>>> t[0]
+12345
+>>> t
+(12345, 54321, 'hello!')
+>>> u = t, (1, 2, 3, 4, 5)
+>>> u
+((12345, 54321, 'hello!'), (1, 2, 3, 4, 5))
+>>> t[0] = 88888
+TypeError: 'tuple' object does not support item assignment
+>>> v = ([1, 2, 3], [3, 2, 1])
+>>> v
+([1, 2, 3], [3, 2, 1])
+```
+
+On output tuples are always enclosed in parentheses so that nested tuples are interpreted correctly. On input parentheses are optional in many contexts. Tuple items cannot be assigned, but a tuple may contain可变objects.
+
+The empty tuple is written as a pair of parentheses. A tuple containing exactly one item is written with a trailing comma. Parentheses alone do not suffice.
 
 ```pycon
 >>> empty = ()
@@ -71,113 +297,195 @@ Write an empty tuple as `()`. A one-item tuple requires a trailing comma. The it
 ('hello',)
 ```
 
-List comprehensions commonly apply an operation to each item or select items that meet a condition. The brackets contain an expression followed by a `for` clause and zero or more additional `for` or `if` clauses. A tuple in the expression needs parentheses.
+The statement `t = 12345, 54321, "hello!"` is an example of tuple packing. The reverse operation also works.
 
 ```pycon
->>> vec = [-4, -2, 0, 2, 4]
->>> [x * 2 for x in vec]
-[-8, -4, 0, 4, 8]
->>> [x for x in vec if x >= 0]
-[0, 2, 4]
->>> [abs(x) for x in vec]
-[4, 2, 0, 2, 4]
->>> [(x, x**2) for x in range(6)]
-[(0, 0), (1, 1), (2, 4), (3, 9), (4, 16), (5, 25)]
+>>> x, y, z = t
 ```
 
-The clauses occur in the same order as in the corresponding loops. For example, this comprehension is equivalent to the program that follows.
+Sequence unpacking works for any sequence on the right. It requires as many variables on the left as there are elements on the right. Multiple assignment combines tuple packing and sequence unpacking.
+
+<a id="section-7"></a>
+
+## 6.7. Sets
+
+A set is an unordered collection with no duplicate elements. It supports membership testing, removing duplicates, union, intersection, difference and symmetric difference.
+
+Use braces or `set()` to create a set. An empty set must be written as `set()` because `{}` creates an empty dictionary.
+
+The iteration or display order of a set can differ from what you expect.
+
+Here are some examples.
 
 ```pycon
->>> [(x, y) for x in [1,2,3] for y in [3,1,4] if x != y]
-[(1, 3), (1, 4), (2, 3), (2, 1), (2, 4), (3, 1), (3, 4)]
+>>> basket = {'apple', 'orange', 'apple', 'pear', 'orange', 'banana'}
+>>> print(basket)
+{'orange', 'banana', 'pear', 'apple'}
+>>> 'orange' in basket
+True
+>>> 'crabgrass' in basket
+False
+
+>>> a = set('abracadabra')
+>>> b = set('alacazam')
+>>> a
+{'a', 'r', 'b', 'c', 'd'}
+>>> a - b
+{'r', 'd', 'b'}
+>>> a | b
+{'a', 'c', 'r', 'd', 'b', 'm', 'z', 'l'}
+>>> a & b
+{'a', 'c'}
+>>> a ^ b
+{'r', 'd', 'b', 'm', 'z', 'l'}
 ```
 
-```python
-combs = []
-for x in [1, 2, 3]:
-    for y in [3, 1, 4]:
-        if x != y:
-            combs.append((x, y))
-print(combs)
+Set comprehensions are supported too.
+
+```pycon
+>>> a = {x for x in 'abracadabra' if x not in 'abc'}
+>>> a
+{'r', 'd'}
 ```
 
-<a id="section-3"></a>
+<a id="section-8"></a>
 
-## 6.3. Dictionaries
+## 6.8. Dictionaries
 
-The main operations on a dictionary are storing a value under a key and retrieving it by that key. Keys are unique within a dictionary. Assigning to an existing key replaces its value. Use `del` to delete a key-value pair.
+Another useful built-in data type is the dictionary. Sequences are indexed by consecutive integers, while dictionaries are indexed by keys. Strings and numbers work as keys, as do tuples containing only strings, numbers or other such tuples. A list cannot serve as a key because it can be changed in place.
+
+Think of a dictionary as a set of key and value pairs, with unique keys. A pair of braces creates an empty dictionary. A comma-separated list of pairs inside braces supplies initial items.
+
+The main operations store values under keys and extract them by key. Use `del` to remove a pair. Storing a new value under an existing key replaces the old value.
+
+Extracting a missing key with `d[key]` raises `KeyError`. Use `get()` to return `None` or a specified default instead.
+
+Use `in` to test whether a key is present. To list the keys in sorted order use `sorted(d)`.
 
 ```pycon
 >>> tel = {'jack': 4098, 'sape': 4139}
 >>> tel['guido'] = 4127
 >>> tel['jack']
 4098
->>> del tel['sape']
->>> sorted(tel)
-['guido', 'jack']
->>> 'jack' in tel
-True
+>>> tel['irv']
+KeyError: 'irv'
 >>> print(tel.get('irv'))
 None
+>>> del tel['sape']
+>>> tel['irv'] = 4127
+>>> sorted(tel)
+['guido', 'irv', 'jack']
+>>> 'guido' in tel
+True
+>>> 'jack' not in tel
+False
 ```
 
-Looking up an absent key with `d[key]` raises `KeyError`. In that case `d.get(key, default)` returns the default, which is `None` if omitted. Membership testing with `in` distinguishes an absent key from one whose value happens to be `None`.
-
-To count occurrences, use zero as the default for a missing key. Iterating over a dictionary yields keys. Its `items()` method yields pairs of keys and values. To present a specific order, sort the keys.
-
-```python
-counts = {}
-for letter in "abracadabra":
-    counts[letter] = counts.get(letter, 0) + 1
-for key in sorted(counts):
-    print(key, counts[key])
-```
-
-<a id="section-4"></a>
-
-## 6.4. Sets
-
-A set is an unordered collection of distinct items. Typical uses include membership testing and removing duplicates. Sets also support union, intersection, difference and symmetric difference. Use `set()` to create an empty set, since `{}` creates an empty dictionary.
+The `dict()` constructor builds a dictionary directly from a sequence of pairs.
 
 ```pycon
->>> a = set("abracadabra")
->>> b = set("alacazam")
->>> sorted(a)
-['a', 'b', 'c', 'd', 'r']
->>> sorted(a - b)
-['b', 'd', 'r']
->>> sorted(a & b)
-['a', 'c']
->>> sorted(a | b)
-['a', 'b', 'c', 'd', 'l', 'm', 'r', 'z']
->>> sorted(a ^ b)
-['b', 'd', 'l', 'm', 'r', 'z']
+>>> dict([('sape', 4139), ('guido', 4127), ('jack', 4098)])
+{'guido': 4127, 'sape': 4139, 'jack': 4098}
 ```
 
-Sets have no positional indices. Here `sorted` displays each result in alphabetical order. The expression `a ^ b` contains the items that occur in exactly one of the two sets.
+Dictionary comprehensions can create dictionaries from arbitrary key and value expressions.
 
-<a id="section-5"></a>
+```pycon
+>>> {x: x**2 for x in (2, 4, 6)}
+{4: 16, 2: 4, 6: 36}
+```
 
-## 6.5. Nested lists
+When the keys are simple strings, keyword arguments are sometimes convenient.
 
-The initial expression of a list comprehension can be any expression, including another list comprehension. Here three lists of length four represent a matrix. The nested comprehension transposes its rows and columns.
+```pycon
+>>> dict(sape=4139, guido=4127, jack=4098)
+{'guido': 4127, 'sape': 4139, 'jack': 4098}
+```
+
+<a id="section-9"></a>
+
+## 6.9. Looping Techniques
+
+When looping through a dictionary, the `items()` method retrieves the key and value together. A calculator dictionary does not guarantee insertion order, so the two lines may appear in either order.
 
 ```python
-matrix = [
-    [1, 2, 3, 4],
-    [5, 6, 7, 8],
-    [9, 10, 11, 12]
-]
-transposed = [[row[i] for row in matrix] for i in range(4)]
-print(transposed)
-print(list(zip(*matrix)))
+knights = {'gallahad': 'the pure', 'robin': 'the brave'}
+for k, v in knights.items():
+    print(k, v)
 ```
 
 ```text
-[[1, 5, 9], [2, 6, 10], [3, 7, 11], [4, 8, 12]]
-[(1, 5, 9), (2, 6, 10), (3, 7, 11), (4, 8, 12)]
+robin the brave
+gallahad the pure
 ```
 
-For each column index `i`, the inner comprehension selects item `i` from each row. In `zip(*matrix)` the rows are [unpacked as arguments](python-functions.en.md#section-5). Each step returns a tuple for one column. With unequal row lengths, `zip` stops at the end of the shortest row.
+To loop over two or more sequences in parallel, pair their entries using `zip()`.
 
-The expression `[[0] * 4] * 3` repeats a reference to a single row. The comprehension `[[0] * 4 for i in range(3)]` creates a separate list for each row. To copy each row of an existing matrix use `[row[:] for row in matrix]`.
+```python
+questions = ['name', 'quest', 'favorite color']
+answers = ['lancelot', 'the holy grail', 'blue']
+for q, a in zip(questions, answers):
+    print('What is your {0}?  It is {1}.'.format(q, a))
+```
+
+```text
+What is your name?  It is lancelot.
+What is your quest?  It is the holy grail.
+What is your favorite color?  It is blue.
+```
+
+Use `sorted()` to loop in sorted order without altering the original sequence.
+
+```python
+basket = ['apple', 'orange', 'apple', 'pear', 'orange', 'banana']
+for i in sorted(basket):
+    print(i)
+```
+
+```text
+apple
+apple
+banana
+orange
+orange
+pear
+```
+
+<a id="section-10"></a>
+
+## 6.10. More on Conditions
+
+Conditions in `while` and `if` can use arbitrary expressions.
+
+The comparison operators `in` and `not in` test membership. The operators `is` and `is not` compare object identity.
+
+Comparisons can be chained. For example, `a < b == c` tests whether `a` is less than `b` and `b` equals `c`.
+
+Combine comparisons with `and` and `or`. Negate a comparison with `not`. Among these three operators `not` has the highest priority and `or` the lowest.
+
+The Boolean operators `and` and `or` short-circuit. Arguments are evaluated from left to right and evaluation stops as soon as the outcome is determined. The value returned is the last argument evaluated.
+
+The result of a Boolean expression can be assigned to a variable.
+
+```pycon
+>>> string1, string2, string3 = '', 'Trondheim', 'Hammer Dance'
+>>> non_null = string1 or string2 or string3
+>>> non_null
+'Trondheim'
+```
+
+<a id="section-11"></a>
+
+## 6.11. Comparing Sequences
+
+Sequences of a given type can be compared lexicographically. Compare the first items. If they differ, their ordering determines the outcome. Otherwise compare the second items, and continue. If one sequence is an initial subsequence of the other it comes first. Nested sequences are compared recursively. The calculator compares strings byte by byte.
+
+```text
+(1, 2, 3)              < (1, 2, 4)
+[1, 2, 3]              < [1, 2, 4]
+'ABC' < 'C' < 'Pascal' < 'Python'
+(1, 2, 3, 4)           < (1, 2, 4)
+(1, 2)                 < (1, 2, -1)
+(1, 2, 3)             == (1.0, 2.0, 3.0)
+(1, 2, ('aa', 'ab'))   < (1, 2, ('abc', 'a'), 4)
+```

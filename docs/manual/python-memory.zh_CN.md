@@ -10,6 +10,29 @@
 
 ## 按需生成数值
 
+迭代器的输出有两个很常见的使用方式，1) 对每一个元素执行操作，2) 选择一个符合条件的元素子集。比如，给定一个字符串列表，你可能想去掉每个字符串尾部的空白字符，或是选出所有包含给定子串的字符串。
+
+列表推导式和生成器表达式 (简写："listcomp" 和 "genexp") 让这些操作更加简明。
+
+```pycon
+>>> line_list = ['  line 1\n', 'line 2  \n', ' \n', '']
+
+>>> # 生成器表达式 -- 返回迭代器
+>>> stripped_iter = (line.strip() for line in line_list)
+
+>>> # 列表推导式 -- 返回列表
+>>> stripped_list = [line.strip() for line in line_list]
+```
+
+你可以加上条件语句 `"if"` 来选取特定的元素:
+
+```pycon
+>>> stripped_list = [line.strip() for line in line_list
+...                  if line != ""]
+```
+
+通过列表推导式，你会获得一个 Python 列表。`stripped_list` 就是一个包含所有结果行的列表，并不是迭代器。 生成器表达式会返回一个迭代器，它在必要的时候计算结果，避免一次性生成所有的值。 这意味着，如果迭代器返回一个无限数据流或者大量的数据，列表推导式就不太好用了。这种情况下生成器表达式会更受青睐。
+
 ```python
 def sumsq(n):
     return sum(i * i for i in range(n))

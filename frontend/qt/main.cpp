@@ -3317,7 +3317,12 @@ void rom_wizard_test() {
         QTimer::singleShot(0, [name] {
             auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
             if (picker) {
-                picker->selectFile(name);
+                // With synchronous focus changes selectFile() can leave the
+                // focused file-name field empty. Enter the full path directly.
+                if (auto* field = picker->findChild<QLineEdit*>("fileNameEdit"))
+                    field->setText(name);
+                else
+                    picker->selectFile(name);
                 static_cast<QDialog*>(picker)->accept();
             } else if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
                 dialog->reject();
@@ -3390,7 +3395,10 @@ void rom_wizard_test() {
                     warning->accept();
             });
             if (picker) {
-                picker->selectFile(bad_path);
+                if (auto* field = picker->findChild<QLineEdit*>("fileNameEdit"))
+                    field->setText(bad_path);
+                else
+                    picker->selectFile(bad_path);
                 static_cast<QDialog*>(picker)->accept();
             }
         });
@@ -3569,6 +3577,24 @@ void rom_wizard_test() {
     capture_dialog(book, "EMU98_QT_TEST_PYTHON_HOME");
     contents->itemActivated(python_book->child(0), 0);
     capture_dialog(book, "EMU98_QT_TEST_PYTHON_TUTORIAL");
+    reader->anchorClicked(QUrl(QStringLiteral("python-versions.zh_CN.html")));
+    QImage previous_model;
+    for (const auto* name : {"fx-9750GIII", "fx-9860GIII", "Graph 35+E II"}) {
+        auto model = reader->document()->find(QString::fromLatin1(name));
+        require(!model.isNull() && model.selectionStart() >= 2, "A model name remains searchable");
+        model.setPosition(model.selectionStart() - 2);
+        model.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+        const auto icon = model.charFormat().toImageFormat();
+        const auto miniature = reader->document()
+                                   ->resource(QTextDocument::ImageResource, QUrl(icon.name()))
+                                   .value<QImage>();
+        require(icon.name() == QStringLiteral("model:") + name && !miniature.isNull() &&
+                    miniature != previous_model && miniature.hasAlphaChannel() &&
+                    miniature.pixelColor(0, 0).alpha() < 128,
+                "Use the referenced machine's own transparent face before its name");
+        previous_model = miniature;
+    }
+    capture_dialog(book, "EMU98_QT_TEST_MANUAL_MODELS");
     reader->anchorClicked(QUrl(QStringLiteral("python-17-editor.zh_CN.html")));
     const auto text_inset = [&] {
         return reader->cursorRect(QTextCursor(reader->document())).left() +
@@ -3584,6 +3610,16 @@ void rom_wizard_test() {
                 figure.width() + 2 * text_inset() <= reader->viewport()->width(),
             "Local screenshot fits the manual text column");
     capture_dialog(book, "EMU98_QT_TEST_MANUAL_SCREENSHOT");
+    require(qAbs(figure.width() * reader->devicePixelRatioF() - screenshot.width()) < 1 &&
+                figure.width() <= 710 && figure.isAnchor(),
+            "Inline screenshot uses the requested device density");
+    reader->anchorClicked(QUrl(figure.anchorHref()));
+    auto* viewer = book->findChild<QDialog*>("manual-figure");
+    auto* original = viewer ? viewer->findChild<QLabel*>() : nullptr;
+    require(viewer && viewer->isVisible() && original &&
+                original->pixmap().size() == QSize(1420, 630),
+            "Open the original screenshot independently of column width");
+    viewer->close();
     reader->anchorClicked(QUrl(QStringLiteral("basic-01-program.zh_CN.html")));
     require(!exe_key().isNull() &&
                 reader->toPlainText().contains(QChar::ObjectReplacementCharacter),
@@ -6124,19 +6160,51 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             require(set_ui_language("zh_CN", false), "Capture localized preferences");
         std::exception_ptr pref_error;
         bool inspected = false;
+        QString staged_keys;
+        const auto stage_shortcuts = [&](QDialog* dialog, QComboBox* shortcuts, QPushButton* manage,
+                                         bool capture) {
+            const int before = shortcuts->count();
+            bool opened = false;
+            QTimer::singleShot(0, dialog, [&] {
+                auto* manager = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!manager || manager == dialog)
+                    return;
+                auto* create = manager->findChild<QPushButton*>("hotkey-manager-new");
+                auto* buttons = manager->findChild<QDialogButtonBox*>();
+                if (create && buttons && manager->objectName() == "hotkey-manager" &&
+                    manager->findChild<QTableWidget*>("bindings-table")) {
+                    opened = !capture || capture_directory.isEmpty() ||
+                             manager->grab().save(QDir(capture_directory).filePath("hotkeys.png"));
+                    QTimer::singleShot(0, manager, [] {
+                        if (auto* input =
+                                qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                            input->setTextValue("Staged keys");
+                            input->accept();
+                        }
+                    });
+                    create->click();
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                } else {
+                    manager->reject();
+                }
+            });
+            manage->click();
+            return opened && shortcuts->count() == before + 1 &&
+                   shortcuts->currentText() == "Staged keys";
+        };
         QTimer::singleShot(0, &window, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             try {
                 require(dialog && dialog->objectName() == QStringLiteral("preferences-dialog"),
                         "Unified preferences dialog");
-                auto* tabs = dialog->findChild<QTabWidget*>("preferences-navigation");
-                require(tabs && tabs->count() == 7 &&
+                auto* nav = dialog->findChild<QListWidget*>("preferences-navigation");
+                require(nav && nav->count() == 8 &&
                             !dialog->findChild<QTableWidget*>("bindings-table"),
                         "All preferences pages");
                 auto* kind = dialog->findChild<QComboBox*>("battery-type");
                 auto* speed = dialog->findChild<QComboBox*>("preferences-speed");
-                require(tabs->tabText(1) == ui("Emulation") &&
-                            tabs->tabText(2) == ui("Appearance") &&
+                require(nav->item(1)->text() == ui("Emulation") &&
+                            nav->item(2)->text() == ui("Appearance") &&
                             dialog->findChild<QWidget*>("scaling-section") &&
                             dialog->findChild<QComboBox*>("preferences-layout") && kind && speed &&
                             dialog->findChild<QCheckBox*>("preferences-auto-refresh") &&
@@ -6144,10 +6212,22 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                             dialog->findChild<QComboBox*>("preferences-lcd-colors") &&
                             dialog->findChild<QComboBox*>("preferences-skin"),
                         "Menu and toolbar choices in preferences");
-                for (int i = 0; i < tabs->count(); ++i) {
-                    tabs->setCurrentIndex(i);
+                auto* fps = dialog->findChild<QComboBox*>("preferences-gif-fps");
+                auto* scale = dialog->findChild<QSpinBox*>("preferences-gif-scale");
+                auto* shortcuts = dialog->findChild<QComboBox*>("preferences-hotkeys");
+                auto* manage = dialog->findChild<QPushButton*>("preferences-manage-hotkeys");
+                require(nav->item(3)->text() == ui("Keyboard") &&
+                            nav->item(4)->text() == ui("Recording") && fps && scale && shortcuts &&
+                            manage && manage->isEnabled(),
+                        "Recording and shortcut pages");
+                for (int i = 0; i < nav->count(); ++i) {
+                    nav->setCurrentRow(i);
                     QApplication::processEvents();
-                    require(tabs->currentIndex() == i, "Preference navigation");
+                    require(nav->currentRow() == i, "Preference navigation");
+                    require(fps->isVisible() == (i == 4) && scale->isVisible() == (i == 4),
+                            "GIF settings live only under Recording");
+                    require(shortcuts->isVisible() == (i == 3) && manage->isVisible() == (i == 3),
+                            "Shortcut selector and manager are together on Keyboard");
                     auto* order = dialog->findChild<QListWidget*>("status-order");
                     require(order && order->isVisible() == (i == 0), "Status order under General");
                     require(kind->isVisible() == (i == 1) && speed->isVisible() == (i == 1),
@@ -6193,6 +6273,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                             dialog->grab().save(
                                 QDir(capture_directory).filePath(QStringLiteral("%1.png").arg(i))),
                             "Capture preferences page");
+                    if (i == 3) {
+                        require(stage_shortcuts(dialog, shortcuts, manage, true),
+                                "Shortcut manager refreshes the selected set in Preferences");
+                        staged_keys = resource_path(shortcuts->currentData().toString());
+                    }
                     if (i == 1) {
                         auto* curve = dialog->findChild<QWidget*>("battery-curve");
                         const int original = kind->currentIndex();
@@ -6218,7 +6303,45 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             require(set_ui_language(pref_language, false), "Restore preferences language");
         if (pref_error)
             std::rethrow_exception(pref_error);
-        require(inspected, "Preferences test executed");
+        require(inspected && !staged_keys.isEmpty() && !QFileInfo::exists(staged_keys),
+                "Cancelling Preferences discards staged shortcut edits");
+        CalculatorWindow offline_keys(std::unique_ptr<Machine>{}, {}, true);
+        auto* offline_pref = offline_keys.findChild<QAction*>("preferences-action");
+        require(offline_pref && offline_pref->isEnabled(), "Preferences without ROM");
+        QString accepted_keys;
+        QTimer::singleShot(0, &offline_keys, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto* nav = dialog->findChild<QListWidget*>("preferences-navigation");
+            auto* choices = dialog->findChild<QComboBox*>("preferences-hotkeys");
+            auto* manage = dialog->findChild<QPushButton*>("preferences-manage-hotkeys");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (nav && choices && manage && manage->isEnabled() && buttons) {
+                nav->setCurrentRow(3);
+                if (stage_shortcuts(dialog, choices, manage, false)) {
+                    accepted_keys = choices->currentData().toString();
+                    if (accepted_keys.startsWith("data:user/hotkey/") &&
+                        !QFileInfo::exists(resource_path(accepted_keys))) {
+                        buttons->button(QDialogButtonBox::Ok)->click();
+                        return;
+                    }
+                    accepted_keys.clear();
+                }
+            }
+            dialog->reject();
+        });
+        offline_pref->trigger();
+        auto* offline_menu = offline_keys.findChild<QMenu*>("hotkey-menu");
+        require(offline_menu && !accepted_keys.isEmpty(), "Create a shortcut profile without ROM");
+        offline_menu->aboutToShow();
+        require(std::ranges::any_of(offline_menu->actions(),
+                                    [&](QAction* action) {
+                                        return action->data().toString() == accepted_keys &&
+                                               action->isChecked();
+                                    }) &&
+                    QFile::remove(resource_path(accepted_keys)),
+                "Confirming Preferences saves and activates the new shortcuts without ROM");
     } else {
         window.advance(40'000'000);
         require(sha256(window.observation().lcd) ==

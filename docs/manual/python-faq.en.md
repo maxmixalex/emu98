@@ -30,6 +30,9 @@ File and execution questions cover the file list, editor and shell. Programming 
   - [Why does a second iteration yield no values?](python-faq-code.en.md#section-4)
   - [Why do default arguments retain values between calls?](python-faq-code.en.md#section-5)
   - [Why is a decimal result slightly different from the expected value?](python-faq-code.en.md#section-6)
+  - [Why do lambdas defined in a loop all return the same result?](python-faq-code.en.md#section-7)
+  - [What are negative indices?](python-faq-code.en.md#section-8)
+  - [Why does -22 // 10 return -3?](python-faq-code.en.md#section-9)
 
 - [Calculator, graphics and tools FAQ](python-faq-model.en.md)
   - [Why does importing turtle or pyplot fail?](python-faq-model.en.md#section-1)
