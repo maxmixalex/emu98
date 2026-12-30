@@ -173,13 +173,17 @@ void conditional_breakpoints() {
         Session session(std::make_unique<Machine>(rom, true, std::nullopt, profile.id));
         auto& m = session.machine();
         constexpr u32 start = 0xa0000000, loop = start + 4, ram = 0x88001000;
-        for (const auto* text : {"x ==", "(2+3", "5 < > 4", "print(123)", "a[2]", "3..4"})
+        for (const auto* text :
+             {"x ==", "(2+3", "5 < > 4", "print(123)", "a[2]", "3..4", "1,25", "1e+", "1e999"})
             require(!SourceCondition(text).valid(), "Reject invalid source condition");
         require(!SourceCondition("0", true).valid() && !SourceCondition("-2", true).valid(),
                 "Hit count must be positive");
         const SourceCondition condition("1 < 4 < 7 and (-5 % 3 == 1 or undefined)");
         require(condition.valid() && condition.matches(m, true) && !condition.failed(m.cpu.cycles),
                 "Numeric conditions and short-circuit evaluation");
+        const SourceCondition decimal(".5+1.25e-1 == 0.625 and -2E+1 < -19");
+        require(decimal.valid() && decimal.matches(m, true) && !decimal.failed(m.cpu.cycles),
+                "Decimal and exponent literals stop before the following operator");
         const SourceCondition unknown("missing > 0");
         require(unknown.matches(m, true) && unknown.failed(m.cpu.cycles),
                 "Unavailable variables stop with a condition error");

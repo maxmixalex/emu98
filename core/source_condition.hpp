@@ -1,8 +1,9 @@
 #pragma once
 
-#include <charconv>
 #include <cmath>
+#include <locale>
 #include <map>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -83,11 +84,14 @@ class Parser {
             }
             throw Invalid{};
         }
+        // The Apple SDK lacks floating-point from_chars. Keep the debugger's
+        // decimal point independent of the desktop's locale on every host.
+        std::istringstream input{std::string(text_)};
+        input.imbue(std::locale::classic());
         double value = 0;
-        const auto r = std::from_chars(text_.data(), text_.data() + text_.size(), value);
-        if (r.ec != std::errc{} || !std::isfinite(value))
+        if (!(input >> std::noskipws >> value) || !std::isfinite(value))
             throw Invalid{};
-        text_.remove_prefix(std::size_t(r.ptr - text_.data()));
+        text_.remove_prefix(input.eof() ? text_.size() : std::size_t(input.tellg()));
         return value;
     }
     Value primary(bool run, unsigned depth) {
