@@ -5643,15 +5643,17 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     auto* line = prompt->findChild<QLineEdit*>();
                     auto* submit =
                         prompt->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
-                    require(!submit->isEnabled() && line && !line->hasAcceptableInput() &&
-                                warning && warning->isVisible() && !warning->toolTip().isEmpty() &&
-                                line->findChild<QLabel*>("input-balloon") &&
-                                line->findChild<QLabel*>("input-balloon")->isVisible(),
-                            "Invalid input stays editable with a warning");
+                    auto* balloon = prompt->findChild<QLabel*>("input-balloon");
+                    require(
+                        !submit->isEnabled() && line && !line->hasAcceptableInput() && warning &&
+                            warning->isVisible() && !warning->toolTip().isEmpty() && balloon &&
+                            balloon->isVisible() &&
+                            !balloon->geometry().intersects(
+                                QRect(submit->mapToGlobal(QPoint()), submit->size())),
+                        "Invalid input stays editable and its warning leaves the buttons visible");
                     prompt->setTextValue(QStringLiteral("Renamed file.txt"));
                     require(submit->isEnabled() && line->hasAcceptableInput() &&
-                                !warning->isVisible() &&
-                                !line->findChild<QLabel*>("input-balloon")->isVisible(),
+                                !warning->isVisible() && !balloon->isVisible(),
                             "Valid name clears warning");
                     prompt->accept();
                 } else if (auto* message =

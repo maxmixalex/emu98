@@ -291,6 +291,8 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
     save(out.filePath(file), html.toUtf8());
     files += QStringLiteral("<file>%1</file>").arg(file);
     auto sections = QStringLiteral("<section title=\"%1\" ref=\"%2\">").arg(title, file);
+    if (!pending)
+        return sections; // The Emu98 introduction links to separately generated manuals.
     for (const auto& child : std::as_const(children)) {
         if (!pending->remove(child))
             throw std::runtime_error("Duplicate or missing manual topic: " + child.toStdString());

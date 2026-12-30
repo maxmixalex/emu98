@@ -67,12 +67,32 @@ class InputBalloon final : public QLabel {
         }
         const auto screen = field_->screen()->availableGeometry();
         setMaximumWidth(qMin(420, screen.width()));
+        setWordWrap(false);
+        if (sizeHint().width() > maximumWidth())
+            setWordWrap(true);
         adjustSize();
         const QPoint origin = field_->mapToGlobal(QPoint());
         const int below = origin.y() + field_->height() + 3;
-        const int y = below + height() <= screen.bottom() ? below : origin.y() - height() - 3;
-        move(qBound(screen.left(), origin.x(), screen.right() + 1 - width()),
-             qMax(screen.top(), y));
+        int x = origin.x(), y = below;
+        // A name prompt has its entire button row immediately below the field.
+        if (qobject_cast<QInputDialog*>(owner_.data())) {
+            const auto frame = owner_->frameGeometry();
+            if (frame.right() + 4 + width() <= screen.right()) {
+                x = frame.right() + 4;
+                y = origin.y();
+            } else if (frame.left() - 4 - width() >= screen.left()) {
+                x = frame.left() - 4 - width();
+                y = origin.y();
+            } else {
+                y = frame.bottom() + 4;
+                if (y + height() > screen.bottom())
+                    y = frame.top() - height() - 4;
+            }
+        } else if (below + height() > screen.bottom()) {
+            y = origin.y() - height() - 3;
+        }
+        move(qBound(screen.left(), x, qMax(screen.left(), screen.right() + 1 - width())),
+             qBound(screen.top(), y, qMax(screen.top(), screen.bottom() + 1 - height())));
         show();
     }
 

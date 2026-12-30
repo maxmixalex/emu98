@@ -1212,9 +1212,9 @@ void CalculatorWindow::manage_macros(bool play) {
             recent.removeDuplicates();
             settings.setValue(recent_key, recent);
         }
-        auto folded = folded_macro_rows_.take(path);
+        const auto folded = folded_macro_rows_.take(path);
         if (!target.isEmpty() && !folded.isEmpty())
-            folded_macro_rows_.insert(target, std::move(folded));
+            folded_macro_rows_.insert(target, folded);
         if (last_macro_ == path)
             last_macro_ = target;
     };
