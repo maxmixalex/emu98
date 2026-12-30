@@ -308,9 +308,9 @@ class EditorFind final : public QFrame {
     }
 
     QString replacement(const QRegularExpressionMatch& m) const {
-        const auto text = replace_->text();
         if (!regex_->isChecked())
-            return text;
+            return replace_->text();
+        const auto text = replace_->text();
         QString result;
         for (qsizetype i = 0; i < text.size(); ++i) {
             if (i + 1 < text.size()) {

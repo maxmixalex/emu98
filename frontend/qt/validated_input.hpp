@@ -7,12 +7,13 @@
 #include <QLineEdit>
 #include <QStyle>
 #include <QValidator>
+#include <cstdint>
 #include <functional>
 
 namespace emu98::desktop {
 // Intermediate keeps even an invalid paste editable. Only Acceptable
 // enables the default button or submission by Return.
-enum class InputKind { name, literal };
+enum class InputKind : std::uint8_t { name, literal };
 class NameValidator final : public QValidator {
   public:
     using Check = std::function<QString(const QString&)>;

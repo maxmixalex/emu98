@@ -890,6 +890,8 @@ class Manual final : public QDialog {
         contents->scrollToItem(entry);
     }
     void show_outline(QTreeWidgetItem* page) {
+        if (!page)
+            return;
         if (active_page != page) {
             qDeleteAll(outline);
             outline.clear();
