@@ -1531,6 +1531,9 @@ void auto_skin_test() {
             if (!existing.contains(widget) && dynamic_cast<CalculatorWindow*>(widget))
                 secondary = static_cast<CalculatorWindow*>(widget);
         require(secondary && secondary->isVisible(), "New window for temporary layout");
+        // The default layout may already be the developer workspace. Choose
+        // both presets so the comparison never depends on screen geometry.
+        primary.calculator_layout();
         secondary->developer_layout();
         primary.close();
         const auto layout = settings.value(QStringLiteral("window/layout")).toByteArray();
