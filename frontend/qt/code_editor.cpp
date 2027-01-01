@@ -1635,13 +1635,16 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
                 cursor.positionInBlock() >= item.capturedEnd())
                 continue;
             const auto label = item.captured(2);
-            if (key_body_.isNull()) {
+            if (key_images_.isEmpty()) {
                 auto* owner = parentWidget();
                 while (owner && owner->parentWidget())
                     owner = owner->parentWidget();
-                if (owner)
-                    key_body_ = owner->findChild<QWidget*>("calculator-body");
-                key_images_ = skin_key_images(parentWidget());
+                auto* body = owner ? owner->findChild<QWidget*>("calculator-body") : nullptr;
+                if (body) {
+                    key_images_ = skin_key_images(parentWidget());
+                    if (!key_images_.isEmpty())
+                        connect(body, &QObject::destroyed, this, [this] { key_images_.clear(); });
+                }
             }
             const auto keycap = key_images_.value(label);
             if (!keycap.isNull()) {

@@ -377,6 +377,15 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (!(in >> a))
             throw Fault("key required");
         Automation::key(session, a, cmd);
+    } else if (cmd == "wait-time" || cmd == "hold") {
+        if (!(in >> a))
+            throw Fault("Missing duration in ms or s");
+        std::vector<std::string> keys;
+        while (in >> b)
+            keys.push_back(b);
+        if (keys.empty() != (cmd == "wait-time"))
+            throw Fault("Use wait-time DURATION or hold DURATION KEY [KEY ...]");
+        Automation::hold(session, keys, a);
     } else if (cmd == "lua") {
         if (!(in >> a) || (a != "current" && a != "isolated"))
             throw Fault("Select current or isolated");
@@ -1204,7 +1213,9 @@ void serial_host_session(const std::string& rom, bool timed) {
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 80> commands{"status",
+    constexpr std::array<std::string_view, 82> commands{"status",
+                                                        "wait-time",
+                                                        "hold",
                                                         "lua",
                                                         "register",
                                                         "screen-hash",

@@ -881,7 +881,7 @@ class ProfileManager final : public QDialog {
         draft_.profiles.push_back(std::move(item));
         rebuild(int(draft_.profiles.size()) - 1);
     }
-    enum class Naming { create, rename, save_as };
+    enum class Naming : u8 { create, rename, save_as };
     void name_dialog(Naming action) {
         if (!sync())
             return;

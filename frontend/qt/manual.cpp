@@ -672,6 +672,7 @@ class Manual final : public QDialog {
     QString current_snippet, snippet_language;
     int wheel_delta = 0;
     ProgramFont glyphs;
+    QSet<QString> rendered_cells;
     struct Figure {
         QTextCursor selection;
         QImage original;
@@ -868,7 +869,8 @@ class Manual final : public QDialog {
                 QStringLiteral("rom:%1-%2-%3").arg(code).arg(ink_color.rgb()).arg(size);
             const int height = qRound(size * 1.35);
             const int width = qRound(height * double(columns.size()) / 8);
-            if (!doc->resource(QTextDocument::ImageResource, QUrl(name)).isValid()) {
+            if (!rendered_cells.contains(name)) {
+                rendered_cells.insert(name);
                 QImage dots(int(columns.size()), 8, QImage::Format_ARGB32_Premultiplied);
                 dots.fill(Qt::transparent);
                 for (int x = 0; x < dots.width(); ++x)
@@ -929,7 +931,7 @@ class Manual final : public QDialog {
             result += html.mid(end, match.capturedStart() - end);
             const auto raw = source_text(match.captured(1));
             // Labels containing localized metasyntax and host paths use the body font.
-            result += raw.contains(QRegularExpression(R"([^\x20-\x7e])")) || raw.startsWith('.')
+            result += raw.contains(QRegularExpression(R"(\p{Han})")) || raw.startsWith('.')
                           ? match.captured()
                           : basic_cells(doc, raw, color);
             end = match.capturedEnd();
@@ -1389,6 +1391,7 @@ class Manual final : public QDialog {
             select_text(from, to);
     }
     void render_document(int pageNumber) {
+        rendered_cells.clear();
         examples.remove(documents.at(pageNumber));
         figures.remove(documents.at(pageNumber));
         auto* doc = documents[pageNumber];

@@ -131,6 +131,24 @@ struct Job {
         access([&](Session& s) { Automation::key(s, name, "script-up"); });
         held.erase(name);
     }
+    void hold(std::span<const std::string> keys, unsigned ms) {
+        if (keys.size() > 64)
+            throw Fault("Expected at most 64 keys");
+        size_t count = 0;
+        try {
+            for (const auto& k : keys) {
+                press(k);
+                ++count;
+            }
+            advance(ms * rate() / 1000);
+        } catch (...) {
+            while (count)
+                release(keys[--count]);
+            throw;
+        }
+        while (count)
+            release(keys[--count]);
+    }
     void cleanup() {
         if (tapping)
             access([](Session& s) { Automation::key(s, "", "release-all"); });
@@ -189,10 +207,7 @@ u64 integer(lua_State* l, int i, u64 max) {
         luaL_argerror(l, i, "integer out of range");
     return u64(lua_tointeger(l, i));
 }
-unsigned duration(lua_State* l, int i) {
-    if (lua_isinteger(l, i))
-        return unsigned(integer(l, i, 600000));
-    auto s = str(l, i);
+unsigned parse_duration(std::string_view s) {
     const bool ms = s.ends_with("ms");
     if (!s.ends_with('s'))
         throw Fault("Expected a duration in ms or s");
@@ -221,14 +236,21 @@ unsigned duration(lua_State* l, int i) {
         throw Fault("Duration exceeds 600 s");
     return value;
 }
-std::string key_name(lua_State* l, int i) {
-    auto s = str(l, i);
+unsigned duration(lua_State* l, int i) {
+    if (lua_isinteger(l, i))
+        return unsigned(integer(l, i, 600000));
+    return parse_duration(str(l, i));
+}
+std::string normalized_key(std::string_view s) {
     if (s.empty() || s.size() > 64)
         throw Fault("Invalid key name");
     std::string key(s);
     for (auto& c : key)
         c = char(std::toupper(static_cast<unsigned char>(c)));
     return key;
+}
+std::string key_name(lua_State* l, int i) {
+    return normalized_key(str(l, i));
 }
 template <int (*Fn)(lua_State*)> int guarded(lua_State* l) {
     try {
@@ -271,24 +293,11 @@ int hold(lua_State* l) {
         }
     } else
         keys.push_back(key_name(l, 1));
-    size_t count = 0;
-    try {
-        for (const auto& k : keys) {
-            j.press(k);
-            ++count;
-        }
-        j.advance(ms * j.rate() / 1000);
-    } catch (...) {
-        while (count)
-            j.release(keys[--count]);
-        throw;
-    }
-    while (count)
-        j.release(keys[--count]);
+    j.hold(keys, ms);
     return 0;
 }
 int wait_ms(lua_State* l) {
-    job(l).advance(duration(l, 1) * job(l).rate() / 1000);
+    job(l).hold({}, duration(l, 1));
     return 0;
 }
 int run(lua_State* l) {
@@ -393,6 +402,20 @@ void object(lua_State* l, lua_CFunction index) {
     lua_setfield(l, -2, "__metatable");
     lua_setmetatable(l, -2);
 }
+// __newindex alone cannot intercept writes to existing fields. Keep those
+// fields on the backing table and export a read-only view.
+void readonly_view(lua_State* l) {
+    lua_newtable(l);
+    lua_newtable(l);
+    lua_pushvalue(l, -3);
+    lua_setfield(l, -2, "__index");
+    lua_pushcfunction(l, readonly);
+    lua_setfield(l, -2, "__newindex");
+    lua_pushboolean(l, 0);
+    lua_setfield(l, -2, "__metatable");
+    lua_setmetatable(l, -2);
+    lua_remove(l, -2);
+}
 void raw_field(lua_State* l, const char* key) {
     lua_pushstring(l, key);
     lua_insert(l, -2);
@@ -427,6 +450,7 @@ int initialize(lua_State* l) {
 
     lua_pushcfunction(l, guarded<restart>);
     raw_field(l, "restart");
+    readonly_view(l);
     lua_setglobal(l, "emu");
     object(l, guarded<calc_field>);
     object(l, guarded<cpu_field>);
@@ -441,6 +465,7 @@ int initialize(lua_State* l) {
                                {"write32", guarded<write_memory<4>>},
                                {nullptr, nullptr}};
     luaL_newlib(l, memory);
+    readonly_view(l);
     raw_field(l, "memory");
     const luaL_Reg screen[] = {
         {"pixel", guarded<screen_pixel>}, {"hash", guarded<screen_hash>}, {nullptr, nullptr}};
@@ -449,12 +474,23 @@ int initialize(lua_State* l) {
     lua_setfield(l, -2, "width");
     lua_pushinteger(l, 64);
     lua_setfield(l, -2, "height");
+    readonly_view(l);
     raw_field(l, "screen");
+    readonly_view(l);
     lua_setglobal(l, "calc");
     return 0;
 }
 } // namespace
 
+void Automation::hold(Session& s, std::span<const std::string> keys, std::string_view duration) {
+    ScriptControl control;
+    SessionAccess access = [&](const SessionOperation& op) { op(s); };
+    Job j{access, control, false};
+    std::vector<std::string> names;
+    for (const auto& k : keys)
+        names.push_back(normalized_key(k));
+    j.hold(names, parse_duration(duration));
+}
 ScriptResult execute_lua(const SessionAccess& owner, std::string_view source, bool isolated,
                          ScriptControl& control) {
     ScriptResult result;

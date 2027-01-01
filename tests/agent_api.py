@@ -555,6 +555,20 @@ def main() -> None:
         image[0x10000:0x10008] = b"CASIOWIN"
         rom.write_bytes(image)
         verify(exe, rom)
+        with Calculator(rom, executable=exe) as calc:
+            expected = calc.execute_lua(
+                'wait "0.002s"\nhold({"SHIFT", "7"}, 1)\nprint(emu.cycles)', isolated=True
+            )
+            calc.wait(2)
+            calc.call("keyboard.hold", {"keys": ["SHIFT", "7"], "duration": "1ms"})
+            require(expected["output"] == str(calc.status()["cycles"]) + "\n", "Lua and SDK timing")
+            try:
+                calc.hold(["SHIFT", "shift"], "0.1s")
+            except AgentError as exc:
+                require("already held" in str(exc), "Case-normalized chord")
+            else:
+                raise RuntimeError("Duplicate key in chord")
+            calc.call("machine.wait", {"duration": "1ms"})
         verify_watchpoint(exe, rom.parent, image)
         verify_sd(exe, rom)
         verify_offline_sd(exe, rom.parent)

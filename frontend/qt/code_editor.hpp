@@ -7,7 +7,6 @@
 #include <QCompleter>
 #include <QJsonArray>
 #include <QPlainTextEdit>
-#include <QPointer>
 #include <QStringListModel>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -146,7 +145,6 @@ class CodeEditor : public QPlainTextEdit {
   private:
     CodeLanguage language_;
     mutable LanguageClient lsp_;
-    mutable QPointer<QWidget> key_body_;
     mutable QHash<QString, QImage> key_images_;
     QJsonArray issues_;
     QHash<int, QList<Semantic>> semantic_;

@@ -4,7 +4,7 @@
 
 ## ViewWindow
 
-`ViewWindow xmin,xmax,xscale,ymin,ymax,yscale`　命令，无返回值　fx-9860GII / fx-9860GIII
+`ViewWindow xmin,xmax,xscale,ymin,ymax,yscale`　设置语句，无返回值　fx-9860GII / fx-9860GIII
 
 设置横纵轴的两端和刻度间距。每轴的最大、最小值不能相同。刻度间距不决定像素大小。
 
@@ -14,7 +14,7 @@ ViewWindow -6,6,1,-3,3,1
 
 ## ClrGraph
 
-`ClrGraph`　命令，无返回值　fx-9860GII / fx-9860GIII
+`ClrGraph`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 擦除图形屏幕，不接受范围参数。文字屏幕由 ClrText 单独清除。
 
@@ -24,7 +24,7 @@ ClrGraph
 
 ## F-Line
 
-`F-Line x1,y1,x2,y2`　命令，无返回值　fx-9860GII / fx-9860GIII
+`F-Line x1,y1,x2,y2`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 按数学坐标连接两个端点。四个坐标均需提供数值，线段完全在视窗外时没有可见部分。
 
@@ -34,7 +34,7 @@ ViewWindow -5,5,1,-3,3,1:F-Line -4,-2,4,2
 
 ## Circle
 
-`Circle x,y,r`　命令，无返回值　fx-9860GII / fx-9860GIII
+`Circle x,y,r`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 以给定点为圆心按半径 r 作圆。半径取正值。两轴单位长度不同时，屏幕上的圆会显得扁长。
 
@@ -44,7 +44,7 @@ ViewWindow -63,63,10,-31,31,10:Circle 0,0,20
 
 ## Horizontal
 
-`Horizontal y`　命令，无返回值　fx-9860GII / fx-9860GIII
+`Horizontal y`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 在数值纵坐标 y 处画水平线。超出视窗的线不可见。
 
@@ -54,7 +54,7 @@ Horizontal 0
 
 ## Vertical
 
-`Vertical x`　命令，无返回值　fx-9860GII / fx-9860GIII
+`Vertical x`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 在数值横坐标 x 处画垂直线。超出视窗的线不可见。
 
@@ -64,7 +64,7 @@ Vertical 0
 
 ## Text
 
-`Text row,column,item`　命令，无返回值　fx-9860GII / fx-9860GIII
+`Text row,column,item`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 把文字或数值放在图形屏幕的指定像素位置。先写行号再写列号，起点须在绘图区内。
 
@@ -74,7 +74,7 @@ Text 8,12,"SPEED"
 
 ## PxlTest
 
-`PxlTest(row,column)`　函数或运算符　fx-9860GII / fx-9860GIII
+`PxlTest(row,column)`　函数　fx-9860GII / fx-9860GIII
 
 读取屏幕像素，点亮时返回 1，否则返回 0。行号 1 到 63，列号 1 到 127。不会改变该点。
 
@@ -84,7 +84,7 @@ PxlOn 10,40:PxlTest(10,40)◢
 
 ## RclCapt
 
-`RclCapt n`　命令，无返回值　fx-9860GII / fx-9860GIII
+`RclCapt n`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 显示指定捕获存储区中的画面。选择已有图像的编号，范围为 1 到 20。例中先把一幅画面存入第 1 号位置。
 
@@ -94,7 +94,7 @@ RclCapt 1
 
 ## PlotOn
 
-`PlotOn x,y`　命令，无返回值　fx-9860GII / fx-9860GIII
+`PlotOn x,y`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 点亮数学坐标 (x,y) 对应的像素。需要两个数值，视窗外的坐标无法显示。
 
@@ -104,7 +104,7 @@ PlotOn 0,0
 
 ## PlotOff
 
-`PlotOff x,y`　命令，无返回值　fx-9860GII / fx-9860GIII
+`PlotOff x,y`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 熄灭数学坐标 (x,y) 对应的像素。需要两个数值，视窗外的坐标无法显示。
 
@@ -114,7 +114,7 @@ PlotOff 0,0
 
 ## PlotChg
 
-`PlotChg x,y`　命令，无返回值　fx-9860GII / fx-9860GIII
+`PlotChg x,y`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 反转数学坐标 (x,y) 对应的像素。需要两个数值，视窗外的坐标无法显示。
 
@@ -124,7 +124,7 @@ PlotChg 0,0
 
 ## PxlOn
 
-`PxlOn row,column`　命令，无返回值　fx-9860GII / fx-9860GIII
+`PxlOn row,column`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 点亮指定行列的像素。行号须为 1 到 63，列号须为 1 到 127。
 
@@ -134,7 +134,7 @@ PxlOn 10,40
 
 ## PxlOff
 
-`PxlOff row,column`　命令，无返回值　fx-9860GII / fx-9860GIII
+`PxlOff row,column`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 熄灭指定行列的像素。行号须为 1 到 63，列号须为 1 到 127。
 
@@ -144,7 +144,7 @@ PxlOff 10,40
 
 ## PxlChg
 
-`PxlChg row,column`　命令，无返回值　fx-9860GII / fx-9860GIII
+`PxlChg row,column`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 反转指定行列的像素。行号须为 1 到 63，列号须为 1 到 127。
 

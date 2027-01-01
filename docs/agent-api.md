@@ -40,6 +40,8 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `machine.step` | one scheduler-cycle budget, including an atomic delay slot if applicable |
 | `machine.restart` | optional `cut`: unchanged/partial/complete for timed NOR |
 | `script.execute` | UTF-8 `source` string and explicit Boolean `isolated`. Returns `success`, `line`, `output` and `error`. |
+| `machine.wait` | `duration` in integer milliseconds or a string such as `"2.45s"`. Advances emulated time. |
+| `keyboard.hold` | `keys` (one name or an array of 1 to 64 names) and `duration`. Releases the chord before returning. |
 | `keyboard.tap`, `keyboard.down`, `keyboard.up` | `key` |
 | `keyboard.release_all` | no arguments |
 | `display.capture` | optional `format`: png, pbm, raw; Base64 image, dimensions |
@@ -136,6 +138,8 @@ independent observations, use the native SDK methods directly.
 | `calc.read_memory(address, width)` | Big-endian integer, width in bytes (1, 2 or 4) |
 | `calc.write_memory(address, value, width)` | Cache-coherent edit of mapped RAM |
 | `calc.down(key)`, `calc.up(key)` | Change a key's state |
+| `calc.wait(duration)` | Advance emulation by up to 600 seconds, e.g. `calc.wait(600)` or `calc.wait("0.6s")`. |
+| `calc.hold(keys, duration)` | Press and release one key or a chord, e.g. `calc.hold(["SHIFT", "7"], "1.3s")`. |
 | `calc.tap(key)` | Queue a tap. Use `calc.run(cycles)` to advance the guest. |
 | `calc.pixel(x, y)` | Boolean LCD pixel, origin at the upper left |
 | `calc.screen_hash()` | Hexadecimal digest of the visible LCD |

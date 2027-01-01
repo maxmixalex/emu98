@@ -4,7 +4,7 @@ Colons separate statements in the syntax below. A line break can also separate s
 
 ## If
 
-`If condition:Then body[:Else alternative]:IfEnd`　Command, no return value　fx-9860GII / fx-9860GIII
+`If condition:Then body[:Else alternative]:IfEnd`　Statement, no return value　fx-9860GII / fx-9860GIII
 
 Enter the Then branch on a true condition and the Else branch otherwise. Without Else, a false condition skips to the statement following IfEnd. Each If needs a Then and an IfEnd.
 
@@ -14,7 +14,7 @@ Enter the Then branch on a true condition and the Else branch otherwise. Without
 
 ## Then
 
-`Then statement`　Command, no return value　fx-9860GII / fx-9860GIII
+`Then statement`　Control flow marker　fx-9860GII / fx-9860GIII
 
 Begin the true branch. Its first statement can follow Then on the same line. Then requires an open If and must precede Else.
 
@@ -24,7 +24,7 @@ If 3>2:Then "YES":IfEnd
 
 ## Else
 
-`Else statement`　Command, no return value　fx-9860GII / fx-9860GIII
+`Else statement`　Control flow marker　fx-9860GII / fx-9860GIII
 
 Start the alternative branch. A completed true branch skips this group. A single If permits only one Else at its own level.
 
@@ -34,7 +34,7 @@ Start the alternative branch. A completed true branch skips this group. A single
 
 ## IfEnd
 
-`IfEnd`　Command, no return value　fx-9860GII / fx-9860GIII
+`IfEnd`　Control flow marker　fx-9860GII / fx-9860GIII
 
 Close the innermost open If. Both paths continue at the next statement. A standalone IfEnd has no matching If.
 
@@ -44,7 +44,7 @@ If 1:Then 2->B:IfEnd:B+3◢
 
 ## For
 
-`For start->V To end [Step delta]:body:Next`　Command, no return value　fx-9860GII / fx-9860GIII
+`For start->V To end [Step delta]:body:Next`　Statement, no return value　fx-9860GII / fx-9860GIII
 
 Initialize numeric variable V and iterate by the given step. The endpoint is inclusive. The default increment is 1. A missing To or matching Next leaves the loop incomplete.
 
@@ -54,7 +54,7 @@ Initialize numeric variable V and iterate by the given step. The endpoint is inc
 
 ## To
 
-`For start->V To end`　Command, no return value　fx-9860GII / fx-9860GIII
+`For start->V To end`　Control flow marker　fx-9860GII / fx-9860GIII
 
 Supply the final numeric bound. This is a value, not a count. To must follow the initializer in a For header.
 
@@ -64,7 +64,7 @@ For 4->I To 6:I◢Next
 
 ## Step
 
-`For start->V To end Step delta`　Command, no return value　fx-9860GII / fx-9860GIII
+`For start->V To end Step delta`　Control flow marker　fx-9860GII / fx-9860GIII
 
 Set the amount added to the counter per iteration. Use a negative value for descending order. A zero step cannot advance the counter past its bound.
 
@@ -74,7 +74,7 @@ For 5->I To 1 Step -2:I◢Next
 
 ## Next
 
-`Next`　Command, no return value　fx-9860GII / fx-9860GIII
+`Next`　Control flow marker　fx-9860GII / fx-9860GIII
 
 Update the innermost For counter. Repeat the body while the new value remains in range. Next cannot close a While or Do block.
 
@@ -84,7 +84,7 @@ For 1->I To 2:I²◢Next
 
 ## While
 
-`While condition:body:WhileEnd`　Command, no return value　fx-9860GII / fx-9860GIII
+`While condition:body:WhileEnd`　Statement, no return value　fx-9860GII / fx-9860GIII
 
 Test before entering the body. An initially false condition runs it zero times. The matching WhileEnd determines the boundary.
 
@@ -94,7 +94,7 @@ Test before entering the body. An initially false condition runs it zero times. 
 
 ## WhileEnd
 
-`WhileEnd`　Command, no return value　fx-9860GII / fx-9860GIII
+`WhileEnd`　Control flow marker　fx-9860GII / fx-9860GIII
 
 Return to the corresponding While and evaluate its condition again. Takes no arguments and cannot terminate a Do loop.
 
@@ -104,7 +104,7 @@ Return to the corresponding While and evaluate its condition again. Takes no arg
 
 ## Do
 
-`Do:body:LpWhile condition`　Command, no return value　fx-9860GII / fx-9860GIII
+`Do:body:LpWhile condition`　Statement, no return value　fx-9860GII / fx-9860GIII
 
 Enter the body before the first test. It runs at least once. The loop requires a trailing LpWhile and condition.
 
@@ -114,7 +114,7 @@ Enter the body before the first test. It runs at least once. The loop requires a
 
 ## LpWhile
 
-`LpWhile condition`　Command, no return value　fx-9860GII / fx-9860GIII
+`LpWhile condition`　Control flow marker　fx-9860GII / fx-9860GIII
 
 Repeat the matching Do body on a true condition and exit on false. The condition is mandatory.
 
@@ -124,9 +124,9 @@ Do:"N"?->N:LpWhile N<0:N◢
 
 ## Break
 
-`Break`　Command, no return value　fx-9860GII / fx-9860GIII
+`Break`　Statement, no return value　fx-9860GII / fx-9860GIII
 
-Leave the innermost loop immediately and continue after its closing statement. There is no loop-depth argument for exiting several levels.
+Leave the innermost `For`, `Do` or `While` loop and continue after its end marker. Variables retain the values already assigned. Use this only in a loop body. It takes no nesting count.
 
 ```basic
 For 1->I To 9:I=3=>Break:Next:I◢

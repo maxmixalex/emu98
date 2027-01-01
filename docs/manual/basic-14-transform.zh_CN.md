@@ -6,7 +6,7 @@
 
 `Mat name[row,column]`　数据访问　fx-9860GII / fx-9860GIII
 
-取矩阵元素，省略下标则取整个矩阵。下标须在维数范围内，矩阵每行列数应相同。对矩阵赋值会覆盖原有内容。
+读取指定矩阵，或按行号、列号取出其中一个元素。矩阵名可用 A 到 Z 或 Ans。行列下标从 1 开始，不能超出已设定的维数。每行与每列最多 999 项，实际容量还取决于可用内存。整矩阵赋值覆盖先前的数据。
 
 ```basic
 [[2,3][5,7]]->Mat A:Mat A[2,1]◢
@@ -14,7 +14,7 @@
 
 ## Trn
 
-`Trn matrix`　函数或运算符　fx-9860GII / fx-9860GIII
+`Trn matrix`　函数　fx-9860GII / fx-9860GIII
 
 返回转置矩阵。原来的行变为列。输入必须是已定义的矩阵。
 
@@ -24,7 +24,7 @@
 
 ## Det
 
-`Det matrix`　函数或运算符　fx-9860GII / fx-9860GIII
+`Det matrix`　函数　fx-9860GII / fx-9860GIII
 
 计算方阵的行列式。非方阵不能作参数。例中结果为 -1。
 
@@ -34,9 +34,9 @@
 
 ## Identity
 
-`Identity n`　函数或运算符　fx-9860GII / fx-9860GIII
+`Identity n`　函数　fx-9860GII / fx-9860GIII
 
-返回 n 阶单位矩阵。n 为正整数，矩阵所占空间不能超过可用内存。
+返回主对角线各项为 1、其余为 0 的 n 阶方阵。n 为 1 到 999 的整数。存储 n² 个元素所需的空间不能超过可用内存。
 
 ```basic
 Identity 3◢
@@ -44,7 +44,7 @@ Identity 3◢
 
 ## Augment
 
-`Augment(left,right)`　函数或运算符　fx-9860GII / fx-9860GIII
+`Augment(left,right)`　函数　fx-9860GII / fx-9860GIII
 
 将右矩阵的各列接到左矩阵的右侧，返回新矩阵。两矩阵必须有相同行数。
 
@@ -54,7 +54,7 @@ Augment([[1][2]],[[3][4]])◢
 
 ## List->Mat
 
-`List->Mat(List n,List m,...)`　函数或运算符　fx-9860GII / fx-9860GIII
+`List->Mat(List n,List m,...)`　函数　fx-9860GII / fx-9860GIII
 
 按参数次序将等长列表作为各列，返回新矩阵。例中的 `\x{7F4A}` 是包含左括号的单个命令。
 
@@ -64,7 +64,7 @@ Augment([[1][2]],[[3][4]])◢
 
 ## Mat->List
 
-`Mat->List(matrix,column)`　函数或运算符　fx-9860GII / fx-9860GIII
+`Mat->List(matrix,column)`　函数　fx-9860GII / fx-9860GIII
 
 取矩阵的指定列，按行号顺序返回列表。列号不能超出矩阵宽度。`\x{7F4B}` 包含左括号。
 
@@ -74,7 +74,7 @@ Augment([[1][2]],[[3][4]])◢
 
 ## Ref
 
-`Ref matrix`　函数或运算符　fx-9860GII / fx-9860GIII
+`Ref matrix`　函数　fx-9860GII / fx-9860GIII
 
 返回原矩阵的行阶梯形。必须先定义矩阵，保存结果时需另行赋值。
 
@@ -84,7 +84,7 @@ Augment([[1][2]],[[3][4]])◢
 
 ## Rref
 
-`Rref matrix`　函数或运算符　fx-9860GII / fx-9860GIII
+`Rref matrix`　函数　fx-9860GII / fx-9860GIII
 
 返回简化行阶梯形。增广矩阵也可作为参数。空的矩阵存储区不能参与化简。
 
@@ -94,7 +94,7 @@ Augment([[1][2]],[[3][4]])◢
 
 ## Swap
 
-`Swap name,r,s`　命令，无返回值　fx-9860GII / fx-9860GIII
+`Swap name,r,s`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 交换已定义矩阵的两行。两个行号都必须在范围内。
 
@@ -104,7 +104,7 @@ Augment([[1][2]],[[3][4]])◢
 
 ## \*Row
 
-`*Row k,name,r`　命令，无返回值　fx-9860GII / fx-9860GIII
+`*Row k,name,r`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 将第 r 行乘以数值 k。行号须存在，乘积不能溢出。
 
@@ -114,7 +114,7 @@ Augment([[1][2]],[[3][4]])◢
 
 ## Row+
 
-`Row+ name,r,s`　命令，无返回值　fx-9860GII / fx-9860GIII
+`Row+ name,r,s`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 把第 r 行加到第 s 行，仅改写后者。两个行号必须有效。
 
@@ -124,7 +124,7 @@ Augment([[1][2]],[[3][4]])◢
 
 ## \*Row+
 
-`*Row+ k,name,r,s`　命令，无返回值　fx-9860GII / fx-9860GIII
+`*Row+ k,name,r,s`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 将第 r 行的 k 倍加到第 s 行，结果写回第 s 行。行号和系数须有效。
 
@@ -134,7 +134,7 @@ Augment([[1][2]],[[3][4]])◢
 
 ## ClrMat
 
-`ClrMat [name]`　命令，无返回值　fx-9860GII / fx-9860GIII
+`ClrMat [name]`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 将指定矩阵从存储器中删除。可用名称 A 到 Z 或 Ans。省略名称会删除全部矩阵。
 
@@ -144,7 +144,7 @@ Identity 2->Mat A:ClrMat A
 
 ## ClrVct
 
-`ClrVct [name]`　命令，无返回值　fx-9860GII / fx-9860GIII
+`ClrVct [name]`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 删除向量。名称为 A 到 Z 或 Ans。省略时清除所有向量。fx-9750GII 无此命令。
 

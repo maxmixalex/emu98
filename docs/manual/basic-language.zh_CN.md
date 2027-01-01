@@ -30,3 +30,7 @@
 - [7. 程序调用与终止](basic-08-calls.zh_CN.md)
   - [Prog](basic-08-calls.zh_CN.md#section-1)
   - [Return 与 Stop](basic-08-calls.zh_CN.md#section-2)
+- [8. 字符串与复合值](basic-stores.zh_CN.md)
+  - [字符串与表达式](basic-stores.zh_CN.md#section-1)
+  - [列表和矩阵下标](basic-stores.zh_CN.md#section-2)
+  - [维数与存储](basic-stores.zh_CN.md#section-3)

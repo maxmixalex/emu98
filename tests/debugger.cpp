@@ -689,6 +689,10 @@ void debugger_tools() {
             "CPU observations are read-only");
     require(!execute_lua(session, "calc.rom.series = 'G'", false).success,
             "ROM family is read-only");
+    require(!execute_lua(session, "calc.screen.width = 9", false).success &&
+                !execute_lua(session, "calc.cpu = {}", false).success &&
+                !execute_lua(session, "emu.restart = nil", false).success,
+            "Lua host fields are read only");
     require(!execute_lua(session, "run(10000000001)", true).success, "Lua cycle limit");
     require(!execute_lua(session, "while true do pcall(function() while true do end end) end", true)
                  .success,

@@ -45,6 +45,7 @@
   - [`<`](basic-09-console.zh_CN.md#section-13)
   - [`>=`](basic-09-console.zh_CN.md#section-14)
   - [`<=`](basic-09-console.zh_CN.md#section-15)
+  - [换行](basic-09-console.zh_CN.md#section-16)
 
 - [字符串函数](basic-11-strings.zh_CN.md)
   - [Str](basic-11-strings.zh_CN.md#section-1)
@@ -91,6 +92,11 @@
   - [sin](basic-13-numbers.zh_CN.md#section-24)
   - [cos](basic-13-numbers.zh_CN.md#section-25)
   - [tan](basic-13-numbers.zh_CN.md#section-26)
+  - [nPr](basic-13-numbers.zh_CN.md#section-27)
+  - [nCr](basic-13-numbers.zh_CN.md#section-28)
+  - [EngOn](basic-13-numbers.zh_CN.md#section-29)
+  - [EngOff](basic-13-numbers.zh_CN.md#section-30)
+  - [Eng](basic-13-numbers.zh_CN.md#section-31)
 
 - [列表与统计](basic-10-arrays.zh_CN.md)
   - [List](basic-10-arrays.zh_CN.md#section-1)
@@ -108,6 +114,7 @@
   - [SortA](basic-10-arrays.zh_CN.md#section-13)
   - [SortD](basic-10-arrays.zh_CN.md#section-14)
   - [ClrList](basic-10-arrays.zh_CN.md#section-15)
+  - [File](basic-10-arrays.zh_CN.md#section-16)
 
 - [矩阵和向量](basic-14-transform.zh_CN.md)
   - [Mat](basic-14-transform.zh_CN.md#section-1)

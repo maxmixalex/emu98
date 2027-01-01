@@ -12,6 +12,8 @@ using SessionAccess = std::function<void(const SessionOperation&)>;
 struct Automation {
     static void key(Session&, std::string_view name, std::string_view action);
     static void run(Session&, u64 cycles);
+    // An empty key span advances time without pressing any keys.
+    static void hold(Session&, std::span<const std::string> keys, std::string_view duration);
     static u32 read(const Session&, u32 address, unsigned width);
     static void write(Session&, u32 address, unsigned width, u32 value);
     static u32 reg(const Session&, std::string_view name);

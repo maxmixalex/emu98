@@ -30,3 +30,7 @@ For arguments and results of individual commands see the [Function and Command R
 - [7. Program calls and termination](basic-08-calls.en.md)
   - [Prog](basic-08-calls.en.md#section-1)
   - [Return and Stop](basic-08-calls.en.md#section-2)
+- [8. Strings and compound values](basic-stores.en.md)
+  - [Strings and expressions](basic-stores.en.md#section-1)
+  - [List and matrix subscripts](basic-stores.en.md#section-2)
+  - [Dimensions and storage](basic-stores.en.md#section-3)

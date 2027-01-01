@@ -3456,9 +3456,10 @@ void rom_wizard_test() {
     require(!original_key.isNull() && !exe_key().isNull() && original_key != exe_key(),
             "Open manual follows calculator skin");
     window.select_skin(original_skin);
-    auto* zoom_key = book->findChild<QAction*>("manual-zoom-in");
     const auto key_height = exe_key().height();
-    zoom_key->trigger();
+    QWheelEvent wheel_zoom(QPointF(16, 16), QPointF(16, 16), {}, QPoint(0, 120), Qt::NoButton,
+                           Qt::ControlModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(reader->viewport(), &wheel_zoom);
     require(exe_key().height() > key_height, "Zoom scales skin keys with text");
     book->findChild<QAction*>("manual-zoom-out")->trigger();
     book->resize(manual_size);

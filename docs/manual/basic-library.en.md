@@ -45,6 +45,7 @@ The programming commands follow chapter 8 of the CASIO Software User's Guides fo
   - [`<`](basic-09-console.en.md#section-13)
   - [`>=`](basic-09-console.en.md#section-14)
   - [`<=`](basic-09-console.en.md#section-15)
+  - [Line break](basic-09-console.en.md#section-16)
 
 - [String functions](basic-11-strings.en.md)
   - [Str](basic-11-strings.en.md#section-1)
@@ -91,6 +92,11 @@ The programming commands follow chapter 8 of the CASIO Software User's Guides fo
   - [sin](basic-13-numbers.en.md#section-24)
   - [cos](basic-13-numbers.en.md#section-25)
   - [tan](basic-13-numbers.en.md#section-26)
+  - [nPr](basic-13-numbers.en.md#section-27)
+  - [nCr](basic-13-numbers.en.md#section-28)
+  - [EngOn](basic-13-numbers.en.md#section-29)
+  - [EngOff](basic-13-numbers.en.md#section-30)
+  - [Eng](basic-13-numbers.en.md#section-31)
 
 - [Lists and statistics](basic-10-arrays.en.md)
   - [List](basic-10-arrays.en.md#section-1)
@@ -108,6 +114,7 @@ The programming commands follow chapter 8 of the CASIO Software User's Guides fo
   - [SortA](basic-10-arrays.en.md#section-13)
   - [SortD](basic-10-arrays.en.md#section-14)
   - [ClrList](basic-10-arrays.en.md#section-15)
+  - [File](basic-10-arrays.en.md#section-16)
 
 - [Matrices and vectors](basic-14-transform.en.md)
   - [Mat](basic-14-transform.en.md#section-1)

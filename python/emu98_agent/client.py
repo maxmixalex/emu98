@@ -48,6 +48,10 @@ def token(value: object) -> str:
     return value
 
 
+def time_arg(value: object) -> str:
+    return f"{uint(value, 600000)}ms" if type(value) is int else token(value)
+
+
 def path_arg(value: object) -> str:
     if not isinstance(value, (str, Path)):
         raise AgentError("Expected a local file path")
@@ -316,6 +320,17 @@ class Calculator:
     def pixel(self, x: int, y: int) -> bool:
         return bool(self._request(f"pixel {uint(x, 127)} {uint(y, 63)}"))
 
+    def wait(self, duration: int | str) -> None:
+        """Advance by a number of milliseconds or a duration such as '2.45s'."""
+        self._request(f"wait-time {time_arg(duration)}")
+
+    def hold(self, keys: str | list[str], duration: int | str) -> None:
+        """Hold a key or chord for the requested emulated time, then release it."""
+        names = [keys] if isinstance(keys, str) else keys
+        if not isinstance(names, list) or not 1 <= len(names) <= 64:
+            raise AgentError("Expected 1..64 keys")
+        self._request(f"hold {time_arg(duration)} " + " ".join(token(key) for key in names))
+
     def down(self, key: str) -> None:
         self._request(f"down {token(key)}")
 
@@ -406,6 +421,18 @@ class Calculator:
         if method == "machine.status":
             fields(set())
             return self.status()
+        if method == "machine.wait":
+            fields({"duration"})
+            self.wait(time_arg(params["duration"]))
+            return None
+        if method == "keyboard.hold":
+            fields({"keys", "duration"})
+            keys = params["keys"]
+            self.hold(
+                [token(k) for k in keys] if isinstance(keys, list) else token(keys),
+                time_arg(params["duration"]),
+            )
+            return None
         if method == "script.execute":
             fields({"source", "isolated"})
             if not isinstance(params["source"], str) or type(params["isolated"]) is not bool:
@@ -661,6 +688,8 @@ METHODS = [
     "machine.info",
     "machine.status",
     "machine.run",
+    "machine.wait",
+    "keyboard.hold",
     "script.execute",
     "machine.step",
     "machine.restart",

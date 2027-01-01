@@ -4,9 +4,9 @@ These examples use real mode. Values outside the domain of a function or the num
 
 ## Abs
 
-`Abs x`　Function or operator　fx-9860GII / fx-9860GIII
+`Abs x`　Function　fx-9860GII / fx-9860GIII
 
-Return the absolute value of a real expression. The example gives 3.
+Return the absolute value of real x. The example gives 3. To find the distance between A and B, put the entire difference in parentheses as in `Abs (A-B)`.
 
 ```basic
 Abs (-3)◢
@@ -14,9 +14,9 @@ Abs (-3)◢
 
 ## Int
 
-`Int x`　Function or operator　fx-9860GII / fx-9860GIII
+`Int x`　Function　fx-9860GII / fx-9860GIII
 
-Truncate a real number towards zero. For negative operands this can differ from rounding down. The result here is -3.
+Truncate real x toward zero, returning an integer whose magnitude never exceeds that of x. The result here is -3. Use `Intg` to round a negative fraction down instead.
 
 ```basic
 Int (-3.2)◢
@@ -24,9 +24,9 @@ Int (-3.2)◢
 
 ## Intg
 
-`Intg x`　Function or operator　fx-9860GII / fx-9860GIII
+`Intg x`　Function　fx-9860GII / fx-9860GIII
 
-Return the greatest integer no larger than real x. The example gives -4.
+Return the largest integer less than or equal to real x. Here -3.2 lies between -4 and -3, so the result is -4. Integer arguments are unchanged.
 
 ```basic
 Intg (-3.2)◢
@@ -34,9 +34,9 @@ Intg (-3.2)◢
 
 ## Frac
 
-`Frac x`　Function or operator　fx-9860GII / fx-9860GIII
+`Frac x`　Function　fx-9860GII / fx-9860GIII
 
-Return real x minus its integer part Int x. The fractional part of a negative value retains its sign.
+Return the fractional part of real x, equal to x minus `Int x`. Its magnitude is less than 1. Nonzero results have the sign of x. This example returns -0.2.
 
 ```basic
 Frac (-3.2)◢
@@ -44,9 +44,9 @@ Frac (-3.2)◢
 
 ## RndFix
 
-`RndFix(x,n)`　Function or operator　fx-9860GII / fx-9860GIII
+`RndFix(x,n)`　Function　fx-9860GII / fx-9860GIII
 
-Return x rounded to the requested decimal precision n. Subsequent operations use the rounded number itself.
+Round real x to n decimal places, with integer n from 0 to 9. The rounded number participates in subsequent operations. Here 0.67 multiplied by 3 gives 2.01. Use `Fix` to round the display only.
 
 ```basic
 3*RndFix(2/3,2)◢
@@ -54,9 +54,9 @@ Return x rounded to the requested decimal precision n. Subsequent operations use
 
 ## GCD
 
-`GCD(a,b)`　Function or operator　fx-9860GII / fx-9860GIII
+`GCD(a,b)`　Function　fx-9860GII / fx-9860GIII
 
-Return the greatest common divisor of two integers. Fractional operands are invalid. The example gives 15.
+Return the greatest common divisor of integers a and b. Here the result is 15. Dividing each argument by 15 gives the relatively prime pair 3 and 4. Supply whole numbers for both arguments.
 
 ```basic
 GCD(45,60)◢
@@ -64,9 +64,9 @@ GCD(45,60)◢
 
 ## LCM
 
-`LCM(a,b)`　Function or operator　fx-9860GII / fx-9860GIII
+`LCM(a,b)`　Function　fx-9860GII / fx-9860GIII
 
-Return the least common multiple of two integers. The result must also be in range. The example gives 180.
+Return the least common multiple of integers a and b. Here 180 is both the fourth multiple of 45 and the third multiple of 60. The result must fit within the calculator's numeric range.
 
 ```basic
 LCM(45,60)◢
@@ -74,9 +74,9 @@ LCM(45,60)◢
 
 ## MOD
 
-`MOD(a,b)`　Function or operator　fx-9860GII / fx-9860GIII
+`MOD(a,b)`　Function　fx-9860GII / fx-9860GIII
 
-Return the remainder for integer arguments. The divisor b must be nonzero. The example gives 2.
+Return the remainder of integer a divided by integer b. The divisor must be nonzero. For nonnegative a and positive b the result is between 0 and b-1. Here 17 is 3 times 5 plus 2, giving 2.
 
 ```basic
 MOD(17,5)◢
@@ -84,9 +84,9 @@ MOD(17,5)◢
 
 ## `!`
 
-`n!`　Function or operator　fx-9860GII / fx-9860GIII
+`n!`　Postfix operator　fx-9860GII / fx-9860GIII
 
-Return the factorial of a nonnegative integer. Zero factorial is 1. Negative arguments are invalid and large results overflow.
+Return the product of the integers from 1 through n. The value of `0!` is 1. Supply an integer from 0 through 69. The value of `70!` exceeds the numeric range. The example returns 120.
 
 ```basic
 5!◢
@@ -94,9 +94,9 @@ Return the factorial of a nonnegative integer. Zero factorial is 1. Negative arg
 
 ## log
 
-`log x`　Function or operator　fx-9860GII / fx-9860GIII
+`log x`　Function　fx-9860GII / fx-9860GIII
 
-Return the base-ten logarithm of positive real x. Zero has no logarithm.
+Return the base-10 logarithm of real x. The example gives 3. In real mode x must be at least 10 to the power -99 and less than 10 to the power 100. Zero and negative inputs are outside the domain.
 
 ```basic
 log 1000◢
@@ -104,9 +104,9 @@ log 1000◢
 
 ## ln
 
-`ln x`　Function or operator　fx-9860GII / fx-9860GIII
+`ln x`　Function　fx-9860GII / fx-9860GIII
 
-Return the natural logarithm of a positive real number. Nonpositive inputs are outside the real domain.
+Return the natural logarithm of real x. The example gives 0. In real mode x must be at least 10 to the power -99 and less than 10 to the power 100. Zero and negative inputs are outside the domain.
 
 ```basic
 ln 1◢
@@ -114,7 +114,7 @@ ln 1◢
 
 ## logab
 
-`logab(base,x)`　Function or operator　fx-9860GII / fx-9860GIII
+`logab(base,x)`　Function　fx-9860GII / fx-9860GIII
 
 Return the logarithm of x to the given base. Require a positive base other than 1 and a positive x.
 
@@ -124,9 +124,9 @@ logab(2,8)◢
 
 ## Ran#
 
-`Ran# [a]`　Function or operator　fx-9860GII / fx-9860GIII
+`Ran# [a]`　Function　fx-9860GII / fx-9860GIII
 
-Return a pseudo-random number. Optional sequence numbers 1 through 9 select a sequence. Argument 0 initializes the sequences. Drawing advances generator state.
+Generate a pseudorandom decimal between 0 and 1. Omit a for a random draw or choose a repeatable sequence with an integer from 1 to 9. Each call with the same number advances the sequence. `Ran# 0` initializes both this function and `RanList#`. Changing the number or omitting it also resets the sequence.
 
 ```basic
 Ran# 1◢
@@ -134,9 +134,9 @@ Ran# 1◢
 
 ## RanList#
 
-`RanList#(n[,a])`　Function or operator　fx-9860GII / fx-9860GIII
+`RanList#(n[,a])`　Function　fx-9860GII / fx-9860GIII
 
-Return a list of n pseudo-random numbers. Use a positive integer count within list capacity and an optional sequence number. Advances the random sequence.
+Return a list of n pseudorandom decimals between 0 and 1. Supply an integer n from 1 to 999. Omit a for random draws or pass an integer from 1 to 9 to take the next n entries of that sequence. Sequence state is shared with `Ran#`.
 
 ```basic
 RanList#(4)◢
@@ -144,9 +144,9 @@ RanList#(4)◢
 
 ## RanInt#
 
-`RanInt#(a,b[,n])`　Function or operator　fx-9860GII / fx-9860GIII
+`RanInt#(a,b[,n])`　Function　fx-9860GII / fx-9860GIII
 
-Draw an integer from a through b inclusive. The lower bound must not exceed the upper bound. Supply n for a list of n draws. Advances the generator.
+Draw an integer in [a,b], including both endpoints. Supply integers with a less than b. The magnitudes of a and b and the difference b-a must each be less than 10 to the power 10. Omit n for one draw or give an integer from 1 to 999 for a list of n draws. Each draw advances the generator.
 
 ```basic
 RanInt#(1,6,3)◢
@@ -154,9 +154,9 @@ RanInt#(1,6,3)◢
 
 ## RanNorm#
 
-`RanNorm#(sigma,mu[,n])`　Function or operator　fx-9860GII / fx-9860GIII
+`RanNorm#(sigma,mu[,n])`　Function　fx-9860GII / fx-9860GIII
 
-Sample a normal distribution. Supply the positive standard deviation before the mean. Optional positive count n requests a list instead of one sample. Advances the generator.
+Sample a normal distribution. The first argument is a strictly positive standard deviation and the second is a real mean. Omit n for one sample or supply an integer from 1 to 999 for a list of n samples. Sampling advances the generator.
 
 ```basic
 RanNorm#(1,0,4)◢
@@ -164,9 +164,9 @@ RanNorm#(1,0,4)◢
 
 ## RanBin#
 
-`RanBin#(trials,p[,n])`　Function or operator　fx-9860GII / fx-9860GIII
+`RanBin#(trials,p[,n])`　Function　fx-9860GII / fx-9860GIII
 
-Draw a binomial count given a positive integer trial count and probability p between 0 and 1. Supply n for a list of n counts. Advances the generator.
+Return the number of successes in a sequence of independent trials. The trial count is an integer from 1 to 100000 and p is a success probability from 0 to 1 inclusive. Omit n for one count or give an integer from 1 to 999 for a list of n counts. Sampling advances the generator.
 
 ```basic
 RanBin#(10,0.5,4)◢
@@ -174,7 +174,7 @@ RanBin#(10,0.5,4)◢
 
 ## Fix
 
-`Fix n`　Command, no return value　fx-9860GII / fx-9860GIII
+`Fix n`　Setting statement, no return value　fx-9860GII / fx-9860GIII
 
 Set a fixed number of decimal places. Require an integer n from 0 through 9. Display rounding does not round the stored variable.
 
@@ -184,7 +184,7 @@ Fix 2:2/3◢Norm 1
 
 ## Sci
 
-`Sci n`　Command, no return value　fx-9860GII / fx-9860GIII
+`Sci n`　Setting statement, no return value　fx-9860GII / fx-9860GIII
 
 Select scientific notation. Integers 1 to 9 specify significant digits and 0 selects ten digits.
 
@@ -194,9 +194,9 @@ Sci 3:12345◢Norm 1
 
 ## Norm
 
-`Norm n`　Command, no return value　fx-9860GII / fx-9860GIII
+`Norm [n]`　Setting statement, no return value　fx-9860GII / fx-9860GIII
 
-Select normal display. The argument must be 1 or 2 and determines the threshold for switching small values to exponential form.
+Choose decimal or exponential notation by magnitude. With argument 1 the lower limit is 0.01, with 2 it is 0.000000001. Nonzero magnitudes below this limit or at least 10 to the power 10 use exponential notation. Omitting the number switches from Norm 1 to Norm 2 and from other formats to Norm 1.
 
 ```basic
 Norm 2:0.001◢
@@ -204,7 +204,7 @@ Norm 2:0.001◢
 
 ## Deg
 
-`Deg`　Command, no return value　fx-9860GII / fx-9860GIII
+`Deg`　Setting statement, no return value　fx-9860GII / fx-9860GIII
 
 Select degrees as the active angle unit. No arguments are accepted. A right angle is 90 and a full turn is four times this value.
 
@@ -214,7 +214,7 @@ Deg:sin 90◢
 
 ## Rad
 
-`Rad`　Command, no return value　fx-9860GII / fx-9860GIII
+`Rad`　Setting statement, no return value　fx-9860GII / fx-9860GIII
 
 Select radians as the active angle unit. No arguments are accepted. A right angle is (π/2) and a full turn is four times this value.
 
@@ -224,7 +224,7 @@ Rad:sin (π/2)◢
 
 ## Gra
 
-`Gra`　Command, no return value　fx-9860GII / fx-9860GIII
+`Gra`　Setting statement, no return value　fx-9860GII / fx-9860GIII
 
 Select grads as the active angle unit. No arguments are accepted. A right angle is 100 and a full turn is four times this value.
 
@@ -234,9 +234,9 @@ Gra:sin 100◢
 
 ## sin
 
-`sin x`　Function or operator　fx-9860GII / fx-9860GIII
+`sin x`　Function　fx-9860GII / fx-9860GIII
 
-Interpret x in the current angle unit and return its sine. The result lies between -1 and 1.
+Return the sine of real x. Its absolute value must be less than 9 billion degrees, 50 million times π radians or 10 billion grads, according to the current angle setting. The result lies between -1 and 1.
 
 ```basic
 Deg:sin 30◢
@@ -244,9 +244,9 @@ Deg:sin 30◢
 
 ## cos
 
-`cos x`　Function or operator　fx-9860GII / fx-9860GIII
+`cos x`　Function　fx-9860GII / fx-9860GIII
 
-Interpret x in the current angle unit and return its cosine. The result lies between -1 and 1.
+Return the cosine of real x. Its absolute value must be less than 9 billion degrees, 50 million times π radians or 10 billion grads, according to the current angle setting. The result lies between -1 and 1.
 
 ```basic
 Deg:cos 60◢
@@ -254,10 +254,60 @@ Deg:cos 60◢
 
 ## tan
 
-`tan x`　Function or operator　fx-9860GII / fx-9860GIII
+`tan x`　Function　fx-9860GII / fx-9860GIII
 
-Interpret x in the current angle unit and return its tangent. Undefined at odd multiples of a right angle.
+Return the tangent of real x. Its absolute value must be less than 9 billion degrees, 50 million times π radians or 10 billion grads, according to the current angle setting. Odd multiples of a right angle are outside the domain.
 
 ```basic
 Deg:tan 45◢
+```
+
+## nPr
+
+`n P r`　Permutation operator　fx-9860GII / fx-9860GIII
+
+Return the number of ordered selections of r distinct objects from n, without replacement. Supply integers satisfying 0 <= r <= n with n below 10 to the power 10. The result must be below 10 to the power 100. Five people can fill two distinct roles in 20 ways. `\x{88}` encodes the permutation operator.
+
+```basic
+5\x{88}2◢
+```
+
+## nCr
+
+`n C r`　Combination operator　fx-9860GII / fx-9860GIII
+
+Return the number of unordered selections of r distinct objects from n. Supply integers satisfying 0 <= r <= n with n below 10 to the power 10. The result must be below 10 to the power 100. A pair can be chosen from five people in 10 ways. `\x{98}` encodes the combination operator.
+
+```basic
+5\x{98}2◢
+```
+
+## EngOn
+
+`EngOn`　Setting statement, no return value　fx-9860GII / fx-9860GIII
+
+Enable engineering symbols for suitable powers of 1000 without changing stored values. This takes no argument. The example displays 1200 as 1.2k and then disables the symbols.
+
+```basic
+EngOn:1200◢EngOff
+```
+
+## EngOff
+
+`EngOff`　Setting statement, no return value　fx-9860GII / fx-9860GIII
+
+Turn off engineering symbols. This takes no argument. Subsequent results use the selected Fix, Sci or Norm format. Stored values are unchanged.
+
+```basic
+EngOff:1200◢
+```
+
+## Eng
+
+`Eng`　Setting statement, no return value　fx-9860GII / fx-9860GIII
+
+Toggle engineering symbols. The command takes no argument. If the current state is unknown and the program requires a particular display format, use `EngOn` or `EngOff` explicitly.
+
+```basic
+EngOff:Eng:1200◢EngOff
 ```

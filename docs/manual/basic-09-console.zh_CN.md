@@ -4,9 +4,9 @@
 
 ## `?`
 
-`[prompt]?->target`　命令，无返回值　fx-9860GII / fx-9860GIII
+`[prompt]?->target`　语句，无返回值　fx-9860GII / fx-9860GIII
 
-显示可选的提示字符串，等待输入。按 [[key:EXE]] 后将表达式的值存入目标。表达式须能求值，目标须允许赋值。
+显示可选的提示字符串并等待输入。提示最长 255 字节。按 [[key:EXE]] 后，计算器对输入的表达式求值，把结果写入指定目标。写入会覆盖原值。不能把常量当作赋值目标。
 
 ```basic
 "SIDE"?->A:A²◢
@@ -14,7 +14,7 @@
 
 ## ◢
 
-`expression◢`　命令，无返回值　fx-9860GII / fx-9860GIII
+`expression◢`　显示分隔符　fx-9860GII / fx-9860GIII
 
 显示刚算出的值并暂停，按 [[key:EXE]] 继续。它也结束所在语句，随后不需要再加冒号。需要一个可显示的结果。
 
@@ -24,7 +24,7 @@
 
 ## `:`
 
-`statement:statement`　命令，无返回值　fx-9860GII / fx-9860GIII
+`statement:statement`　语句分隔符　fx-9860GII / fx-9860GIII
 
 分隔同一行中的语句，执行后不等待按键。字符串内的冒号只是字符。不能用它代替参数间的逗号。
 
@@ -34,7 +34,7 @@
 
 ## `'`
 
-`'comment`　命令，无返回值　fx-9860GII / fx-9860GIII
+`'comment`　注释符　fx-9860GII / fx-9860GIII
 
 从单引号开始忽略本行余下内容，下一行恢复执行。注释中的冒号不会恢复执行。注释文字最长 255 字节。
 
@@ -44,7 +44,7 @@
 
 ## `->`
 
-`expression->target`　赋值　fx-9860GII / fx-9860GIII
+`expression->target`　赋值运算符　fx-9860GII / fx-9860GIII
 
 先计算左侧的值，再写入右侧的变量、列表、矩阵或其中的元素。目标的类型和维数须容纳结果。
 
@@ -54,7 +54,7 @@
 
 ## `=>`
 
-`condition=>statement`　命令，无返回值　fx-9860GII / fx-9860GIII
+`condition=>statement`　条件跳转运算符　fx-9860GII / fx-9860GIII
 
 条件非零时执行紧接的语句，否则跳到下一个语句边界。条件两侧的比较量必须可比较。
 
@@ -64,7 +64,7 @@
 
 ## ClrText
 
-`ClrText`　命令，无返回值　fx-9860GII / fx-9860GIII
+`ClrText`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 擦除文字屏幕。无参数，不能指定局部矩形。要保留其余文字，请用 Locate 在目标位置写空格。
 
@@ -74,7 +74,7 @@ ClrText:Locate 1,1,"READY"
 
 ## Locate
 
-`Locate column,row,item`　命令，无返回值　fx-9860GII / fx-9860GIII
+`Locate column,row,item`　语句，无返回值　fx-9860GII / fx-9860GIII
 
 把数值或字符串写到指定位置，不暂停。列号 1 到 21，行号 1 到 7，超界地址无效。短文字不会清除原字段末尾。
 
@@ -84,7 +84,7 @@ ClrText:Locate 3,2,"N=":Locate 5,2,42
 
 ## Getkey
 
-`Getkey`　函数或运算符　fx-9860GII / fx-9860GIII
+`Getkey`　函数　fx-9860GII / fx-9860GIII
 
 返回最近按下的键的编号，未检测到按键时为 0。没有参数。按住同一键可能连续读到相同编号。例中先等松开，再等待一次按键。
 
@@ -94,7 +94,7 @@ While Getkey!=0:WhileEnd:Do:Getkey->K:LpWhile K=0:K◢
 
 ## `=`
 
-`a=b`　函数或运算符　fx-9860GII / fx-9860GIII
+`a=b`　比较运算符　fx-9860GII / fx-9860GIII
 
 两个实数满足“相等”时返回 1，否则返回 0。两侧都需要数值表达式。
 
@@ -104,7 +104,7 @@ While Getkey!=0:WhileEnd:Do:Getkey->K:LpWhile K=0:K◢
 
 ## `!=`
 
-`a!=b`　函数或运算符　fx-9860GII / fx-9860GIII
+`a!=b`　比较运算符　fx-9860GII / fx-9860GIII
 
 两个实数满足“不等”时返回 1，否则返回 0。两侧都需要数值表达式。
 
@@ -114,7 +114,7 @@ While Getkey!=0:WhileEnd:Do:Getkey->K:LpWhile K=0:K◢
 
 ## `>`
 
-`a>b`　函数或运算符　fx-9860GII / fx-9860GIII
+`a>b`　比较运算符　fx-9860GII / fx-9860GIII
 
 两个实数满足“左侧大于右侧”时返回 1，否则返回 0。两侧都需要数值表达式。
 
@@ -124,7 +124,7 @@ While Getkey!=0:WhileEnd:Do:Getkey->K:LpWhile K=0:K◢
 
 ## `<`
 
-`a<b`　函数或运算符　fx-9860GII / fx-9860GIII
+`a<b`　比较运算符　fx-9860GII / fx-9860GIII
 
 两个实数满足“左侧小于右侧”时返回 1，否则返回 0。两侧都需要数值表达式。
 
@@ -134,7 +134,7 @@ While Getkey!=0:WhileEnd:Do:Getkey->K:LpWhile K=0:K◢
 
 ## `>=`
 
-`a>=b`　函数或运算符　fx-9860GII / fx-9860GIII
+`a>=b`　比较运算符　fx-9860GII / fx-9860GIII
 
 两个实数满足“左侧大于或等于右侧”时返回 1，否则返回 0。两侧都需要数值表达式。
 
@@ -144,10 +144,21 @@ While Getkey!=0:WhileEnd:Do:Getkey->K:LpWhile K=0:K◢
 
 ## `<=`
 
-`a<=b`　函数或运算符　fx-9860GII / fx-9860GIII
+`a<=b`　比较运算符　fx-9860GII / fx-9860GIII
 
 两个实数满足“左侧小于或等于右侧”时返回 1，否则返回 0。两侧都需要数值表达式。
 
 ```basic
 4<=4◢
+```
+
+## 换行
+
+`Enter`　语句分隔符　fx-9860GII / fx-9860GIII
+
+结束当前语句，下一行开始新语句。换行本身不显示结果，也不等待按键。不能在未写完的运算符后折行。在编辑器中，自动换行只影响显示，只有按下 Enter 插入的新行才会写入程序。
+
+```basic
+2->A
+A+3◢
 ```

@@ -61,8 +61,6 @@ print(length(0, 0))   # 0.0
 
 This scaling reduces the risk of overflow in the intermediate squares. The final length must still fit the floating-point range. For the zero vector, returning early avoids division by zero. Its length is well defined even though its direction is not.
 
-For a numerical experiment, seed the random generator once and compare a computed quantity with a known bound. A random point inside the square `[-1, 1]` by `[-1, 1]` has distance at most `sqrt(2)` from its center. To count points inside the inscribed unit circle, compare the squared distance with 1. This avoids evaluating the square root on each pass.
-
 For two observations, let `x` and `y` be the changes in coordinates. Then `distance` is the magnitude of the displacement. If both are zero, the distance is zero and the direction is undefined. Use `if x or y:` before computing a direction. To express negative angles as positive angles within one revolution, use `angle % 360`.
 
 Random numbers can also be used for numerical estimation. For uniform points in the unit square `[0, 1] × [0, 1]`, the region satisfying `x*x + y*y <= 1` is a quarter of the unit circle. Each point is needed only until its membership in this region has been decided.
