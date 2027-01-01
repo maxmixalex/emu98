@@ -1,0 +1,18 @@
+# 计算器 API 参考
+
+- [计算器状态](lua-calc.zh_CN.md)
+  - [calc.isOn](lua-calc.zh_CN.md#section-1)
+  - [calc.rom.series](lua-calc.zh_CN.md#section-2)
+  - [calc.cpu](lua-calc.zh_CN.md#section-3)
+- [内存访问](lua-memory.zh_CN.md)
+  - [calc.memory.read8](lua-memory.zh_CN.md#section-1)
+  - [calc.memory.read16](lua-memory.zh_CN.md#section-2)
+  - [calc.memory.read32](lua-memory.zh_CN.md#section-3)
+  - [calc.memory.write8](lua-memory.zh_CN.md#section-4)
+  - [calc.memory.write16](lua-memory.zh_CN.md#section-5)
+  - [calc.memory.write32](lua-memory.zh_CN.md#section-6)
+- [屏幕](lua-screen.zh_CN.md)
+  - [calc.screen.width](lua-screen.zh_CN.md#section-1)
+  - [calc.screen.height](lua-screen.zh_CN.md#section-2)
+  - [calc.screen.pixel](lua-screen.zh_CN.md#section-3)
+  - [calc.screen.hash](lua-screen.zh_CN.md#section-4)

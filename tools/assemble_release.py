@@ -61,6 +61,7 @@ def verify_windows(windows: Path) -> None:
         "emu98-cli.exe",
         "runtime/emu98-ui.dll",
         "runtime/ty.exe",
+        "runtime/emmylua_ls.exe",
         "runtime/libusb-1.0.dll",
         "runtime/platforms/qwindows.dll",
         "runtime/platforms/qoffscreen.dll",
@@ -84,13 +85,13 @@ def verify_windows(windows: Path) -> None:
         "data/hotkey/fx-fd10.e98hotkey",
         "data/lcds/01-classic-green.e98lcd",
         "data/skins/fx9860gii.e98skin",
-        "data/macro/01-examination.e98bas",
+        "data/script/01-examination.lua",
         "LICENSE",
     ):
         require((windows / name).is_file(), f"Missing Windows package file: {name}")
     require(
         {p.name for p in (windows / "data").iterdir()}
-        == {"layouts", "lcds", "skins", "macro", "editor", "hotkey"},
+        == {"layouts", "lcds", "skins", "script", "editor", "hotkey"},
         "Unexpected data directory entry",
     )
     require(

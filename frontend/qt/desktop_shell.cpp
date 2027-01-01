@@ -6,7 +6,9 @@
 #include <QVariant>
 #include <QDir>
 #include <QFileInfo>
+#include <QApplication>
 #include <QGuiApplication>
+#include <QPainter>
 #include <QIcon>
 #include <QSettings>
 #include <QScreen>
@@ -239,6 +241,43 @@ void set_taskbar_busy(QWidget& window, bool busy) {
     if (bar && SUCCEEDED(bar->HrInit()))
         bar->SetProgressState(reinterpret_cast<HWND>(window.winId()),
                               busy ? TBPF_INDETERMINATE : TBPF_NOPROGRESS);
+#else
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    // Badges belong to the application on macOS and supported Linux desktop
+    // shells. Stopping one calculator must not clear another one's badge.
+    qint64 active = 0;
+    for (const auto* widget : QApplication::topLevelWidgets())
+        if (widget->property("emu98-recording").toBool())
+            ++active;
+    qGuiApp->setBadgeNumber(active);
+#endif
+#if defined(Q_OS_LINUX) || QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+    // Also mark each window on desktops that use the window icon directly
+    // and do not provide an application badge service.
+    if (busy) {
+        const auto original = window.windowIcon();
+        window.setProperty("emu98-idle-icon", original);
+        QIcon marked;
+        for (int edge : {16, 24, 32, 48, 64, 128, 256}) {
+            auto image = original.pixmap(edge, edge);
+            if (image.isNull())
+                continue;
+            QPainter painter(&image);
+            const qreal size = image.width() / image.devicePixelRatio();
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QPen(Qt::white, size / 20));
+            painter.setBrush(QColor(218, 47, 56));
+            painter.drawEllipse(QPointF(size * 0.75, size * 0.25), size * 0.2, size * 0.2);
+            painter.end();
+            marked.addPixmap(image);
+        }
+        if (!marked.isNull())
+            window.setWindowIcon(marked);
+    } else {
+        window.setWindowIcon(window.property("emu98-idle-icon").value<QIcon>());
+        window.setProperty("emu98-idle-icon", {});
+    }
+#endif
 #endif
 }
 

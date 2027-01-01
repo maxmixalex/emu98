@@ -70,9 +70,8 @@ configured. The watchpoint list is live debugger configuration, survives a
 restart or snapshot restore in the same session, and is not embedded in guest
 snapshots or copied into independent forks. The existing linked-runtime
 restriction on independent debugger stops applies to data breakpoints too.
-Headless replay supports `watch-add HEX_ADDRESS LENGTH read|write|access`,
-`watch-list`, `watch-remove INDEX`, `watch-clear` and `watch-resume`; `status`
-reports the most recent hit (or null).
+For headless use, [SDK watchpoints](agent-api.md) expose
+`debug.watchpoint.add`, `.list`, `.remove`, `.clear` and `.resume`.
 
 **Storage and connectivity → Import files** opens a preview for the selected files. On GII SH4A, selecting storage memory transfers files over the
 guest's USB Protocol 7 connection. The guest must be idle, with no active
@@ -88,108 +87,44 @@ screenshots and clipboard copies are the actual 128×64 pixel image.
 
 The Qt and CLI frontends share the C++ Session lifecycle. This is a development
 checkpoint, not a release. The local JSON Lines protocol is documented in
-[Agent API](agent-api.md). Additional machine profiles, GUI SD attachment,
-watchpoints and complete ISA disassembly remain outstanding. The legacy replay
-protocol remains compatible. Public CI uses synthetic images; owned-ROM regression
-remains local.
+[Agent API](agent-api.md). Public CI uses synthetic images. Owned-ROM
+regressions run locally.
 
-## Tools and keyboard macros
+## Lua scripts and recording
 
-**Tools** groups screenshots, clipboard capture, LCD GIFs and **Keyboard macros**.
-The macro submenu lists the last five macros played. Choose **Record keyboard
-macro**, use the calculator, then **Stop and save macro**. **Play keyboard
-macro** opens a picker. The upper right of the toolbar shows the current
-action and source line. The adjacent stop button cancels queued taps and releases held keys without
-pausing emulation. Pausing the guest also stops the macro. During playback
-a light gray overlay covers the keypad and Emu98 ignores manual calculator keys.
-To allow manual input, clear **Disable calculator input during macro playback**
-under **Preferences → Keyboard and recording → Keyboard macros**. Switching applications releases
-manual keys without cancelling the macro. **Save screenshot** captures the
-current LCD before opening the file picker and leaves playback running.
+Open **Tools > Lua scripts** to record keystrokes or execute a script.
+Record from a known input screen, stop and save the result as UTF-8 Lua.
+The [recording guide](manual/lua-record.en.md) shows how to replace timing
+gaps and add assertions. User files live under `data/script`.
 
-Each press and release consumes one of the 4096 recording events. At the limit
-the recorder retains complete key sequences. Choose **Stop and save macro**
-to name the recording. Opening another ROM or closing the window offers to
-save the recording, discard it or return to the current session.
+**Manage Lua scripts** shows the selected source in a read-only editor.
+Use **Save as** to make an editable copy of a built-in. For personal
+scripts choose **Edit** or open the adjacent menu to use an external editor.
+Settings for the external command are in **Preferences > Editor**.
 
-Open **Manage keyboard macros** to browse the built-in and user lists. The
-preview omits blank lines and line numbers. Use the arrow beside a condition,
-case or subroutine to expand or collapse it. Repeated operations show the
-time of their first execution in guest milliseconds and an execution count.
-The preview stops after 4,096 operations. Double-click an action to open its
-source line in the program editor. In **Preferences → Keyboard and recording
-→ Keyboard macros**, select **Show skin keys in macro preview** to see the
-keycaps from the current skin.
+Choose a live session for input on the calculator you can see. Use an
+isolated session to run the same code against a disposable copy of its state.
+Check the selected target before starting a script that changes guest data.
+Lua `assert` reports a failing condition and stops execution. It does not
+change the selected session or undo earlier changes.
 
-Choose **Edit** to open a macro. Built-ins open as a copy for
-editing. The bottom bar shows the line and column and, while typing a call,
-the subroutine declaration. Suggestions include commands valid in the current
-block, subroutine names, and keys on this calculator. Press
-**Ctrl+Space** to open the list, **Tab** or **Enter** to accept a suggestion,
-and **Esc** to dismiss it. The editor underlines errors such as an unknown
-subroutine, duplicate case or invalid duration. Playback requires all
-keys on the active path to exist on the current calculator.
-
-Hover over a command to see its signature and an example. Subroutine calls show
-the declaration and the preceding comment. Ctrl+click a subroutine
-to jump to its definition. **Open in external editor** sends a temporary UTF-8
-copy to a text editor. Keep this document open while editing the copy. Saving
-externally updates the Emu98 buffer and preserves undo history. When both
-copies have changed, choose which one to keep. Use **Save** in Emu98 to write
-the changes back to the macro library.
-
-| Shortcut | Action |
-| --- | --- |
-| **Ctrl+G** | Go to a line, opening enclosing blocks as needed. |
-| **F8** | Jump to the reported error. |
-| **F12** | Go from a call to its subroutine declaration. |
-| **Ctrl+/** | Comment or uncomment the selected lines. |
-| **Ctrl+Shift+[** and **Ctrl+Shift+]** | Collapse or expand a block. You can also click the arrow beside the line number. |
-| **Ctrl+K** then **Ctrl+0** or **Ctrl+J** | Collapse or expand all blocks. |
-
-Start built-ins from the main menu or standby. Examination mode and RESET
-ALL stop at the guest confirmation. For instance, on Graph 35+E II, choose
-**F1**, **F2** and **EXIT** in the native screens to complete examination
-mode entry. OS ERROR cold-restarts the guest and uses the boot GPIO scanner.
-Diagnostic mode stops at the native confirmation. Emu98 recognizes the GIII
-factory self-test combination as the macro runs and asks for confirmation
-before sending the final key. Only play macros
-you trust.
-
-### e98 BASIC scripts
-
-Both keyboard macros and automated tests use the program editor. Press **F5**
-to run the script. A script that uses `ASSERT`, `RUN`, `DOWN` or `UP` runs
-in a separate copy of the calculator. The [Autotester](debug-workspace.md#isolated-autotester)
-shows the source, failing line, expected value and actual value. A keyboard
-macro plays on the current calculator.
-
-Save UTF-8 files with the `.e98bas` extension in the personal `macro`
-directory. A line holds one statement or block marker. An apostrophe starts
-a comment. **F1** or the question mark on the editor toolbar opens the
-[language reference](manual/macro.en.md), including the grammar, key labels,
-timing rules, limits and examples.
-
-```basic
-' Enter 77 in RUN-MAT on an active calculator.
-IF Calc.IsOn THEN
-    CALL TwoSevens
-    TAP EXE
-END IF
-
-SUB TwoSevens
-    TAP 7
-    WAIT 300ms
-    TAP 7
-END SUB
+```lua
+local before = emu.cycles
+run(1000)
+assert(emu.cycles > before)
+print(calc.rom.series, calc.cpu.pc)
 ```
 
-Use `TAP` for one key, `HOLD SHIFT, RIGHT FOR 250ms` for a chord, and
-`WAIT 1.3s` for an emulated delay. A guard such as
-`IF Calc.Rom.Series <> "GII" AND Calc.Rom.Series <> "GIII" THEN` can end
-the entire macro with `STOP`. Use `SELECT CASE Calc.Rom.Series` for individual
-family branches. A `SUB` takes no arguments. It can call other subroutines
-but recursion is invalid.
+The **Lua scripts** panel shows the current run and its console. If the panel
+is closed, execution opens it in a floating window. Drag it into the main
+window to dock it. Pause to inspect the current step or stop to end execution.
+The script's held keys are released on exit. The input setting in
+**Preferences > Emulation** controls manual input while a script is running.
+For available keys, timing and state access, see the [Lua manual](manual/lua.en.md).
+
+**Save screenshot** and **Copy screenshot** capture the LCD. The **GIF
+recording** panel tracks an active recording. GIF settings are under
+**Preferences > General**.
 
 ## Leaving examination mode
 
@@ -202,18 +137,19 @@ The OS decides which pre-exam data to restore and discards exam changes.
 Emu98 stages the exchange on a copy of the current exam session. It keeps
 the original if communication fails or the OS remains in exam mode.
 The storage manager suspends catalog reads while the exam is active. The
-CLI replay command is `exit-exam`. The `status` field `examination_mode`
+`status` field `examination_mode`
 is independent of the French exam LED.
 
 ## Program editor
 
-Open **Tools → Program editor…** or double-click a program in the storage
-manager. Select **Casio BASIC** or **MicroPython** for a new file.
-With a ROM open, Python requires a detected MicroPython interpreter.
-Without a ROM, you can edit either language locally.
-**Open** reads local G1M programs and UTF-8 or ASCII `.bas` and `.py` files.
-For a G1M bundle, select one program. Saving the archive keeps the other
-programs in place. **Save as…** can also export the selected BASIC program
+Open **Tools > Program editor** or double-click a program in Storage.
+Create a Casio BASIC, MicroPython or Lua document, or drop a supported file
+onto the editor. Local editing works without a ROM. Running MicroPython on
+the calculator requires firmware with a MicroPython interpreter.
+The editor accepts G1M and G2M archives plus text files (`.bas`, `.py`
+and `.lua`). Each open document has a tab. The left-hand archive tree
+lists the programs in a bundle. Choose a name to open it in a separate
+tab. Saving a program in the archive keeps the other programs in place. **Save as…** can also export the selected BASIC program
 as text. The BASIC symbol strip inserts native operators such as `→` and
 `◢`. An escape such as `\x{F7FF}` preserves a token with no unambiguous text
 representation. Left, Right, Backspace and Delete act on whole BASIC tokens.
@@ -223,7 +159,7 @@ its bitmap glyphs. Offline editing uses the text representation.
 The Python strip inserts Python expressions. Add
 `import math` before using `math.pi` or `math.sqrt`.
 
-Python and macro blocks indent automatically. In Python, type `math.`,
+Python and Lua blocks indent automatically. In Python, type `math.`,
 `random.` or `casioplot.` for module members. **Ctrl+Space** brings up
 completions. Hover over a name for its signature,
 an example or its value at a debugger stop. While entering arguments,
@@ -267,7 +203,7 @@ the end of the program. Breakpoints in subprograms remain active.
 ### Editor preferences and language services
 
 The gear on either editor toolbar opens **Preferences → Editor**.
-Select a separate theme for Casio BASIC, e98 BASIC and MicroPython.
+Select a separate theme for Casio BASIC, Lua and MicroPython.
 **OK** applies the choices to open editors. **Cancel** leaves the selections
 unchanged.
 
@@ -303,13 +239,18 @@ the Pygments XML and notice with Pygments 2.21.0 and
 the upstream files identified in `licenses/Catppuccin.txt` and
 `licenses/RosePine.txt` to reproduce the other seven adaptations.
 
-Both editors share a protocol client and use independent language services.
-Casio BASIC uses the calculator token table, e98 BASIC uses its script
-parser and MicroPython uses [Astral ty](https://docs.astral.sh/ty/).
-The Windows portable build includes the ty executable in runtime. For a local
-build, put ty on PATH or run `python tools/stage_ty.py build-qt/runtime`
-on Linux x86-64. On Windows use `build-qt/Release/runtime` for a Release build.
-The staging tool checks a pinned SHA-256 digest before extracting the server.
+The editor uses a shared language server client. Casio BASIC uses the
+calculator token table. Lua uses EmmyLua (`emmylua_ls`) with declarations
+for the Emu98 host API. MicroPython uses [Astral ty](https://docs.astral.sh/ty/).
+The Windows portable build includes ty and EmmyLua in `runtime/`. Local builds
+look in that directory first and then on PATH. To install the verified
+language servers in a Linux x86-64 build, run both commands below. Use
+`build-qt/Release/runtime` for a Windows Release build.
+
+```sh
+python tools/stage_ty.py build-qt/runtime
+python tools/stage_lua_ls.py build-qt/runtime
+```
 
 Press F1 in the program editor or use the question mark on either toolbar to
 open the matching language reference. Ctrl+click an underlined symbol for its
@@ -320,7 +261,7 @@ Analysis does not run the program. The calculator OS supplies the interpreter,
 so a desktop library recognized by the type checker may be absent at run time.
 
 External editors can use `emu98-qt --lsp` over standard input and output with
-the language IDs `casio-basic`, `casio-python` and `e98-basic`. This gateway
+the language IDs `casio-basic`, `casio-python` and `lua`. This gateway
 supports UTF-16 positions, full document synchronization, pull diagnostics,
 completion, hover, definition, document symbols, semantic tokens and signature
 help.
@@ -478,8 +419,8 @@ owner queue. Owner callbacks cannot recursively submit commands to any runtime;
 this avoids self-deadlock and cross-owner wait cycles. Speed is a wall-clock pacing target.
 The independent runtime retains at most 50 ms of overdue work across short execution
 slices, so late host timer wakeups do not silently slow the guest. Physical serial
-pacing is unchanged; excessive catch-up debt is dropped. Ordinary CLI replay runs deterministically without this runtime;
-serial-pair replay uses the shared linked runtime with manual cycle advances.
+pacing is unchanged; excessive catch-up debt is dropped. Single-machine Lua execution runs deterministically without this runtime;
+the serial pair uses the shared linked runtime with manual cycle advances.
 
 The Storage panel lists persisted virtual Flash files and free capacity. Browse and
 export use native Protocol 7 on a separate, disposable machine; neither the
@@ -517,62 +458,61 @@ guest or its ROM. Host-held keys are released when changing layouts.
 On Windows the desktop executable uses the GUI subsystem, so opening it does
 not start a console window. Use `emu98-cli.exe` for console and scripted use.
 
-### Appearance and scaling
+### Preferences
 
-Open **File → Preferences…** or use the gear on the main toolbar.
+Open **File > Preferences** or use the gear on the main toolbar.
 
 | Page | Controls |
 | --- | --- |
-| General | Language, startup, window layout, rotation and status bar |
-| Emulation | Clock speed, transfer acceleration, battery, follow PC and log level |
+| General | Language, startup, storage refresh, file size units, filename encoding, personal data and GIF output |
+| Emulation | Clock speed, transfer acceleration, battery, input during Lua scripts, follow PC and log level |
 | Appearance | Skin, LCD colors, backlight and scaling |
-| Keyboard and recording | Shortcut sets, macro playback, preview, GIF frame rate and scale |
-| Storage | File list refresh, size units, filename encoding and personal data |
-| Editor | Word wrap, color schemes and inline Python type hints |
+| Workspace | Layout, rotation, keyboard shortcuts and status bar |
+| Editor | Word wrap, color schemes, inline Python type hints and external editor |
 
-In **General → Main window**, separate the LCD and keypad to choose their
-rotations independently. **Emulation → Battery** controls the loaded
-calculator, just like **Emulation → Battery…** on the menu bar.
+In **Workspace > Main window**, separate the LCD and keypad to set their
+rotations independently. **Emulation > Battery** changes the battery of
+the loaded calculator. The gear beside a skin, layout, shortcut set or
+color scheme opens its library.
 
-Under **Appearance → Scaling**, compare the LCD and BASIC glyphs at 1×,
-1.5× and 2× side by side. Changing the filter updates all three previews.
-A sample graph appears when the LCD is blank. If the ROM font is unavailable,
+In **Editor > External editor**, choose an executable or enter a command
+available on PATH. Put arguments in the separate field. Use `%f` for the
+file path, `%l` for the line and `%c` for the column. Emu98 appends the
+file path if `%f` is absent. For example, VS Code accepts
+`--goto %f:%l:%c`. Clear both fields to restore automatic editor selection.
+
+### LCD colors and scaling
+
+Under **Appearance > Scaling**, compare the LCD and Casio BASIC glyphs at
+1x, 1.5x and 2x. Changing the filter updates all three previews. A sample
+graph appears when the LCD is blank. If the ROM font is unavailable,
 the preview uses a built-in set of digits.
 Sharp pixels is the default. Nearest neighbor samples a single source
 pixel. Pixel coverage, Sharp pixels and Smoothstep vary how a pixel boundary
 blends at fractional scales. Scale2x and Scale3x reconstruct diagonals.
 All six choices fit the same LCD rectangle. Screenshots and recordings use
-the original pixel data. Older settings that selected bilinear sampling are
-migrated to Sharp pixels.
+the original pixel data.
 
-The user manual follows the selected skin. Hover over an illustrated key to
-see its label. Hover over a Python example to copy the source or open an
-unsaved copy in the program editor. Output transcripts have a copy button.
+Choose **View > LCD colors** to select Classic green, Paper white, Skin colors
+or a custom scheme. **Manage color schemes** shows the current LCD bitmap
+using the selected scaling algorithm. When opened from Preferences, it uses the
+algorithm currently selected there, including unapplied changes. Choose **New**
+to start from Classic green or **Save as** to duplicate the selected scheme.
+Change the foreground, background and backlight colors of your copy, then
+click **Apply**. Each scheme is stored in its own `.e98lcd` file.
+Creating, renaming and deleting files takes effect immediately.
 
-### LCD colors and backlight
-
-Use **View → LCD colors** to select Classic green, Paper white, Skin colors,
-or a saved custom scheme. **Manage color schemes…** groups built-in and user
-schemes and edits foreground, background and backlight colors for user entries.
-Export all and Import save or replace the complete user library in a versioned
-`.e98lcd` bundle, validated before replacing the current library. The preview
-uses the current guest LCD bitmap at integer scale. Presets are immutable;
-changes are committed only with OK. Schemes are independent `.e98lcd` files;
-QSettings stores the selection and backlight preference, not the palette payload.
-
-**SHIFT then OPTN** (host F7 then F9), or **View → Backlight**, toggles the
-selected scheme’s solid backlight color independently of palette selection.
-The old Blue backlight preset is migrated to the previous palette with the
-backlight enabled. This is presentation only: the original guest key events
-still pass to the calculator. Raw LCD data remains unchanged. You can also set
-the LCD colors and backlight in **Preferences → Appearance → Calculator**.
+**SHIFT then OPTN** (host F7 then F9), or **View > Backlight**, toggles the
+selected scheme’s backlight color. The original keys still reach the calculator.
+Raw LCD data remains unchanged. You can also set the LCD colors and backlight
+in **Preferences > Appearance > Calculator**.
 
 ### Personalization resource libraries (0.2.1 migration)
 
 The executable's `data/` directory supplies distributed resources. The user
 configuration directory has a separate `data/` tree. The two locations use the
 same categories and formats. They include `lcds/*.e98lcd`, `skins/*.e98skin`,
-`layouts/*.e98layout`, `macro/*.e98bas`, `editor/*.e98editor` and
+`layouts/*.e98layout`, `script/*.lua`, `editor/*.e98editor` and
 `hotkey/*.e98hotkey`. Each resource reference identifies its origin and
 filename. Saved layouts and imported skins are individual user resources. The
 v5 skin format uses standard SVG faceplates with live Qt input and optional
@@ -581,7 +521,7 @@ CSS color variables; legacy template packages remain supported.
 Native QSettings remains the preferences/history store. On Linux, the personal
 `data/` tree is beside the native configuration file; on Windows and macOS it
 is under Qt's application configuration directory, since their native settings
-need not be a file in that directory. **Preferences → Storage → Personal data directory** shows
+need not be a file in that directory. **Preferences > General > Personal data directory** shows
 the actual location and opens it. Existing valid LCD and layout entries migrate
 out of QSettings. Previously imported skin files are copied, not deleted;
 saved selections are updated to the managed copy when migration succeeds.
@@ -669,7 +609,7 @@ side keys each have their own layout.
 
 The skin manager shows the keyboard layout, key count and canvas size below
 each preview. Open **Manage keyboard shortcuts…** from the **View** submenu
-or **Preferences → Keyboard**. The manager groups sets by keyboard layout.
+or **Preferences > Workspace > Keyboard shortcuts**. The manager groups sets by keyboard layout.
 Expand a layout and choose **New…** to copy a set.
 Click a cell to assign one host key or a Shift combination. Each calculator
 key accepts up to two shortcuts. Ctrl, Alt and Meta are reserved for menus.
@@ -694,8 +634,10 @@ stacked in one column with the LCD above the keypad. They share the same session
 and display palette. Closing either rejoins the calculator.
 Storage and connectivity contains the Storage window; Debug contains the
 execution commands and Debug windows submenu. View > Layouts groups eight
-presets and Manage layouts. The layout manager saves named window geometry,
-dock placement, additional memory view settings, split state and a screenshot of the current desktop.
+presets and Manage layouts. Choose **Save current layout** to capture window
+geometry, dock positions, extra memory views and split state. **Save as**
+duplicates the selected layout, including a preset’s variants for different
+screen sizes. The tracing preset includes the Lua scripts and GIF recording panels.
 Developer workspace shows disassembly above a small group of essential data
 panels, with Storage in a separate column on wider desktops. On very short
 work areas the two debugger groups share tabs. CPU debugging, Hardware analysis,
@@ -776,16 +718,17 @@ Import still accepts only the
 supported G1A/G1L/G1N formats and existing size limits. Import into a directory
 validates file contents and persistence but does not guarantee that an add-in
 stored outside the root appears in the original OS application menu.
-In **Preferences → General → Status bar**, select the processor, profile,
+In **Preferences > Workspace > Status bar**, select the processor, profile,
 ROM filename, firmware, PC, cycles, speed and battery fields. Drag the rows
 to reorder them. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
-**Tools → Record LCD GIF** captures the logical 128 × 64 display at 10 fps
-by default. Set the rate and output scale in **Preferences → Recording**. The
-status bar shows elapsed seconds and the number of distinct frames that
-still fit. Repeated frames extend the duration of the previous frame. Stop
-recording from the same action. Capture stops at five minutes, 3000 distinct
+**Tools > Record LCD GIF** captures the logical 128 x 64 display at 10 fps
+by default. Set the rate and output scale in **Preferences > General > GIF recording**.
+The **GIF recording** panel shows the output path, elapsed time, distinct frame
+count and encoded size. It opens as a floating window if hidden. Drag it into
+the main window to dock it. Repeated frames extend the duration of the previous
+frame. Stop recording in the panel or at the right end of the toolbar. Capture stops at five minutes, 3000 distinct
 frames or 64 MiB, whichever comes first. A higher scale uses more bytes
 per frame. If writing fails, choose **Retry**, **Save as** or **Discard**.
 Select an existing file and confirm replacement in the save dialog to update it.

@@ -32,7 +32,7 @@ A full-system emulator for the CASIO SuperH family, with one C++ execution core 
 
 -   **Automation**
 
-    Deterministic CLI replay and a local Python SDK. Capture screens, run bounded workloads and inspect guest state.
+    Lua 5.4 scripts and a local Python SDK. Capture screens, run bounded workloads and inspect guest state.
 
     [Explore the Agent API →](agent-api.md)
 

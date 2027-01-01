@@ -270,21 +270,5 @@ struct StackWord {
     u32 address, value;
 };
 std::vector<StackWord> debug_stack(const Machine& machine, unsigned words = 32);
-// The e98 BASIC compiler drives this API lazily. A conditional branch
-// after a WAIT must inspect the isolated machine at that point in time.
-struct TestStep {
-    enum class Op : u8 { run, tap, down, up, hold, wait, reg, memory, lcd };
-    Op op;
-    unsigned line;
-    u64 amount = 0;
-    std::vector<std::string> operands{};
-};
-using NextTestStep = std::function<std::optional<TestStep>(const Machine&)>;
-struct DebugTestResult {
-    bool passed = false, cancelled = false;
-    unsigned commands = 0, assertions = 0, line = 0;
-    std::string message, expected, actual;
-};
-DebugTestResult run_debug_test(Session isolated, const NextTestStep& next,
-                               const std::function<bool()>& cancelled = {});
+u32 cpu_register(const CpuState& cpu, std::string_view name);
 } // namespace emu98

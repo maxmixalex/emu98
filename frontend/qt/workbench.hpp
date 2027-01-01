@@ -1,4 +1,5 @@
 #pragma once
+#include "emu98/program_font.hpp"
 #include <atomic>
 #include <QProgressDialog>
 #include "emu98/runtime.hpp"
@@ -76,6 +77,7 @@ struct SkinDefinition;
 QWidget* preview_lcd(const SkinDefinition& skin, const std::array<u8, 1024>& frame,
                      const LcdPalette& palette, int contrast, QWidget* parent);
 class StoragePanel;
+class GifPanel;
 class DebugWorkspace;
 const char* dock_description(const QString& name);
 std::unique_ptr<Machine> open_image(const QString& path);
@@ -99,6 +101,7 @@ class CalculatorWindow final : public QMainWindow {
     CalculatorWindow(Session session, const QString& source, bool test_mode = false);
     ~CalculatorWindow() override;
     // Shared by dialogs and the offscreen integration test; requires paused execution.
+    ProgramFont current_program_font();
     void show_manual(const QString& topic = {}, const QString& symbol = {});
     void save_state_file(const QString& path);
     void load_state_file(const QString& path);
@@ -276,6 +279,8 @@ class CalculatorWindow final : public QMainWindow {
     QAction* save_action_ = nullptr;
     QAction* screenshot_action_ = nullptr;
     QAction* gif_action_ = nullptr;
+    QDockWidget* gif_dock_ = nullptr;
+    GifPanel* gif_panel_ = nullptr;
     QTimer gif_timer_;
     QElapsedTimer gif_clock_;
     std::optional<LcdGif> gif_;
@@ -365,53 +370,30 @@ class CalculatorWindow final : public QMainWindow {
         u64 delay_ms;
         std::string key;
         bool down;
-        bool tap = false;
-        int step = 0;
     };
-    using Macro = std::vector<KeyEvent>;
-    Macro recording_, playing_;
+    std::vector<KeyEvent> recording_;
     bool recording_keys_ = false, recording_full_ = false;
-    u64 last_event_cycle_ = 0, next_event_cycle_ = 0;
-    std::size_t play_index_ = 0;
-    QAction *record_keys_ = nullptr, *play_keys_ = nullptr;
-    struct MacroBatch {
-        Macro events;
-        bool factory = false;
-    };
-    struct MacroRecipe {
-        QString title;
-        QStringList operations;
-        std::function<MacroBatch()> advance;
-        bool confirmed = false;
-    } playback_recipe_;
-    bool handling_macro_ = false;
-    void edit_script(const QString& path, const QString& text, int line, bool test);
-    void run_script(const QString& text, bool test);
-    MacroRecipe read_macro(const QString& path, const QString& source = {}) const;
-    void start_macro(const QString& path, const QString& source = {});
-    QString last_macro_;
-    QHash<QString, QSet<QString>> folded_macro_rows_;
-    void build_keyboard_menu(QMenu* menu);
+    u64 last_event_cycle_ = 0;
+    QAction *record_keys_ = nullptr, *recording_space_ = nullptr, *record_indicator_ = nullptr,
+            *gif_indicator_ = nullptr;
+    QWidget* keypad_shade_ = nullptr;
+    bool lock_script_keys_ = true;
+    struct ScriptPanel;
+    std::shared_ptr<ScriptPanel> scripts_;
+    QString last_script_;
+    void build_script_panel(QDockWidget* dock);
+    void edit_script(const QString& path, const QString& text, int line, bool isolated);
+    void run_script(const QString& text, bool isolated);
+    void execute_script(const QString& path, const QString& text, bool isolated);
+    void poll_script();
+    void stop_script();
+    bool script_running() const;
+    bool script_locked() const;
+    void manage_scripts();
+    void build_script_menu(QMenu* menu);
+    void update_activity();
     void record_key(const std::string& key, bool down);
     void toggle_record_keys();
-    void play_next();
-    void show_playback(const QString& title);
-    void update_playback(int step);
-    void close_playback();
-    QAction* recording_space_ = nullptr;
-    QAction* macro_indicator_ = nullptr;
-    QAction* gif_indicator_ = nullptr;
-    void update_activity();
-    QAction* playback_action_ = nullptr;
-    QLabel* playback_label_ = nullptr;
-    QWidget* playback_ = nullptr;
-    QWidget* keypad_shade_ = nullptr;
-    bool lock_playback_keys_ = true;
-    std::vector<int> tap_steps_;
-    bool playback_locked() const {
-        return !playing_.empty() && lock_playback_keys_;
-    }
-    void manage_macros(bool play);
     void report_error(const QString& message);
     void note(const QString& message, LogLevel level = LogLevel::info);
     void choose_open();

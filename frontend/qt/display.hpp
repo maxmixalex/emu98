@@ -1,4 +1,5 @@
 #pragma once
+#include "pixel_scaling.hpp"
 #include <QColor>
 #include <QByteArray>
 #include <QString>
@@ -41,5 +42,6 @@ LcdPalette import_lcd_resource(DisplayPreferences& preferences, const QString& p
 DisplayPreferences load_display_preferences();
 void save_display_preferences(const DisplayPreferences& preferences, bool save_custom);
 bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
-                             const std::array<std::uint8_t, 1024>& frame);
+                             const std::array<std::uint8_t, 1024>& frame,
+                             pixels::Filter mode = pixels::filter());
 } // namespace emu98::desktop

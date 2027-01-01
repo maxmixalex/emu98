@@ -5,10 +5,10 @@
 要求 `2x+y=7` 和 `x-y=2` 的公共解，把每个方程的系数写成一行，常数另列。`Augment` 把两个行数相同的矩阵左右拼接，第二个矩阵的列排在第一个矩阵之后。
 
 ```basic
-[[2,1][1,-1]]→Mat A
-[[7][2]]→Mat B
-Augment(Mat A,Mat B)→Mat C
-Rref Mat C→Mat D
+[[2,1][1,-1]]->Mat A
+[[7][2]]->Mat B
+Augment(Mat A,Mat B)->Mat C
+Rref Mat C->Mat D
 Mat D◢
 ```
 

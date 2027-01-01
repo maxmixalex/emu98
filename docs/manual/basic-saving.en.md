@@ -5,15 +5,15 @@
 A principal P earns `P×R÷100` each month at a monthly percentage rate R. To compare monthly settlement with rounding only at maturity, start two balances at the same principal.
 
 ```basic
-"PRINCIPAL"?→P
-"RATE %"?→R
-"MONTHS"?→N
-P→Q
-0→I
+"PRINCIPAL"?->P
+"RATE %"?->R
+"MONTHS"?->N
+P->Q
+0->I
 While I<N
-P×(1+R÷100)→P
-RndFix(Q×(1+R÷100),2)→Q
-I+1→I
+P×(1+R÷100)->P
+RndFix(Q×(1+R÷100),2)->Q
+I+1->I
 WhileEnd
 RndFix(P,2)◢
 Q◢

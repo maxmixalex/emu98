@@ -4,6 +4,7 @@
 import hashlib
 import json
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -55,7 +56,7 @@ def verify_session(executable: Path, rom: Path) -> dict[str, object]:
     directory = rom.parent
     with (directory / "stderr.txt").open("w+", encoding="utf-8") as errors:
         with subprocess.Popen[str](
-            [str(executable), str(rom), "--replay", "-"],
+            [str(executable), str(rom), "--stdio"],
             cwd=directory,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -123,6 +124,31 @@ def verify_session(executable: Path, rom: Path) -> dict[str, object]:
     return snapshot_state
 
 
+def verify_manual_examples(executable: Path, rom: Path) -> None:
+    """Run the noninteractive examples against the synthetic SH4A loop."""
+    docs = Path(__file__).resolve().parents[1] / "docs" / "manual"
+    code: list[str] = []
+    for topic in ("calc", "memory", "memory-check", "screen", "emu"):
+        source = (docs / f"lua-{topic}.en.md").read_text(encoding="utf-8")
+        snippets = re.findall(r"^```lua\n(.*?)\n```", source, re.MULTILINE | re.DOTALL)
+        require(bool(snippets), f"Missing Lua examples in {topic}")
+        code.extend(f"do\n{snippet}\nend" for snippet in snippets)
+    # Check the common Windows file representation even on Linux, including
+    # the initial UTF-8 signature. The CLI emits script output before status.
+    code.append('print("EXAMPLES_OK")')
+    script = rom.with_name("examples.lua")
+    script.write_bytes(("\n".join(code) + "\n").replace("\n", "\r\n").encode("utf-8-sig"))
+    result = subprocess.run(
+        [str(executable), str(rom), "--lua", str(script), "--isolated"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    require(result.returncode == 0, f"Lua examples failed: {result.stderr}")
+    require("EXAMPLES_OK" in result.stdout.splitlines(), "Lua examples stopped early")
+
+
 def main() -> None:
     executable = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="emu98-cli-") as temporary:
@@ -133,6 +159,7 @@ def main() -> None:
         image[:8] = bytes.fromhex("e0027003affe0009")
         image[0x10000:0x10008] = b"CASIOWIN"
         rom.write_bytes(image)
+        verify_manual_examples(executable, rom)
         inspection = subprocess.run(
             [str(executable), "--identify", str(rom)],
             capture_output=True,
@@ -188,7 +215,7 @@ def main() -> None:
         fd[0x22FFF8:0x22FFFC] = sum(fd[0x10000:0x22FFF8]).to_bytes(4, "big")
         require(inspect_variant(fd)["observed_board_code"] == "fx-FD10 Pro", "FD10 OS layout")
         subprocess.run(
-            [str(executable), str(directory / "unnamed.bin"), "--replay", "-"],
+            [str(executable), str(directory / "unnamed.bin"), "--stdio"],
             input="down PROG\nrelease-all\ndown ANS\nrelease-all\ndown DMS\nrelease-all\ndown SIDE_EXE\nrelease-all\nwait 1000\n",
             text=True,
             capture_output=True,
@@ -225,7 +252,7 @@ def main() -> None:
             inspect_variant(board)["sd_enabled"] is False, "Australian OS padding is not a slot"
         )
         denied = subprocess.run(
-            [str(executable), str(rom), "--replay", "-"],
+            [str(executable), str(rom), "--stdio"],
             input="exit-exam\n",
             text=True,
             capture_output=True,
@@ -239,7 +266,7 @@ def main() -> None:
         require(inspect_variant(fd)["observed_board_code"] == "", "Invalid FD10 checksum")
         snapshot_state = verify_session(executable, rom)
         fresh = subprocess.run(
-            [str(executable), str(rom), "--replay", "-"],
+            [str(executable), str(rom), "--stdio"],
             cwd=directory,
             input="snapshot-load running state.e98state\nstatus\n",
             capture_output=True,
@@ -256,7 +283,7 @@ def main() -> None:
         )
         before = (directory / "copy.bin").read_bytes()
         failure = subprocess.run(
-            [str(executable), str(rom), "--replay", "-"],
+            [str(executable), str(rom), "--stdio"],
             cwd=directory,
             input="flash-save copy.bin\n",
             capture_output=True,
@@ -269,7 +296,7 @@ def main() -> None:
         error = record(failure.stderr.strip())
         require("refusing to overwrite" in str(error["fault"]), "Structured fault")
         require((directory / "copy.bin").read_bytes() == before, "Output preserved")
-        pair_args = [str(executable), "--serial-pair", str(rom), str(rom), "--replay", "-"]
+        pair_args = [str(executable), "--serial-pair", str(rom), str(rom), "--stdio"]
         pair = subprocess.run(
             pair_args,
             input="wait 2\nleft serial-status\nright serial-status\n",

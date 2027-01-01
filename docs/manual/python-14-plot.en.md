@@ -1,4 +1,4 @@
-# Pixel graphics (casioplot)
+# casioplot - Pixel graphics
 
 `casioplot` operates on a drawing buffer in memory. Drawing functions modify the buffer immediately. Call `show_screen()` to display the result.
 
@@ -111,7 +111,7 @@ cp.show_screen()
 
 <a id="section-3"></a>
 
-## Visible area of a rectangle
+## Example - Visible area of a rectangle
 
 This program draws a filled rectangle 12 pixels wide and 6 pixels high in the lower right corner. It then visits every position in the original rectangle and counts the black pixels that were actually written.
 

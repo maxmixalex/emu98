@@ -26,7 +26,7 @@ def test(executable: str, rom: Path) -> None:
             if timed:
                 args.append("--nor-timed")
             result = subprocess.run(
-                [*args, "--replay", "-"],
+                [*args, "--stdio"],
                 cwd=work,
                 input="\n".join(script) + "\n",
                 text=True,

@@ -4,9 +4,9 @@ Open a backup, try a calculation and save your progress. You’ll need a complet
 
 ## Open a ROM
 
-Choose **File → Open ROM** and select the backup. The calculator starts in the main window.
+Choose **File -> Open ROM** and select the backup. The calculator starts in the main window.
 
-To make a backup, open **File → ROM wizard**. Follow the steps to save the dump program to your computer and read the calculator over USB.
+To make a backup, open **File -> ROM wizard**. Follow the steps to save the dump program to your computer and read the calculator over USB.
 
 ![Open or obtain a ROM in the setup wizard](images/wizard.en.png)
 
@@ -24,10 +24,10 @@ The result is **5**. Press `MENU` to return to the main menu.
 
 ## Save and resume
 
-Choose **Emulation → Save state** (**Ctrl+S**) to create an **.e98state** file. To continue later, open the same original backup and choose **Emulation → Load state** (**Ctrl+L**).
+Choose **Emulation -> Save state** (**Ctrl+S**) to create an **.e98state** file. To continue later, open the same original backup and choose **Emulation -> Load state** (**Ctrl+L**).
 
-Keep both files. A state file can contain personal programs and data. The original backup stays unchanged. To save a separate copy of the modified flash, choose **File → Export flash**.
+Keep both files. A state file can contain personal programs and data. The original backup stays unchanged. To save a separate copy of the modified flash, choose **File -> Export flash**.
 
 ## Programming references
 
-[e98 BASIC](macro.en.md)  /  [Casio BASIC](basic.en.md)  /  MicroPython
+[Lua](lua.en.md)  /  [Casio BASIC](basic.en.md)  /  MicroPython

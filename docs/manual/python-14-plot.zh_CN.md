@@ -1,4 +1,4 @@
-# 像素绘图 casioplot
+# casioplot - 像素绘图
 
 `casioplot` 提供对绘图缓冲区的逐点读写和文本绘制。缓冲区保存一幅图。绘图操作会立即改变它的内容，调用 [show_screen()](python-14-plot.zh_CN.md#api-casioplot.show_screen) 后，屏幕才显示修改后的图像。
 
@@ -113,7 +113,7 @@ cp.show_screen()
 
 <a id="section-3"></a>
 
-## 矩形的可见面积
+## 示例 - 矩形的可见面积
 
 以下程序在屏幕右下角绘制宽 12、高 6 的实心矩形。程序随后遍历原矩形的所有位置，统计实际写入的黑点数。
 

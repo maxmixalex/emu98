@@ -1,4 +1,4 @@
-# Plotting data (matplotlib.pyplot)
+# matplotlib.pyplot - Plotting data
 
 The [optional module](python-versions.en.md) `matplotlib.pyplot` draws in data coordinates. Each call to `plot`, `scatter` or a similar function adds a series to the current figure. Axis limits, grid lines and annotations apply to the same figure. Call `show` to display it.
 

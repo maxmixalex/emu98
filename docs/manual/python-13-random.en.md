@@ -141,7 +141,7 @@ A zero step or an empty range raises `ValueError`. Using `randint(0, len(s))` fo
 
 <a id="section-5"></a>
 
-## Sampling without replacement
+## Example - Sampling without replacement
 
 At each step choose a position and fill it with the last remaining item. The next draw has one fewer candidate. The algorithm copies the sequence once and leaves the caller’s list unchanged.
 
@@ -172,7 +172,7 @@ With `n == 0` the loop runs zero times and the result is empty. With `n == len(p
 
 <a id="section-6"></a>
 
-## Counting outcomes
+## Example - Counting outcomes
 
 The following example rolls a die 120 times. It stores six counters and subtracts one from the face value to obtain the list index.
 

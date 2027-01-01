@@ -107,7 +107,7 @@ inline QString completion(const QString& name, QString detail, int kind) {
 inline QString markup(const CodeHint& hint, const QString& language, bool sample = false) {
     const auto& source = sample ? hint.example : hint.signature;
     const bool python = language == "casio-python";
-    const bool macro = language == "e98-basic";
+    const bool lua = language == "lua";
     const bool function = python && !sample && source.startsWith("def ");
     const bool wrap = function && source.size() > 54 && !source.contains('\n');
     static const QRegularExpression lex(
@@ -153,9 +153,10 @@ inline QString markup(const CodeHint& hint, const QString& language, bool sample
         else if (ch.isLetter() || ch == '_') {
             if (python && keywords.contains(word))
                 role = Ink::keyword;
-            else if (!python && (pos == 0 || (macro && word == word.toUpper())))
+            else if ((!python && !lua && pos == 0) ||
+                     (lua && (word == "local" || word == "function")))
                 role = Ink::keyword;
-            else if (next == "(" || last == "def" || last == "SUB" || last == "CALL")
+            else if (next == "(" || last == "def" || last == "function")
                 role = Ink::function;
             else if (type || (python && ch.isUpper() && !assign))
                 role = Ink::type;

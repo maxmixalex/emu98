@@ -5,13 +5,13 @@
 ## 按序号取值
 
 ```basic
-{18,23,21,17,21}→List 1
-Dim List 1→N
-Sum List 1÷N→M
-1→K
-For 2→I To N
+{18,23,21,17,21}->List 1
+Dim List 1->N
+Sum List 1÷N->M
+1->K
+For 2->I To N
 If Abs (List 1[I]-M)>Abs (List 1[K]-M)
-Then I→K
+Then I->K
 IfEnd
 Next
 K◢
@@ -27,10 +27,10 @@ List 1[K]◢
 下例单独运行。横坐标取测量序号，纵坐标取读数。一个线段需要相邻的两个点，所以循环从 2 开始。
 
 ```basic
-{18,23,21,17,21}→List 1
+{18,23,21,17,21}->List 1
 ClrGraph
 ViewWindow 0,6,1,15,25,1
-For 2→I To Dim List 1
+For 2->I To Dim List 1
 F-Line I-1,List 1[I-1],I,List 1[I]
 Next
 F-Line 1,20,5,20

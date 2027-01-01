@@ -438,12 +438,16 @@ std::vector<G1mRecord> inspect_g1m_records(std::span<const u8> data) {
     return result;
 }
 
-std::vector<G1mProgram> inspect_g1m_programs(std::span<const u8> data) {
-    std::vector<G1mProgram> result;
+std::vector<G1mRecord> detail::editor_records(std::span<const u8> data) {
     Records records;
     std::vector<G1mRecord> entries;
     parse_archive(data, records, ProgramConflict::skip, &entries, nullptr, true);
-    for (const auto& record : entries) {
+    return entries;
+}
+
+std::vector<G1mProgram> inspect_g1m_programs(std::span<const u8> data) {
+    std::vector<G1mProgram> result;
+    for (const auto& record : detail::editor_records(data)) {
         if (record.type != 1)
             throw Fault(
                 "This archive contains non-program data. Import it into storage memory instead.");

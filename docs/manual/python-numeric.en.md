@@ -1,6 +1,6 @@
 # Numeric and Mathematical Modules
 
-The modules described in this chapter provide numeric and math-related functions and data types. The `math` module contains various mathematical functions for floating-point numbers. The `random` module provides functions for generating pseudo-random numbers and sampling from sequences.
+The modules described in this chapter provide numeric and math-related functions and data types. The [`math`](python-13-math.en.md) module contains various mathematical functions for floating-point numbers. The [`random`](python-13-random.en.md) module provides functions for generating pseudo-random numbers and sampling from sequences.
 
 - [math - Mathematical functions](python-13-math.en.md)
   - [Floating-point arithmetic](python-13-math.en.md#section-1)
@@ -9,14 +9,14 @@ The modules described in this chapter provide numeric and math-related functions
   - [Hyperbolic functions](python-13-math.en.md#section-4)
   - [Constants](python-13-math.en.md#section-5)
   - [Domains and errors](python-13-math.en.md#section-6)
-  - [Resolving a vector into components](python-13-math.en.md#section-7)
+  - [Example - Resolving a vector into components](python-13-math.en.md#section-7)
 - [random - Generate pseudo-random numbers](python-13-random.en.md)
   - [Generator state](python-13-random.en.md#section-1)
   - [Integers and sequences](python-13-random.en.md#section-2)
   - [Real-valued distributions](python-13-random.en.md#section-3)
   - [Common intervals](python-13-random.en.md#section-4)
-  - [Sampling without replacement](python-13-random.en.md#section-5)
-  - [Counting outcomes](python-13-random.en.md#section-6)
+  - [Example - Sampling without replacement](python-13-random.en.md#section-5)
+  - [Example - Counting outcomes](python-13-random.en.md#section-6)
 
 <a id="section-1"></a>
 
@@ -29,6 +29,8 @@ The modules described in this chapter provide numeric and math-related functions
 | Direction from two components | `math.atan2(y, x)` | Vertical coordinate first, result in radians |
 | Choose a sequence element | `random.choice(s)` | Requires a nonempty sequence |
 | Sample an index | `random.randrange(n)` | Includes zero and excludes `n` |
+
+**Example**  Find the distance of `(-3, 4)` from the origin and its direction measured from the positive horizontal axis.
 
 ```python
 import math
@@ -64,6 +66,8 @@ For a numerical experiment, seed the random generator once and compare a compute
 For two observations, let `x` and `y` be the changes in coordinates. Then `distance` is the magnitude of the displacement. If both are zero, the distance is zero and the direction is undefined. Use `if x or y:` before computing a direction. To express negative angles as positive angles within one revolution, use `angle % 360`.
 
 Random numbers can also be used for numerical estimation. For uniform points in the unit square `[0, 1] × [0, 1]`, the region satisfying `x*x + y*y <= 1` is a quarter of the unit circle. Each point is needed only until its membership in this region has been decided.
+
+**Example**  Estimate pi by counting samples inside a quarter circle.
 
 ```python
 import random

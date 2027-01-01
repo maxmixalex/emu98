@@ -1,6 +1,6 @@
 # 数字和数学模块
 
-本章介绍的模块提供与数字和数学相关的函数和数据类型。`math` 模块包含浮点数的各种数学函数。`random` 模块提供生成伪随机数和从序列中抽样的函数。
+本章介绍的模块提供与数字和数学相关的函数和数据类型。[`math`](python-13-math.zh_CN.md) 模块包含浮点数的各种数学函数。[`random`](python-13-random.zh_CN.md) 模块提供生成伪随机数和从序列中抽样的函数。
 
 - [math - 数学函数](python-13-math.zh_CN.md)
   - [浮点算术](python-13-math.zh_CN.md#section-1)
@@ -9,14 +9,14 @@
   - [双曲函数](python-13-math.zh_CN.md#section-4)
   - [常量](python-13-math.zh_CN.md#section-5)
   - [定义域和错误](python-13-math.zh_CN.md#section-6)
-  - [由角度计算分量](python-13-math.zh_CN.md#section-7)
+  - [示例 - 由角度计算分量](python-13-math.zh_CN.md#section-7)
 - [random - 生成伪随机数](python-13-random.zh_CN.md)
   - [生成器状态](python-13-random.zh_CN.md#section-1)
   - [整数和序列](python-13-random.zh_CN.md#section-2)
   - [实值分布](python-13-random.zh_CN.md#section-3)
   - [常见区间](python-13-random.zh_CN.md#section-4)
-  - [不放回抽样](python-13-random.zh_CN.md#section-5)
-  - [统计多次试验的结果](python-13-random.zh_CN.md#section-6)
+  - [示例 - 不放回抽样](python-13-random.zh_CN.md#section-5)
+  - [示例 - 统计多次试验的结果](python-13-random.zh_CN.md#section-6)
 
 <a id="section-1"></a>
 
@@ -29,6 +29,8 @@
 | 由两条直角边求方向 | `math.atan2(y, x)` | 先传纵坐标，结果为弧度 |
 | 均匀选取序列中的一项 | `random.choice(s)` | 序列须非空 |
 | 在索引范围内取样 | `random.randrange(n)` | 可取 0，不含 `n` |
+
+**示例**　已知点的坐标为 `(-3, 4)`，求它到原点的距离和从正横轴量起的方向角。
 
 ```python
 import math
@@ -59,11 +61,9 @@ print(length(0, 0))   # 0.0
 
 这种缩放可降低中间平方值溢出的风险，最终长度仍须在浮点数表示范围内。零向量的长度有明确定义，可以直接返回零，避免除数为零。此时的方向则没有唯一取值。
 
-进行数值试验时，先给随机数生成器设置一次种子，再用已知界限检验计算结果。在横纵坐标都为 `[-1, 1]` 的正方形内，随机点到中心的距离最大为 `sqrt(2)`。若只统计内切单位圆内的点，直接比较距离平方与 1 即可，每次迭代可省去一次开方。
-
 若 `x` 和 `y` 表示两次观测之间的坐标差，`distance` 就是位移的大小。当两者均为零时，距离为零，方向无定义。求方向前用 `if x or y:` 排除这种情况。要把角度值限制在一周内，可用 `angle % 360` 将负角折算为正角。
 
-随机数也可用于数值估计。若在正方形 `[0, 1] × [0, 1]` 中均匀取点，满足 `x*x + y*y <= 1` 的区域为单位圆的四分之一。每个点只需保留到完成这一次判断为止。
+**示例**　用随机抽样估算圆周率。若在正方形 `[0, 1] × [0, 1]` 中均匀取点，满足 `x*x + y*y <= 1` 的区域为单位圆的四分之一。每个点只需保留到完成这一次判断为止。
 
 ```python
 import random

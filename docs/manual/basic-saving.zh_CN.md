@@ -5,15 +5,15 @@
 本金 P 每月增加 `P×R÷100`，R 为百分数形式的月利率。要比较按月结算和到期一次结算的差额，可以从同一本金出发，同时保留两笔余额。
 
 ```basic
-"PRINCIPAL"?→P
-"RATE %"?→R
-"MONTHS"?→N
-P→Q
-0→I
+"PRINCIPAL"?->P
+"RATE %"?->R
+"MONTHS"?->N
+P->Q
+0->I
 While I<N
-P×(1+R÷100)→P
-RndFix(Q×(1+R÷100),2)→Q
-I+1→I
+P×(1+R÷100)->P
+RndFix(Q×(1+R÷100),2)->Q
+I+1->I
 WhileEnd
 RndFix(P,2)◢
 Q◢

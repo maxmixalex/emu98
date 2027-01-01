@@ -65,7 +65,7 @@ Select a scheme per language on the editor page in settings. The scheme manager 
 
 ## Inlay type hints
 
-Enable inlay type hints under **Preferences → Editor → Python**. Open the current MicroPython scheme under **Color schemes** to change hint foreground, background and font style. Hints follow analysis and are excluded from copied text, searches and program transfers.
+Enable inlay type hints under **Preferences -> Editor -> Python**. Open the current MicroPython scheme under **Color schemes** to change hint foreground, background and font style. Hints follow analysis and are excluded from copied text, searches and program transfers.
 
 An inlay displays an inference. For example, `count` in `count = 3` is an integer, while `avg` in `avg = total / count` is normally a float even if the two integers divide evenly. Writing the displayed type into the source as `count: int = 3` changes the grammar of the program. See [runtime limitations](python-16-types.en.md#section-3) for variable annotations on the calculator.
 

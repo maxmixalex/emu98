@@ -3,7 +3,7 @@
 #include "manual.hpp"
 #include "resource_profiles.hpp"
 #include "program_language.hpp"
-#include "macro_editor.hpp"
+#include "lua_editor.hpp"
 #include "keybindings.hpp"
 #include "localization.hpp"
 #include "resource_library.hpp"
@@ -383,7 +383,7 @@ const Profile* find_profile(const std::vector<Profile>& profiles, const QString&
     return found != profiles.end() ? &*found : nullptr;
 }
 
-constexpr std::array languages{"casio-basic", "e98-basic", "casio-python"};
+constexpr std::array languages{"casio-basic", "lua", "casio-python"};
 struct Themes {
     EditorSelections refs;
     std::array<EditorColors, languages.size()> palettes;
@@ -454,9 +454,9 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* syntax = new QComboBox(page);
-    syntax->addItems({"MicroPython", "Casio BASIC", "e98 BASIC"});
+    syntax->addItems({"MicroPython", "Casio BASIC", "Lua"});
     syntax->setObjectName("editor-theme-language");
-    syntax->setCurrentIndex(language == "casio-basic" ? 1 : language == "e98-basic" ? 2 : 0);
+    syntax->setCurrentIndex(language == "casio-basic" ? 1 : language == "lua" ? 2 : 0);
     syntax->setToolTip(ui("Preview"));
     layout->addWidget(syntax);
     // A preview is a real, read-only editor. Keep the language server offline
@@ -478,8 +478,8 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
             return resolved_fonts->at(int(role));
         };
         code->configure(std::move(syntax_sample));
-        if (id == "e98-basic")
-            new macros::Highlighter(code);
+        if (id == "lua")
+            new lua::Highlighter(code);
         else
             (new programs::Highlight(code))->set_python(id == "casio-python");
         code->setPlainText(source);
@@ -501,10 +501,10 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
                             {{0, {{23, QStringLiteral("→ int")}}}});
     auto* basic = sample("casio-basic", "editor-theme-basic-preview",
                          QStringLiteral("For 1→I To 10\nLocate 1,1,I\nNext"));
-    auto* macro =
-        sample("e98-basic", "editor-theme-macro-preview",
-               QStringLiteral("IF Calc.IsOn THEN\n    TAP SHIFT\n    WAIT 600ms\nEND IF"));
-    const std::array samples{python, basic, macro};
+    auto* script =
+        sample("lua", "editor-theme-lua-preview",
+               QStringLiteral("if calc.isOn then\n    tap \"SHIFT\"\n    wait \"600ms\"\nend"));
+    const std::array samples{python, basic, script};
     auto* table = new QTableWidget(int(Ink::count), 4, page);
     table->setObjectName("editor-colors");
     table->setHorizontalHeaderLabels({ui("Name"), ui("Color"), ui("Font"), ui("Font style")});
@@ -698,7 +698,7 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
     }
     QObject::connect(
         syntax, &QComboBox::currentIndexChanged, page, [&language, refresh](int index) {
-            language = index == 1 ? "casio-basic" : index == 2 ? "e98-basic" : "casio-python";
+            language = index == 1 ? "casio-basic" : index == 2 ? "lua" : "casio-python";
             refresh();
         });
     refresh();
@@ -730,7 +730,7 @@ class ProfileManager final : public QDialog {
     ProfileDraft draft_;
     QListWidget* list_ = nullptr;
     QTreeWidget* tree_ = nullptr;
-    QPushButton *rename_, *remove_, *create_, *accept_;
+    QPushButton *rename_, *remove_, *create_, *save_as_, *accept_;
     QVBoxLayout* detail_;
     QWidget* page_ = nullptr;
     int index_ = -1;
@@ -776,6 +776,7 @@ class ProfileManager final : public QDialog {
         remove_->setEnabled(editable);
         accept_->setEnabled(valid);
         create_->setEnabled(valid);
+        save_as_->setEnabled(valid);
         if (!valid)
             return;
         if (editor_) {
@@ -880,18 +881,24 @@ class ProfileManager final : public QDialog {
         draft_.profiles.push_back(std::move(item));
         rebuild(int(draft_.profiles.size()) - 1);
     }
-    void name_dialog(bool copy) {
+    enum class Naming { create, rename, save_as };
+    void name_dialog(Naming action) {
         if (!sync())
             return;
-        const auto title = copy ? ui("New…") : ui("Rename…");
-        const auto initial =
-            copy ? unique_name(selected().title(), selected().layout) : selected().name;
+        const bool copy = action != Naming::rename;
+        const auto title = action == Naming::create    ? ui("New…")
+                           : action == Naming::save_as ? ui("Save as…")
+                                                       : ui("Rename…");
+        const auto initial = action == Naming::create ? QString{}
+                             : copy ? unique_name(selected().title(), selected().layout)
+                                    : selected().name;
         const auto name =
             input_name(this, title, ui("Name"), initial, nullptr, [&](const QString& value) {
                 const auto candidate = value.trimmed();
-                return valid_title(candidate) &&
-                               ((!copy && candidate == selected().name) ||
-                                unique_name(candidate, selected().layout) == candidate)
+                if (!valid_title(candidate))
+                    return ui("Enter a name of up to 96 printable characters.");
+                return ((!copy && candidate == selected().name) ||
+                        unique_name(candidate, selected().layout) == candidate)
                            ? QString{}
                            : ui("Choose a unique name.");
             }).trimmed();
@@ -900,6 +907,14 @@ class ProfileManager final : public QDialog {
         try {
             if (copy) {
                 auto item = selected();
+                if (action == Naming::create) {
+                    const auto preset =
+                        std::ranges::find_if(draft_.profiles, [&](const Profile& p) {
+                            return p.builtin() && p.layout == item.layout;
+                        });
+                    if (preset != draft_.profiles.end())
+                        item = *preset;
+                }
                 item.name = name;
                 append(std::move(item));
             } else {
@@ -997,9 +1012,12 @@ class ProfileManager final : public QDialog {
         create_ = new QPushButton(ui("New…"), this);
         create_->setObjectName(objectName() + "-new");
         rename_ = new QPushButton(ui("Rename…"), this);
+        save_as_ = new QPushButton(ui("Save as…"), this);
+        save_as_->setObjectName(objectName() + "-save-as");
         remove_ = new QPushButton(ui("Delete"), this);
         actions->addWidget(create_);
         actions->addWidget(rename_);
+        actions->addWidget(save_as_);
         actions->addWidget(remove_);
         auto* transfer = new QHBoxLayout;
         left->addLayout(transfer);
@@ -1016,8 +1034,9 @@ class ProfileManager final : public QDialog {
         outer->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::accepted, this, [this] { save(); });
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        connect(create_, &QPushButton::clicked, this, [this] { name_dialog(true); });
-        connect(rename_, &QPushButton::clicked, this, [this] { name_dialog(false); });
+        connect(create_, &QPushButton::clicked, this, [this] { name_dialog(Naming::create); });
+        connect(rename_, &QPushButton::clicked, this, [this] { name_dialog(Naming::rename); });
+        connect(save_as_, &QPushButton::clicked, this, [this] { name_dialog(Naming::save_as); });
         connect(remove_, &QPushButton::clicked, this, [this] {
             if (QMessageBox::question(this, ui("Delete"), ui("Delete %1?").arg(selected().title()),
                                       QMessageBox::Yes | QMessageBox::No,
@@ -1066,11 +1085,11 @@ QString hotkey_layout(const QString& reference) {
 }
 
 QColor ink(Ink role, const QString& language) {
-    const auto i = language == "casio-python" ? 2 : language == "e98-basic" ? 1 : 0;
+    const auto i = language == "casio-python" ? 2 : language == "lua" ? 1 : 0;
     return active().palettes[i][int(role)];
 }
 InkStyle ink_style(Ink role, const QString& language) {
-    const auto i = language == "casio-python" ? 2 : language == "e98-basic" ? 1 : 0;
+    const auto i = language == "casio-python" ? 2 : language == "lua" ? 1 : 0;
     return active().fonts[i][int(role)];
 }
 EditorSelections editor_selections() {
@@ -1098,14 +1117,19 @@ QPushButton* manager_button(QWidget* parent, const QString& name, const QString&
     button->setToolTip(title);
     button->setAccessibleName(title);
     button->setAutoDefault(false);
-    const int extent = std::max(button->sizeHint().height(), button->iconSize().width() + 10);
-    button->setFixedSize(extent, extent);
     return button;
 }
 
 QHBoxLayout* managed_choice(QComboBox* choice, QPushButton* manager, QCheckBox* option) {
     auto* row = new QHBoxLayout;
     row->setSpacing(6);
+    // Native button and combo metrics differ, particularly for a two-line
+    // skin picker. Size the pair together once each widget is polished.
+    choice->ensurePolished();
+    manager->ensurePolished();
+    const int height = std::max(choice->sizeHint().height(), manager->sizeHint().height());
+    choice->setFixedHeight(height);
+    manager->setFixedSize(height, height);
     choice->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     choice->setMinimumWidth(12 * choice->fontMetrics().horizontalAdvance(QLatin1Char('0')));
     row->addWidget(choice, 3);
@@ -1121,7 +1145,7 @@ void edit_colors(QFormLayout* form, EditorSelections& draft, const QString& lang
                  const std::function<ProgramFont()>& glyphs) {
     auto* page = form->parentWidget();
     std::array<QComboBox*, languages.size()> boxes{};
-    constexpr std::array titles{"Casio BASIC", "e98 BASIC", "MicroPython"};
+    constexpr std::array titles{"Casio BASIC", "Lua", "MicroPython"};
     for (std::size_t i = 0; i < languages.size(); ++i) {
         auto* box = boxes[i] = new QComboBox(page);
         box->setObjectName(QStringLiteral("editor-theme-") + languages[i]);

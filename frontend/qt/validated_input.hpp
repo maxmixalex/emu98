@@ -25,7 +25,7 @@ class NameValidator final : public QValidator {
         : QValidator(field), test_(std::move(test)), kind_(kind) {}
     QString error(const QString& value) const {
         if (kind_ == InputKind::name && value.trimmed().isEmpty())
-            return ui("Invalid name");
+            return ui("Enter a name that contains more than just spaces.");
         return test_ ? test_(value) : QString{};
     }
     State validate(QString& value, int&) const override {
@@ -159,15 +159,16 @@ inline QString input_name(QWidget* parent, const QString& title, const QString& 
     dialog.setOkButtonText(dialog.okButtonText());
     auto* submit = dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
     auto* warning = input_warning(field);
-    const auto check = [&] {
+    const auto check = [&](bool modified) {
         const bool valid = field->hasAcceptableInput();
         submit->setEnabled(valid);
-        const auto message =
-            valid || field->text().isEmpty() ? QString{} : validator->error(field->text());
+        const auto message = valid || (!modified && field->text().isEmpty())
+                                 ? QString{}
+                                 : validator->error(field->text());
         show_input_warning(field, warning, message);
     };
-    QObject::connect(field, &QLineEdit::textChanged, &dialog, check);
-    check();
+    QObject::connect(field, &QLineEdit::textChanged, &dialog, [&] { check(true); });
+    check(false);
     const bool ok = dialog.exec() == QDialog::Accepted && field->hasAcceptableInput();
     if (accepted)
         *accepted = ok;

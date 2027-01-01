@@ -8,7 +8,7 @@ A portable full-system emulator for Casio SuperH graphing calculators, designed 
 
 Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.3.0-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your compatible flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. The Qt executable uses the Windows GUI subsystem; the CLI remains a console application. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase, QtSvg and QtTools sources (from the Qt online installer) are separate artifacts in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
 
-On Windows, keep `runtime/`, `resources/` and `data/` beside both executables. The desktop loads its UI and libraries from `runtime/` in one process. `data/` mirrors the personal library of skins, layouts, LCD palettes and keyboard macros. The offline manual and ROM dump programs live under `resources/`. Third-party licenses are in `NOTICES.zip` beside the executables. The optional Python client ships as a separate wheel in the `Emu98-0.3.0-Python` artifact.
+On Windows, keep `runtime/`, `resources/` and `data/` beside both executables. The desktop loads its UI and libraries from `runtime/` in one process. `data/` mirrors the personal library of skins, layouts, LCD palettes and Lua scripts. The offline manual and ROM dump programs live under `resources/`. Third-party licenses are in `NOTICES.zip` beside the executables. The optional Python client ships as a separate wheel in the `Emu98-0.3.0-Python` artifact.
 
 See [0.2.1 acceptance checklist](acceptance-0.2.1.md) before testing another ROM or exchanging data.
 
@@ -20,6 +20,8 @@ The native checks follow [nZATO](https://github.com/zyf722/nZATO) and [nSpire II
 cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON
 cmake --build build-quality --target format-check tidy
 cmake --build build-quality
+python tools/stage_ty.py build-quality/runtime
+python tools/stage_lua_ls.py build-quality/runtime
 ctest --test-dir build-quality --output-on-failure
 python -m pip install "ruff==0.15.22" "mypy==2.3.1"
 ruff check tests python tools
@@ -31,7 +33,7 @@ Use `cmake --build build-quality --target format` to apply the formatter locally
 
 ## Desktop Workbench
 
-Each window now owns an independent native execution thread. A dockable Storage tree lists and exports files through native virtual USB on an isolated flash copy; imports run asynchronously. The core `MemoryBus` owns physical memory and the guest clock loop is in `core/scheduler.cpp`. `Sh4Mmu` owns SH4A UTLB state and translation; physical key identities are shared by the core and skin loader. CLI and Agent replay remain deterministic.
+Each window now owns an independent native execution thread. A dockable Storage tree lists and exports files through native virtual USB on an isolated flash copy; imports run asynchronously. The core `MemoryBus` owns physical memory and the guest clock loop is in `core/scheduler.cpp`. `Sh4Mmu` owns SH4A UTLB state and translation; physical key identities are shared by the core and skin loader. Desktop, CLI and SDK clients share the same automation functions.
 
 See [Desktop Workbench](desktop-workbench.md) for the grouped keypad, independent windows, persistent preferences, debugger docks, file staging and execution controls. Save states and running-state forks now use the same portable codec in Qt and CLI; see [Save states](snapshot.md). Save states preserve attached virtual USB and SD controllers; Read-only SD media and directly attached disk images are referenced by content identity; writable copy-backed media is embedded in save states. The Qt frontend provides 35 built-in appearances grouped by CPU generation, model and finish, with scalable vector artwork and validated ZIP/XML/SVG `.e98skin` v5 packages (with optional CSS colors and v4 compatibility); legacy external JSON skins remain readable. Appearance selection never changes the guest hardware profile. The artwork omits manufacturer logos. The LCD color schemes include classic green, paper white, a configurable solid-color backlight (SHIFT then OPTN), and user-defined palettes. The desktop interface supports seven languages. See [Skin format](skins.md). New hardware profiles remain a separate milestone.
 
@@ -65,8 +67,8 @@ when using a modified image. FD10 Pro 1.00 requires valid boot, OS and
 auxiliary checksums. Emu98 fills omitted flash with erased bytes in
 memory and leaves the input unchanged.
 
-The FD10 Pro uses the replay commands `storage-list`, `storage-import`
-and `storage-export` over USB Flash. The local acceptance test accepts
+The FD10 Pro uses the SDK methods `storage.list`, `storage.import`
+and `storage.export` over USB Flash. The local acceptance test accepts
 a clean archive and the optional [surveying package](desktop-workbench.md#fd10-pro-controls).
 
     python tests/native_fd10.py build/emu98-cli ROM PREINST.g1m
@@ -82,7 +84,7 @@ Q2 Q1 Q0 order. The following commands run in the order supplied.
     emu98-cli stock.bin --virtual-unit --load-state menu.e98state --msc-import host.py TEST.py --save-state changed.e98state
     emu98-cli stock.bin --virtual-unit --load-state changed.e98state --msc-export TEST.py copy.py
 
-To update an existing snapshot, use `--replace-state FILE` on the virtual unit, `snapshot-replace PATH` in a replay, or `calc.save_state(path, replace=True)` in Python. The JSON request `snapshot.save` accepts the same boolean `replace` option. Emu98 writes a temporary file beside the destination and renames it after closing it. Ordinary saves still report a name conflict. The Python screenshot method also accepts `replace=True`.
+To update an existing snapshot, use `--replace-state FILE` on the virtual unit, or `calc.save_state(path, replace=True)` in Python. The JSON request `snapshot.save` accepts the same boolean `replace` option. Emu98 writes a temporary file beside the destination and renames it after closing it. Ordinary saves still report a name conflict. The Python screenshot method also accepts `replace=True`.
 
 Host output paths must be new. The explicit `--research-giii ROM` syntax
 remains available for existing scripts.
@@ -91,28 +93,33 @@ The optional Python 3.11+ SDK uses the native child transport (`--agent-session`
 versioned local JSON Lines service, PNG/PBM/raw capture, bounded execution, multiple
 instruction breakpoints, read-only disassembly, snapshots, transactional resource import and
 read-only native storage browse/export.
-There is no network listener. See [Agent API](agent-api.md). Existing replay scripts still work.
+There is no network listener. See [Agent API](agent-api.md).
 
 See [platform validation](platform-validation.md) for the CPU port, thread ownership and compatibility boundaries.
 
-### Main memory and watchpoints in replay scripts
+### Main memory and watchpoints in Python
 
-On GII SH4A and GIII, run `main-list` to read the live RAM directory. At an
-idle guest menu, `main-import "samples.g1m" "extra.g2m"` imports all records in
-one transaction. G1R and G2R backups use the same archive layout. Programs,
-lists, matrices, vectors, pictures, strings, graph data, setup and application
-records may appear together. By default any name collision cancels the batch.
-Use `main-import --skip "data.g1m"` to keep existing values, or
-`main-import --replace "data.g1m"` to apply the last incoming value per slot.
-SETUP and ALPHAMEM always occupy their slots. Use the exact category and
-filename from `main-list`, for example
-`main-export "PROGRAM" "DEMO.g1m" "local demo.g1m"`. Each output path must be new.
-Save a snapshot to keep RAM across sessions.
+On GII SH4A and GIII call `storage.list_main` to inspect the live RAM directory.
+At an idle guest menu, a single transaction accepts multiple G1M, G1R,
+G2M and G2R archives. The records can include programs, lists, matrices,
+vectors, pictures, strings, graph data, setup and application data.
 
-`watch-add 0x88001000 4 write` stops on writes overlapping those four bytes.
-Access modes are `read`, `write` and `access`. Use `watch-list` to see ranges,
-`watch-remove 0` to remove the first range or `watch-clear` to remove them all.
-`watch-resume` clears the pending hit. The next `wait` advances execution.
+```python
+from emu98_agent import Calculator
+
+with Calculator("flash.bin", executable="build/emu98-cli") as calc:
+    calc.load_state("menu.e98state")
+    calc.call("storage.import_main", {"paths": ["samples.g1m", "extra.g2m"]})
+    print(calc.call("storage.list_main", {}))
+    calc.save_state("changed.e98state")
+```
+
+The default conflict policy is `reject`. Specify `"conflict": "skip"`
+to leave occupied slots untouched or `"conflict": "replace"` to store
+the last incoming value per slot. SETUP and ALPHAMEM always occupy their slots.
+Use the exact directory and name from `storage.list_main` with
+`storage.export_main`. The [Agent API](agent-api.md) also documents data
+breakpoints under `debug.watchpoint`.
 
 ## Build
 
@@ -142,29 +149,29 @@ Supply your own full 4 MiB flash backup. The emulator copies it into private ins
 
 ```sh
 ./build/emu98-cli /path/to/owned-flash.bin --cycles 25000000 --frame menu.raw
-./build/emu98-cli /path/to/owned-flash.bin --replay -
+./build/emu98-cli /path/to/owned-flash.bin --cycles 25000000 --lua check.lua --isolated
 ```
 
-The second command takes line-oriented commands from stdin (no GUI, no network server):
+The second command executes a Lua 5.4 file on a disposable copy after the
+initial cycle advance. Omit `--isolated` to operate on the current session.
+For example, save this as `check.lua`.
 
-```
-wait 25000000
-status
-tap EXE
-wait 12000000
-tap 2
-wait 12000000
-tap +
-wait 12000000
-tap 3
-wait 12000000
-tap EXE
-wait 12000000
-status
-shot result.pbm
+```lua
+local initial = emu.cycles
+run(1000)
+assert(emu.cycles > initial, "calculator did not advance")
+print(calc.rom.series, calc.cpu.pc, calc.screen.hash())
 ```
 
-`status` returns JSON including registers, PC, SR, model cycles, interrupts, exceptions, and unknown MMIO counts. For `--frame`, `frame` and `shot`, the suffix selects the output format. Use `.png` for PNG, `.pbm` for binary PBM or `.raw` and `.bin` for 128×64 pixels packed MSB-first, 16 bytes per row. Unknown extensions are rejected. CLI replay is a line-oriented command stream separate from e98 BASIC files. `down`, `up`, `release-all`, `break`, `clear-break`, `peek ADDRESS WIDTH`, `flash-save PATH` and `wait CYCLES` are also supported. `step N` currently advances N model cycles rather than exactly N retired instructions. Close stdin to terminate. Existing output files are not overwritten. Faults are reported as JSON to stderr with nonzero exit status; `--strict-mmio` turns otherwise recorded unknown MMIO accesses into faults. Strict mode is not yet a complete boot mode.
+Read the [Lua API reference](manual/lua-library.en.md) for keyboard timing,
+state access and limits. Use the [Python SDK](agent-api.md) to orchestrate
+multiple runs, save snapshots or compare output across files.
+
+For `--frame` use `.png` for PNG, `.pbm` for binary PBM or `.raw` and `.bin`
+for 128 by 64 pixels packed MSB-first, 16 bytes per row. Unknown extensions
+are rejected. Execution faults are reported as JSON on stderr with nonzero
+exit status. `--strict-mmio` turns otherwise recorded unknown MMIO accesses
+into faults. Strict mode does not yet support a complete boot.
 
 ## Virtual storage and I/O
 
@@ -177,54 +184,31 @@ The compatibility NOR model is the default. `--nor-timed` enables the aligned x1
 For the verified 2.02 and 2.05 firmware fingerprints, repeating `--import FILE` stages G1A/G1L/G1N files in a disposable machine. Both use the original OS via virtual USB Protocol 7, including catalog checks and file readback. After LINK disconnects, Emu98 verifies the staged flash directly when it recognizes the allocation layout. Other layouts require an independent boot for readback. Running-session imports and storage edits perform the transfer on a complete state fork and adopt it without restarting the guest; the original LINK app may take over the screen. Both require the recognized Bootcode. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. G1A files must have a valid header, match the stored length and fit the available volume capacity. The former `--large-addin` flag is still accepted for compatibility. Other files must fit in available storage. A 160 KiB synthetic G1A passed Protocol 7 import and byte-for-byte export on GII 2.05.
 
 ```sh
-./build/emu98-cli /path/to/owned-flash.bin --nor-timed --import EMU98.G1A --replay -
+./build/emu98-cli /path/to/owned-flash.bin --nor-timed --import EMU98.G1A --frame installed.png
 ```
 
-With `--nor-timed`, virtual USB can communicate with the actual guest OS through the in-process controller and bounded Protocol 7 host. Example replay for the tested 2.05 image, starting from reset (host files and output paths must exist/be writable as appropriate; paths cannot contain spaces in this simple replay syntax):
-
-```
-usb-enable
-wait 25000000
-usb-connect on
-wait 20000000
-tap F1
-wait 12000000
-usb-enumerate
-usb-free
-usb-mkdir EMUTEST
-usb-put EMUTEST/DEMO.BIN demo.bin
-usb-get EMUTEST/DEMO.BIN demo-readback.bin
-usb-list
-usb-end
-usb-connect off
-wait 20000000
-flash-save staged.bin
-```
-
-For SH3, connect the cable after boot, then enter the native LINK receive screen
-with `MENU`, `E`, `F4`, `F1`, `F2` (allow key processing between actions), before
-`usb-enumerate`. Both the SH7337 classic/AU/Slim byte USB controller and SH7355
-GII pipe controller support native Protocol 7 file transfers and attached
-snapshots. Eight stock SH3 archives pass native round trips. See
-[SH3 parity checkpoint](sh3-parity-checkpoint.md).
-
-Existing guest files are not overwritten; protocol failure invalidates the session. This is a virtual transport, not a physical USB connection. `gpio-keys` selects the optional bootcode GPIO contact model, and `audit-boot-fetches` tracks instruction fetches outside bootcode. Both are opt-in replay commands. To inspect a damaged OS image with the known intact Bootcode, use `--recovery` (timed NOR is enabled and a validated Bootcode fingerprint is required). The `usb-recovery-info` replay command performs the read-only Bootcode information exchange and emits only the protocol version. The ordinary image loader remains unchanged. Recovery entry and information exchange are not a full OS updater or a guarantee of physical recovery. `--sd IMAGE` attaches a read-only card, `--sd-rw IMAGE` attaches a writable copy, and `--sd-empty` models no card. `--sd-create-mib N` creates a formatted card. SH3 uses timed NOR; SH4A native SD file transfers currently require the compatibility NOR model. Capacities are 16 MiB through 32 GiB (powers of two); cards above 128 MiB use bounded sparse storage, with SDHC/FAT32 above 2 GiB. Portable RAW IMG is the standard persistent SD format; optional fixed VHD supports native Windows disk mounting. Direct file attachments use `--sd-file` / `--sd-file-ro`, `--create-sd-image MIB OUTPUT.img` creates an independent formatted image, and `--convert-sd-image INPUT OUTPUT` converts and verifies RAW / fixed VHD without a ROM. See [Persistent SD disk images](file-backed-sd.md). Native SH4A 2.05 read/write round trips are verified through 32 GiB, including file allocation above the 32-bit byte-offset boundary; the strict-NOR SD driver initialization fault is unresolved. See [SD media checkpoint](sd-media-checkpoint.md).
+For repeated storage operations, call `storage.list`, `storage.import` and
+`storage.export` through the [Python SDK](agent-api.md). On supported firmware,
+Emu98 communicates with the guest's native USB stack over the virtual bus.
+See the [SH3 parity checkpoint](sh3-parity-checkpoint.md) for SH7337 and SH7355
+transfer coverage. Recovery of a damaged OS requires an intact, recognized
+Bootcode fingerprint and the `--recovery` option.
 
 ## Layout
 
 - `include/emu98/` — machine interface and state, independent of frontends
 - `core/` — interpreter, memory bus, peripherals, NOR, SDHI, USB device/host and native Protocol 7 transfers
-- `frontend/cli/` — deterministic replay, JSON observations, screenshots, breakpoints
+- `frontend/cli/` — Lua automation, JSON observations, screenshots, breakpoints
 - `frontend/qt/` — Qt 6 calculator display, input, pause/restart and copy/screenshot export
 - `tests/` — synthetic tests and opt-in owned-ROM regression
 
 Run the image-specific legacy differential test separately:
 
 ```sh
-python3 tests/rom_replay.py --exe build/emu98-cli --rom /path/to/owned-flash.bin
+python3 tests/rom_regression.py --exe build/emu98-cli --rom /path/to/owned-flash.bin
 ```
 
-The replay checks seven raw LCD hashes, including Roadstar's home screen. Add `--nor-timed` to check the same frames with timed NOR and verify that both program operations complete without rejected commands.
+The SDK regression checks seven raw LCD hashes, including Roadstar's home screen. Add `--nor-timed` to check the same frames with timed NOR and verify that both program operations complete without rejected commands.
 
 Run the optional native storage/recovery integration test with your own exact historical baseline:
 

@@ -13,8 +13,8 @@ A label is a single digit or numeric variable symbol local to the program. `Goto
 
 ```basic
 Lbl A
-?→N
-N<1⇒Goto A
+?->N
+N<1=>Goto A
 N²◢
 ```
 
@@ -23,9 +23,9 @@ N²◢
 `Isz` increments and `Dsz` decrements by one. Both skip the following statement if the result is exactly zero. In the last iteration below N goes from 1 to 0, skipping `Goto 1` and displaying 24. Begin with a positive integer or repeated subtraction may never reach zero.
 
 ```basic
-4→N:1→P
+4->N:1->P
 Lbl 1
-P×N→P
+P×N->P
 Dsz N:Goto 1
 P◢
 ```
@@ -35,7 +35,7 @@ P◢
 Supply 2 to 9 pairs of item text and destination label after the title. Choosing an item transfers execution to its label. There is no implicit jump between labels. Specify where execution is to go at the end of each branch.
 
 ```basic
-?→A
+?->A
 Menu "POWER","SQUARE",1,"CUBE",2
 Lbl 1
 A²◢

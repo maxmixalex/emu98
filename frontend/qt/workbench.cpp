@@ -41,6 +41,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QDir>
+#include <QStandardPaths>
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QFrame>
@@ -94,6 +95,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QDateTime>
 #include <QStackedWidget>
 #include <QStyle>
@@ -213,7 +215,7 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, bool sd_available, QS
                   suffix == QStringLiteral("e98rom")))
             next = DropKind::flash;
         else if (suffix == QStringLiteral("e98skin") || suffix == QStringLiteral("e98layout") ||
-                 suffix == QStringLiteral("e98bas") || suffix == QStringLiteral("e98lcd") ||
+                 suffix == QStringLiteral("lua") || suffix == QStringLiteral("e98lcd") ||
                  suffix == QStringLiteral("e98hotkey") || suffix == QStringLiteral("e98editor"))
             next = DropKind::resource;
         else if (loaded && suffix == QStringLiteral("e98state") && urls.size() == 1)
@@ -656,8 +658,7 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
     focus_connection_ =
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* now) {
-            if (old && old != now && isAncestorOf(old) && !manual_held_.empty() &&
-                !playback_locked())
+            if (old && old != now && isAncestorOf(old) && !manual_held_.empty() && !script_locked())
                 release_manual_inputs();
         });
     resize(420, 760);
@@ -675,6 +676,8 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
 }
 
 CalculatorWindow::~CalculatorWindow() {
+    stop_script();
+    set_taskbar_busy(*this, false);
     gif_timer_.stop();
     timer_.stop();
     debug_workspace_.reset();
@@ -1108,7 +1111,7 @@ void CalculatorWindow::toggle_backlight() {
         return;
     }
     if (observed.profile.id == fx_sh3_slim_boot.id) {
-        if (!playback_locked() && !storage_dialog_active_ && !import_future_)
+        if (!script_locked() && !storage_dialog_active_ && !import_future_)
             runtime_.call([](Session& session) { session.machine().key("LIGHT"); });
         apply_lcd_palette();
         return;
@@ -1458,7 +1461,7 @@ void CalculatorWindow::build_actions() {
     gif_action_->setObjectName(QStringLiteral("record-gif"));
     tools->setObjectName(QStringLiteral("tools-menu"));
     tools->addSeparator();
-    build_keyboard_menu(submenu(tools, "Keyboard macros"));
+    build_script_menu(submenu(tools, "Lua scripts"));
     tools->addSeparator();
     auto* program_editor = action(tools, "Program editor…", [this] { open_program_editor(); });
     program_editor->setIcon(editor_icon(palette(), ToolIcon::program));
@@ -1560,7 +1563,81 @@ void CalculatorWindow::build_actions() {
     cycles_status_->hide();
 }
 
+class GifPanel final : public QWidget {
+  public:
+    GifPanel(QDockWidget* dock, QAction* action) : QWidget(dock) {
+        auto* layout = new QVBoxLayout(this);
+        auto* controls = new QHBoxLayout;
+        auto* button = new QToolButton(this);
+        button->setDefaultAction(action);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setObjectName("gif-record-toggle");
+        controls->addWidget(button);
+        elapsed_ = new QLabel(this);
+        controls->addWidget(elapsed_, 1, Qt::AlignRight | Qt::AlignVCenter);
+        layout->addLayout(controls);
+        file_ = new QLineEdit(this);
+        file_->setObjectName("gif-output");
+        file_->setReadOnly(true);
+        file_->setAccessibleName(ui("File name"));
+        layout->addWidget(file_);
+        progress_ = new QProgressBar(this);
+        progress_->setObjectName("gif-progress");
+        progress_->setTextVisible(false);
+        progress_->setRange(0, 1000);
+        layout->addWidget(progress_);
+        summary_ = new QLabel(this);
+        summary_->setObjectName("gif-frames");
+        summary_->setWordWrap(true);
+        layout->addWidget(summary_);
+        layout->addStretch();
+        clear();
+    }
+
+    void set_path(const QString& path) {
+        const auto native = QDir::toNativeSeparators(path);
+        file_->setText(native);
+        file_->setToolTip(native);
+    }
+    void clear() {
+        file_->clear();
+        file_->setToolTip({});
+        progress_->setValue(0);
+        elapsed_->setText("0:00");
+        summary_->clear();
+    }
+    void sample(const LcdGif& gif, qint64 seconds) {
+        elapsed_->setText(
+            QStringLiteral("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0')));
+        // Identical samples are coalesced. Show actual encoded frames and
+        // whichever resource will run out first (duration, frames or bytes).
+        const auto used = std::max({seconds / 300.0, double(gif.frames()) / LcdGif::frame_limit,
+                                    double(gif.size()) / LcdGif::byte_limit});
+        progress_->setValue(std::min(qRound(1000 * used), 1000));
+        summary_->setText(ui("%1 / %2 frames, %3 / 64 MiB")
+                              .arg(gif.frames())
+                              .arg(LcdGif::frame_limit)
+                              .arg(double(gif.size()) / 1048576.0, 0, 'f', 2));
+        progress_->setToolTip(
+            ui("GIF %1 s / %2 frames left").arg(seconds).arg(gif.remaining_frames()));
+    }
+
+  private:
+    QLabel* elapsed_;
+    QLineEdit* file_;
+    QProgressBar* progress_;
+    QLabel* summary_;
+};
+
 void CalculatorWindow::build_docks() {
+    gif_dock_ = caption(new QDockWidget(this), "GIF recording");
+    gif_dock_->setObjectName("gif-dock");
+    gif_dock_->toggleViewAction()->setIcon(menu_art(palette(), MenuArt::film));
+    gif_panel_ = new GifPanel(gif_dock_, gif_action_);
+    set_scrollable_debug_page(gif_dock_, gif_panel_);
+    addDockWidget(Qt::RightDockWidgetArea, gif_dock_);
+    gif_dock_->hide();
+
     registers_dock_ = caption(new QDockWidget(this), "CPU registers");
     registers_dock_->setObjectName(QStringLiteral("registers-dock"));
     auto* reg_page = new QWidget(registers_dock_);
@@ -2237,6 +2314,8 @@ void CalculatorWindow::update_serial_status() {
 }
 
 void CalculatorWindow::set_running(bool running) {
+    if (script_running())
+        return;
     if (import_future_ || storage_dialog_active_)
         return;
     if (serial_link_) {
@@ -2297,13 +2376,16 @@ void CalculatorWindow::tick() {
         return;
     }
     const auto observed = observation();
-    if (observed.running && !playing_.empty())
-        play_next();
+    if (script_running()) {
+        poll_script();
+        refresh();
+        return;
+    }
     if (!observed.fault.empty() && observed.fault != reported_fault_) {
         reported_fault_ = observed.fault;
         report_error(localized_error(reported_fault_.c_str()));
     }
-    if (shown_running_ && !observed.running) {
+    if (shown_running_ && !observed.running && !script_running()) {
         release_inputs();
         update_actions();
     }
@@ -2652,16 +2734,18 @@ void CalculatorWindow::debug_edit_register() {
         return;
     const auto current =
         index < 16 ? cpu.r[std::size_t(index)] : cpu.*special[std::size_t(index - 16)].second;
-    const auto value =
-        input_name(this, ui("Edit register…"), reg, hex32(current), &ok, [&](const QString& text) {
+    const auto value = input_name(
+        this, ui("Edit register…"), reg, hex32(current), &ok,
+        [&](const QString& text) {
             try {
                 if ((parse_address(text) & 1u) && reg == QStringLiteral("PC"))
-                    return ui("SuperH instruction breakpoints must be halfword-aligned");
+                    return ui("Enter an even address for the program counter.");
             } catch (const std::exception& e) {
                 return localized_error(e.what());
             }
             return QString{};
-        });
+        },
+        {}, InputKind::literal);
     if (!ok)
         return;
     try {
@@ -2690,7 +2774,7 @@ void CalculatorWindow::debug_edit_register() {
 }
 
 void CalculatorWindow::press(const std::string& key) {
-    if (playback_locked() || !observation().loaded || import_future_ || storage_dialog_active_)
+    if (script_locked() || !observation().loaded || import_future_ || storage_dialog_active_)
         return;
     if ((key == "LIGHT" || key == "HELP") && observation().profile.id != fx_sh3_slim_boot.id)
         return;
@@ -2723,7 +2807,7 @@ void CalculatorWindow::press(const std::string& key) {
 void CalculatorWindow::release(const std::string& key) {
     auto found = held_.find(key);
     auto manual = manual_held_.find(key);
-    if (playback_locked() || !observation().loaded || import_future_ || storage_dialog_active_ ||
+    if (script_locked() || !observation().loaded || import_future_ || storage_dialog_active_ ||
         found == held_.end() || manual == manual_held_.end())
         return;
     if (!--manual->second)
@@ -2740,7 +2824,7 @@ void CalculatorWindow::release(const std::string& key) {
 }
 
 void CalculatorWindow::release_manual_inputs() {
-    if (playing_.empty()) {
+    if (!script_running()) {
         release_inputs();
         return;
     }
@@ -2752,16 +2836,12 @@ void CalculatorWindow::release_manual_inputs() {
 }
 
 void CalculatorWindow::release_inputs() {
-    const bool cancelling = !playing_.empty();
-    if (storage_panel_)
-        storage_panel_->setProperty("macro-active", false);
-    close_playback();
+    stop_script();
     for (const auto& entry : held_)
         record_key(entry.first, false);
     keyboard_down_.clear();
     shift_pending_ = false;
-    if (observation().loaded && (cancelling || !held_.empty()) && !storage_dialog_active_ &&
-        !import_future_)
+    if (observation().loaded && !held_.empty() && !storage_dialog_active_ && !import_future_)
         runtime_.call([](Session& session) { session.machine().key("", "release-all"); });
     held_.clear();
     manual_held_.clear();
@@ -2801,8 +2881,7 @@ void CalculatorWindow::keyPressEvent(QKeyEvent* event) {
     }
     const auto key = host_key(bindings_, *event);
     if (!import_future_ && !storage_dialog_active_ && observation().loaded && !key.empty()) {
-        if (!playback_locked() && !event->isAutoRepeat() &&
-            !keyboard_down_.contains(event->key())) {
+        if (!script_locked() && !event->isAutoRepeat() && !keyboard_down_.contains(event->key())) {
             keyboard_down_.emplace(event->key(), key);
             press(key);
         }
@@ -2877,7 +2956,7 @@ void CalculatorWindow::queue_fullscreen_sync() {
 bool CalculatorWindow::event(QEvent* event) {
     if (event->type() == QEvent::WindowStateChange || event->type() == QEvent::WindowActivate)
         queue_fullscreen_sync();
-    if (event->type() == QEvent::WindowDeactivate && !playback_locked())
+    if (event->type() == QEvent::WindowDeactivate && !script_locked())
         release_manual_inputs();
     const auto handled = QMainWindow::event(event);
 #ifdef Q_OS_WIN
@@ -3119,15 +3198,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* content = new QHBoxLayout;
     auto* nav = new QListWidget(&dialog);
     nav->setObjectName(QStringLiteral("preferences-navigation"));
-    auto panel = dialog.palette();
-    panel.setColor(QPalette::Window, panel.color(QPalette::Base));
-    panel.setColor(QPalette::WindowText, panel.color(QPalette::Text));
-    dialog.setPalette(panel);
-    nav->setStyleSheet(QStringLiteral(
-        "QListWidget::item { border-bottom: 1px solid palette(midlight); }"
-        "QListWidget::item:hover { background: palette(alternate-base); }"
-        "QListWidget::item:selected { background: palette(mid); color: palette(text); }"));
-    nav->setSpacing(0);
+    nav->setSpacing(4);
+    nav->setIconSize(QSize(20, 20));
     nav->setUniformItemSizes(true);
     nav->setFrameShape(QFrame::NoFrame);
     nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -3135,11 +3207,10 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     content->addWidget(nav);
     content->addWidget(stack, 1);
     layout->addLayout(content, 1);
-    const auto page = [&](const QString& title) {
-        auto* item = new QListWidgetItem(title, nav);
-        item->setTextAlignment(Qt::AlignCenter);
+    const auto page = [&](const QString& title, const QIcon& icon) {
+        auto* item = new QListWidgetItem(icon, title, nav);
         item->setSizeHint(QSize(nav->fontMetrics().horizontalAdvance(title) + 44,
-                                std::max(32, nav->fontMetrics().height() + 10)));
+                                std::max(36, nav->fontMetrics().height() + 12)));
         auto* scroll = new QScrollArea(stack);
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
@@ -3154,33 +3225,16 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     QList<QFormLayout*> forms;
     const auto section = [&](QVBoxLayout* parent, const QString& name) {
-        auto* heading = new QHBoxLayout;
-        auto* caption = new QLabel(name, parent->parentWidget());
-        auto font = caption->font();
-        font.setBold(true);
-        caption->setFont(font);
-        const auto rule = [&] {
-            auto* line = new QFrame(parent->parentWidget());
-            line->setFrameShape(QFrame::HLine);
-            line->setForegroundRole(QPalette::Mid);
-            return line;
-        };
-        auto* lead = rule();
-        lead->setFixedWidth(18);
-        heading->addWidget(lead);
-        heading->addWidget(caption);
-        heading->addWidget(rule(), 1);
-        parent->addLayout(heading);
-        auto* box = new QWidget(parent->parentWidget());
+        auto* box = new QGroupBox(name, parent->parentWidget());
         box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         auto* inner = new QFormLayout(box);
         forms.append(inner);
-        inner->setContentsMargins(26, 0, 0, 3);
+        inner->setContentsMargins(10, 8, 10, 10);
         inner->setVerticalSpacing(6);
         inner->setHorizontalSpacing(12);
         inner->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         inner->setRowWrapPolicy(QFormLayout::WrapLongRows);
-        inner->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        inner->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
         parent->addWidget(box);
         return inner;
     };
@@ -3193,7 +3247,11 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     const int field_width = 28 * dialog.fontMetrics().horizontalAdvance(QLatin1Char('0'));
     QSettings settings;
-    auto* general = page(ui("General"));
+    auto* general = page(ui("General"), style()->standardIcon(QStyle::SP_FileDialogDetailedView));
+    auto* emulation = page(ui("Emulation"), menu_art(palette(), MenuArt::device));
+    auto* appearance = page(ui("Appearance"), style()->standardIcon(QStyle::SP_DesktopIcon));
+    auto* workspace = page(ui("Workspace"), style()->standardIcon(QStyle::SP_TitleBarNormalButton));
+    auto* editor_form = page(ui("Editor"), style()->standardIcon(QStyle::SP_FileIcon));
     auto* startup = section(general, ui("Application"));
     auto* language = new QComboBox(&dialog);
     for (const auto& entry : ui_languages)
@@ -3202,7 +3260,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* reopen = new QCheckBox(ui("Reopen last ROM on startup"), &dialog);
     reopen->setChecked(settings.value(QStringLiteral("startup/reopen"), true).toBool());
     startup->addRow(ui("Language"), paired(language, reopen));
-    auto* arrangement = section(general, ui("Main window"));
+    auto* arrangement = section(workspace, ui("Main window"));
     auto* layout_choice = new QComboBox(&dialog);
     layout_choice->setObjectName("preferences-layout");
     auto* manage_layout =
@@ -3239,23 +3297,28 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         angle->setCurrentIndex(angle->findData(rotations_[i]));
         angle->setMaximumWidth(field_width / 2);
     }
-    arrangement->addRow(titles[0], angles[0]);
-    auto* split_angles = new QHBoxLayout;
-    split_angles->addWidget(angles[1]);
-    split_angles->addSpacing(12);
+    auto* angle_row = new QHBoxLayout;
+    angle_row->setSpacing(arrangement->horizontalSpacing());
+    angle_row->addWidget(angles[0]);
+    angle_row->addWidget(angles[1]);
+    angle_row->addSpacing(12);
+    auto* angle_label = new QLabel(&dialog);
     auto* keypad_label = new QLabel(titles[2], &dialog);
     keypad_label->setBuddy(angles[2]);
-    split_angles->addWidget(keypad_label);
-    split_angles->addWidget(angles[2]);
-    split_angles->addStretch();
-    arrangement->addRow(titles[1], split_angles);
-    const auto split_rows = [=](bool split) {
-        arrangement->setRowVisible(angles[0], !split);
-        arrangement->setRowVisible(split_angles, split);
+    angle_row->addWidget(keypad_label);
+    angle_row->addWidget(angles[2]);
+    angle_row->addStretch();
+    arrangement->addRow(angle_label, angle_row);
+    const auto show_rotations = [=](bool split) {
+        angle_label->setText(titles[split ? 1 : 0]);
+        angle_label->setBuddy(angles[split ? 1 : 0]);
+        angles[0]->setVisible(!split);
+        angles[1]->setVisible(split);
+        keypad_label->setVisible(split);
+        angles[2]->setVisible(split);
     };
-    split_rows(split_display_);
-    connect(separate, &QCheckBox::toggled, &dialog, split_rows);
-    auto* emulation = page(ui("Emulation"));
+    show_rotations(split_display_);
+    connect(separate, &QCheckBox::toggled, &dialog, show_rotations);
     auto* timing = section(emulation, ui("Model clock"));
     auto* rate = new QComboBox(&dialog);
     rate->setObjectName("preferences-speed");
@@ -3277,10 +3340,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         battery->addRow(ui("Battery type"), disabled);
     }
 
-    auto* appearance = page(ui("Appearance"));
     auto* appearance_fields = section(appearance, ui("Calculator"));
-    auto* keyboard = page(ui("Keyboard and recording"));
-    HotkeyDraft hotkeys(section(keyboard, ui("Keyboard shortcuts")), keyboard_layout_,
+    HotkeyDraft hotkeys(section(workspace, ui("Keyboard shortcuts")), keyboard_layout_,
                         hotkey_profile_);
     auto* skins = populate_skin_choices();
     skins->setObjectName("preferences-skin");
@@ -3435,7 +3496,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     connect(manage_lcd, &QPushButton::clicked, &dialog, [&] {
         display_draft.select(palette_choice->currentData().toString());
         display_draft.backlight_enabled = backlight->isChecked();
-        if (manage_display_palettes(&dialog, display_draft, frame.lcd)) {
+        if (manage_display_palettes(&dialog, display_draft, frame.lcd,
+                                    pixels::Filter(scaling->currentIndex()))) {
             edited_palettes = true;
             if (backlight->isEnabled())
                 backlight->setChecked(display_draft.backlight_enabled);
@@ -3457,7 +3519,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         refresh_preview();
     });
 
-    auto* status = section(general, ui("Status bar"));
+    auto* status = section(workspace, ui("Status bar"));
     const std::array fields{std::pair{model_status_, ui("Processor")},
                             std::pair{profile_status_, ui("Machine profile")},
                             std::pair{rom_status_, ui("ROM file")},
@@ -3487,9 +3549,11 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         new QLabel(ui("Drag to reorder. Check items to show them in the status bar."), &dialog);
     instructions->setWordWrap(true);
     instructions->setBuddy(status_list);
-    status->addRow(instructions);
-    status->addRow(status_list);
-    status->addRow(new QLabel(ui("Preview"), &dialog));
+    auto* status_column = new QVBoxLayout;
+    status_column->setSpacing(status->verticalSpacing());
+    status_column->addWidget(instructions);
+    status_column->addWidget(status_list);
+    status_column->addWidget(new QLabel(ui("Preview"), &dialog));
     auto* preview_scroll = new QScrollArea(&dialog);
     preview_scroll->setWidgetResizable(true);
     preview_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -3500,7 +3564,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     preview_bar->setSizeGripEnabled(false);
     preview_scroll->setWidget(preview_bar);
     preview_bar->setAccessibleName(ui("Preview"));
-    status->addRow(preview_scroll);
+    status_column->addWidget(preview_scroll);
+    status->addRow(status_column);
     QList<QLabel*> preview_fields;
     const auto preview_status = [&](bool apply = false) {
         for (auto* field : preview_fields)
@@ -3538,8 +3603,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog,
             [&] { preview_status(); });
     preview_status();
-    auto* media = page(ui("Storage"));
-    auto* storage = section(media, ui("Display"));
+    auto* storage = section(general, ui("Storage"));
     auto* live_refresh = storage_panel_->findChild<QCheckBox*>("storage-auto-refresh");
     auto* refresh_files = new QCheckBox(ui("Auto refresh"), &dialog);
     refresh_files->setObjectName("preferences-auto-refresh");
@@ -3557,7 +3621,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     encoding->setCurrentIndex(filename_encoding_);
     encoding->setMaximumWidth(2 * field_width);
     storage->addRow(ui("Filename encoding"), encoding);
-    auto* personal = section(media, ui("Personal data directory"));
+    auto* personal = section(general, ui("Personal data directory"));
     auto* personal_path = new QLabel(QDir::toNativeSeparators(personalization_root()), &dialog);
     personal_path->setTextInteractionFlags(Qt::TextSelectableByMouse);
     personal_path->setWordWrap(true);
@@ -3642,18 +3706,12 @@ void CalculatorWindow::preferences(const QString& editor_language) {
             QMessageBox::warning(&dialog, ui("Personalization"), localized_error(e.what()));
         }
     });
-    auto* macros_page = section(keyboard, ui("Keyboard macros"));
-    auto* lock_keys = new QCheckBox(ui("Disable calculator input during macro playback"), &dialog);
-    lock_keys->setObjectName(QStringLiteral("disable-playback-keys"));
-    lock_keys->setChecked(lock_playback_keys_);
-    macros_page->addRow(lock_keys);
-    auto* illustrated = new QCheckBox(ui("Show skin keys in macro preview"), &dialog);
-    illustrated->setObjectName("macro-skin-keys");
-    illustrated->setChecked(settings.value("macro/skin-keys", false).toBool());
-    macros_page->addRow(illustrated);
-    lock_keys->setToolTip(ui("Blocks mouse and keyboard input during playback. Use Stop in the "
-                             "toolbar to interrupt the macro."));
-    auto* recording = section(keyboard, QStringLiteral("GIF"));
+    auto* scripts = section(emulation, ui("Lua scripts"));
+    auto* lock_keys = new QCheckBox(ui("Disable calculator input while running a script"), &dialog);
+    lock_keys->setObjectName(QStringLiteral("disable-script-keys"));
+    lock_keys->setChecked(lock_script_keys_);
+    scripts->addRow(lock_keys);
+    auto* recording = section(general, ui("GIF recording"));
     auto* fps = new QComboBox(&dialog);
     fps->setObjectName("preferences-gif-fps");
     for (int value : {5, 10, 20, 25})
@@ -3679,7 +3737,6 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     severity->setMaximumWidth(field_width);
     logging->addRow(ui("Minimum log level"), severity);
 
-    auto* editor_form = page(ui("Editor"));
     auto* wrap = new QCheckBox(ui("Word wrap"), &dialog);
     wrap->setObjectName("editor-word-wrap");
     wrap->setChecked(settings.value("editor/wordWrap", false).toBool());
@@ -3693,6 +3750,37 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     inlay->setObjectName("editor-inlay-types");
     inlay->setChecked(settings.value("editor/inlayTypes", true).toBool());
     py_form->addRow(inlay);
+
+    auto* external = section(editor_form, ui("External editor"));
+    auto* executable =
+        new QLineEdit(settings.value("editor/externalExecutable").toString(), &dialog);
+    executable->setObjectName("editor-external-executable");
+    executable->setClearButtonEnabled(true);
+    auto* browse = new QPushButton(style()->standardIcon(QStyle::SP_DirOpenIcon), {}, &dialog);
+    browse->setObjectName("editor-external-browse");
+    browse->setToolTip(ui("Select an executable"));
+    browse->setAccessibleName(browse->toolTip());
+    browse->setAutoDefault(false);
+    const int height = std::max(executable->sizeHint().height(), browse->sizeHint().height());
+    browse->setFixedSize(height, height);
+    executable->setFixedHeight(height);
+    auto* path_row = new QHBoxLayout;
+    path_row->setSpacing(6);
+    path_row->addWidget(executable, 1);
+    path_row->addWidget(browse);
+    external->addRow(ui("Executable"), path_row);
+    auto* arguments = new QLineEdit(settings.value("editor/externalArguments").toString(), &dialog);
+    arguments->setObjectName("editor-external-arguments");
+    arguments->setPlaceholderText(QStringLiteral("%f"));
+    arguments->setToolTip(ui("%f = file path, %l = line, %c = column. If omitted, the file path "
+                             "is appended."));
+    external->addRow(ui("Command line arguments"), arguments);
+    connect(browse, &QPushButton::clicked, &dialog, [&] {
+        const auto selected =
+            QFileDialog::getOpenFileName(&dialog, ui("Select an executable"), executable->text());
+        if (!selected.isEmpty())
+            executable->setText(QDir::toNativeSeparators(selected));
+    });
 
     const auto tip = [](QFormLayout* group, QWidget* control, const QString& hint) {
         control->setToolTip(hint);
@@ -3711,20 +3799,42 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     tip(recording, fps, ui("More frames per second make motion smoother and increase file size."));
     tip(recording, scale, ui("Multiply the width and height of each recorded frame."));
     tip(logging, severity, ui("Hide messages below this severity in the session log."));
-    const int column =
-        std::max(122, dialog.fontMetrics().horizontalAdvance(ui("Scaling algorithm")) + 12);
+    QHash<QWidget*, int> columns;
     for (auto* form : std::as_const(forms)) {
+        int& column = columns[form->parentWidget()->parentWidget()];
         for (int row = 0; row < form->rowCount(); ++row) {
             auto* label = form->itemAt(row, QFormLayout::LabelRole);
             if (label && label->widget())
-                label->widget()->setMinimumWidth(column);
+                column = std::max(column, label->widget()->sizeHint().width());
         }
     }
-    nav->setFixedWidth(std::max(154, nav->sizeHintForColumn(0)));
+    for (auto* form : std::as_const(forms)) {
+        const int column = columns.value(form->parentWidget()->parentWidget());
+        for (int row = 0; row < form->rowCount(); ++row) {
+            auto* label = form->itemAt(row, QFormLayout::LabelRole);
+            auto* caption = label ? qobject_cast<QLabel*>(label->widget()) : nullptr;
+            if (caption) {
+                caption->setMinimumWidth(column);
+                caption->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            }
+        }
+    }
+    nav->setFixedWidth(std::max(142, nav->sizeHintForColumn(0) + 2 * nav->spacing()));
     connect(nav, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
     nav->setCurrentRow(editor_language.isEmpty() ? 0 : nav->count() - 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     layout->addWidget(buttons);
+    auto* editor_warning = input_warning(executable);
+    const auto validate_editor = [&] {
+        const auto path = executable->text().trimmed();
+        const bool valid = path.isEmpty() || !QStandardPaths::findExecutable(path).isEmpty();
+        show_input_warning(executable, editor_warning,
+                           valid ? QString{}
+                                 : ui("Select an executable file or enter a command "
+                                      "available on PATH."));
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);
+    };
+    connect(executable, &QLineEdit::textChanged, &dialog, validate_editor);
     // Include the actual gallery, sidebar and native button sizes when fitting
     // the window. Fixed sample magnifications must survive font and DPI changes.
     dialog.ensurePolished();
@@ -3791,7 +3901,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
             storage_panel_->set_display_options(storage_size_style_, filename_encoding_);
             gif_fps_ = fps->currentData().toInt();
             gif_scale_ = scale->value();
-            lock_playback_keys_ = lock_keys->isChecked();
+            lock_script_keys_ = lock_keys->isChecked();
             log_level_ = LogLevel(severity->currentIndex());
             rebuild_log();
             if (!test_mode_) {
@@ -3800,8 +3910,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                 settings.setValue(QStringLiteral("storage/filename-encoding"), filename_encoding_);
                 settings.setValue(QStringLiteral("recording/fps"), gif_fps_);
                 settings.setValue(QStringLiteral("recording/scale"), gif_scale_);
-                settings.setValue(QStringLiteral("macro/lock-input"), lock_playback_keys_);
-                settings.setValue("macro/skin-keys", illustrated->isChecked());
+                settings.setValue(QStringLiteral("script/lock-input"), lock_script_keys_);
                 settings.setValue(QStringLiteral("log/level"), int(log_level_));
                 store_preferences();
             }
@@ -3819,6 +3928,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
             if (!test_mode_) {
                 settings.setValue("editor/inlayTypes", inlay->isChecked());
                 settings.setValue("editor/wordWrap", wrap->isChecked());
+                settings.setValue("editor/externalExecutable", executable->text().trimmed());
+                settings.setValue("editor/externalArguments", arguments->text());
             }
             for (auto* widget : QApplication::allWidgets())
                 if (auto* editor = dynamic_cast<CodeEditor*>(widget)) {
@@ -4249,7 +4360,7 @@ void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
             auto* layout = new QVBoxLayout(&confirm);
             auto* body = new QHBoxLayout;
             auto* icon = new QLabel(&confirm);
-            icon->setPixmap(sd_mount_action_->icon().pixmap(32, 32));
+            icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxInformation).pixmap(32, 32));
             body->addWidget(icon);
             auto* message = new QLabel(ui("Changes are saved directly to the SD image."), &confirm);
             message->setWordWrap(true);
@@ -4609,9 +4720,25 @@ void CalculatorWindow::toggle_gif() {
     gif_stamp_ = OutputStamp(path);
     gif_.emplace(unsigned(gif_scale_));
     gif_delay_ = u16(100 / gif_fps_);
+    gif_panel_->set_path(path);
+    if (gif_dock_->isHidden()) {
+        gif_dock_->setFloating(true);
+        gif_dock_->resize(gif_panel_->sizeHint().expandedTo(QSize(300, 150)));
+        const auto available = screen()->availableGeometry();
+        const auto frame = frameGeometry();
+        const int x = frame.right() + gif_dock_->width() + 8 < available.right()
+                          ? frame.right() + 8
+                          : frame.left() - gif_dock_->width() - 8;
+        gif_dock_->move(std::max(available.left(), x),
+                        std::max(available.top(),
+                                 std::min(frame.top(), available.bottom() - gif_dock_->height())));
+        gif_dock_->show();
+    }
+    gif_dock_->raise();
     gif_clock_.start();
     sample_gif();
-    gif_timer_.start(int(gif_delay_) * 10);
+    if (gif_)
+        gif_timer_.start(int(gif_delay_) * 10);
     update_gif_action();
 }
 
@@ -4635,13 +4762,14 @@ void CalculatorWindow::sample_gif() {
         stop_gif(localized_error(error.what()));
         return;
     }
+    gif_panel_->sample(*gif_, seconds);
     const auto left = gif_->remaining_frames();
     if (!left) {
         stop_gif(gif_->frames() == LcdGif::frame_limit ? ui("Frame limit reached.")
                                                        : ui("64 MiB limit reached."));
         return;
     }
-    const bool warn = seconds >= 270 || left <= 10u * unsigned(gif_fps_);
+    const bool warn = seconds >= 270 || left <= 1000u / gif_delay_;
     const auto progress = ui("GIF %1 s / %2 frames left").arg(seconds).arg(left);
     if (auto* button = findChild<QToolButton*>("gif-record-stop")) {
         button->setText((warn ? QStringLiteral("⚠ ") : QString{}) +
@@ -4669,6 +4797,7 @@ void CalculatorWindow::stop_gif(const QString& reason) {
             if (OutputStamp(target) != gif_stamp_)
                 throw Fault(ui("The file has changed. Reopen it or use Save as.").toStdString());
             write_export(target, recording.finish());
+            gif_panel_->set_path(target);
             note((reason + QLatin1Char(' ') + ui("GIF saved.")).trimmed());
             break;
         } catch (const std::exception& error) {
@@ -4679,8 +4808,10 @@ void CalculatorWindow::stop_gif(const QString& reason) {
             prompt.setDefaultButton(QMessageBox::Save);
             prompt.setEscapeButton(QMessageBox::Retry);
             const auto response = prompt.exec();
-            if (response == QMessageBox::Discard)
+            if (response == QMessageBox::Discard) {
+                gif_panel_->clear();
                 break;
+            }
             if (response == QMessageBox::Save) {
                 const auto path = QFileDialog::getSaveFileName(this, ui("Save as…"), target,
                                                                QStringLiteral("GIF (*.gif)"));
@@ -5196,8 +5327,9 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         // A single item and an atomic MSC write have no intermediate file
         // boundary. Use a busy indicator instead of a stationary 1/1 counter.
         const bool incremental = import_total_ > 1 && !observation().usb_mass_storage;
-        import_progress_ = new QProgressDialog(ui("Importing…"), ui("Cancel"), 0,
+        import_progress_ = new QProgressDialog(ui("Importing…"), QString{}, 0,
                                                incremental ? import_total_ + 1 : 0, this);
+        import_progress_->setCancelButton(nullptr);
         import_progress_->setObjectName(QStringLiteral("storage-import-progress"));
         import_progress_->setWindowTitle(ui("Import"));
         import_progress_->setWindowModality(Qt::WindowModal);
@@ -5575,7 +5707,7 @@ void CalculatorWindow::restore_preferences() {
     if (gif_fps_ != 5 && gif_fps_ != 10 && gif_fps_ != 20 && gif_fps_ != 25)
         gif_fps_ = 10;
     gif_scale_ = std::clamp(settings.value(QStringLiteral("recording/scale"), 1).toInt(), 1, 4);
-    lock_playback_keys_ = settings.value(QStringLiteral("macro/lock-input"), true).toBool();
+    lock_script_keys_ = settings.value(QStringLiteral("script/lock-input"), true).toBool();
     log_level_ = LogLevel(std::clamp(settings.value(QStringLiteral("log/level"), 1).toInt(), 0, 3));
     rebuild_log();
     for (std::size_t i = 0; i < rotations_.size(); ++i) {

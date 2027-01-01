@@ -12,17 +12,17 @@ exit ::= "Return" | "Stop"
 Save these two lines as `DIST`. The inputs are X and Y. The result in D is the distance from the origin.
 
 ```basic
-(X²+Y²)^(1÷2)→D
+(X²+Y²)^(1÷2)->D
 Return
 ```
 
 Save the caller as a separate program. Both calls use D, so copy the first result to T.
 
 ```basic
-3→X:4→Y
+3->X:4->Y
 Prog "DIST"
-D→T
-5→X:12→Y
+D->T
+5->X:12->Y
 Prog "DIST"
 D-T◢
 ```

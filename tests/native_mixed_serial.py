@@ -46,13 +46,13 @@ def test(executable: Path, sh3: Path, sh4: Path, size: int) -> None:
             script = [f"wait {25000000 if side == 'sh3' else 50000000}"]
             for key in ("F6", "EXE", "MENU"):
                 script.extend((f"tap {key}", "wait 15000000"))
-            state = run([*args, "--replay", "-"], [*script, f"flash-save clean-{side}.bin"])[-1]
+            state = run([*args, "--stdio"], [*script, f"flash-save clean-{side}.bin"])[-1]
             assert state["illegal"] == state["exceptions"] == 0
             assert side != "sh3" or not state["unknown_mmio"]
             assert (folder / f"clean-{side}.bin").read_bytes()[:PROTECTED] == prefix[:PROTECTED]
 
         run(
-            ["clean-sh3.bin", "--strict-mmio", "--import", "E98LINK.G1L", "--replay", "-"],
+            ["clean-sh3.bin", "--strict-mmio", "--import", "E98LINK.G1L", "--stdio"],
             ["flash-save sender-sh3.bin"],
         )
 
@@ -76,7 +76,7 @@ def test(executable: Path, sh3: Path, sh4: Path, size: int) -> None:
                     f"right flash-save {output}",
                 )
             )
-            records = run(["--serial-pair", sender, receiver, "--replay", "-"], script)
+            records = run(["--serial-pair", sender, receiver, "--stdio"], script)
             waits = [r for r in records if "left_to_right" in r]
             sent = sum(r["left_to_right"] for r in waits)
             replies = sum(r["right_to_left"] for r in waits)
@@ -109,7 +109,7 @@ def test(executable: Path, sh3: Path, sh4: Path, size: int) -> None:
         # independently exercises the stock SH4A directory/file read path.
         transfer("received-sh4.bin", "clean-sh3.bin", "received-sh3.bin", "right")
         run(
-            ["received-sh3.bin", "--strict-mmio", "--replay", "-"],
+            ["received-sh3.bin", "--strict-mmio", "--stdio"],
             ["storage-export E98LINK.G1L readback.bin"],
         )
         assert (folder / "readback.bin").read_bytes() == payload

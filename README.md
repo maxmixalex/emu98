@@ -34,7 +34,7 @@ A native C++ full-system emulator for CASIO SuperH graphing calculators.</p>
 
 | Desktop | Command line | Python SDK |
 | --- | --- | --- |
-| Native Qt workbench, customizable skins, LCD palettes, seven interface languages and independent calculator windows. | Deterministic replay, raw/PBM frames, breakpoints and virtual media. No GUI required. | Local child-process automation, JSON Lines, screenshots, BASIC inspection and snapshots. |
+| Native Qt workbench, customizable skins, LCD palettes, seven interface languages and independent calculator windows. | [Lua 5.4 scripts](docs/manual/lua.en.md), raw/PBM frames, breakpoints and virtual media. No GUI required. | Local child-process automation, JSON Lines, screenshots, BASIC inspection and snapshots. |
 | [Desktop guide](docs/desktop-workbench.md) | [CLI reference](docs/cli-reference.md) | [Agent API](docs/agent-api.md) |
 
 The desktop includes a dockable native debugger, BASIC source stepping on qualified firmware, virtual storage management, independent SD images, and portable save states. The CLI, SDK and Qt frontend share one C++ execution core.

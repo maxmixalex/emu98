@@ -19,6 +19,44 @@ def require(value: bool, message: str) -> None:
 def verify(exe: Path, rom: Path) -> None:
     with Calculator(rom, executable=exe) as calc:
         initial = calc.status()
+        check = """assert(emu.isolated)
+local initial = calc.cpu.r0
+run(2)
+calc.memory.write32(0x88001000, 0x10203040)
+assert(calc.memory.read16(0x88001001) == 0x2030)
+print(calc.rom.series,calc.screen.hash())
+"""
+        lua_result = calc.execute_lua(check, isolated=True)
+        require(
+            lua_result["success"] is True
+            and lua_result["output"] == "GII\t" + calc.screen_hash() + "\n",
+            f"Lua and SDK disagree: {lua_result}",
+        )
+        require(
+            calc.status() == initial and calc.read_memory(0x88001000, 4) == 0,
+            "Fork did not isolate",
+        )
+        require(calc.pixel(0, 0) == bool(calc.capture("raw")[0] & 128), "Automation pixel")
+        require(calc.register("r0") == 0, "Automation CPU register")
+        require(
+            calc.execute_lua(
+                "assert(not emu.isolated); calc.memory.write8(0x88001000, 42)", isolated=False
+            )["success"]
+            is True,
+            "Lua current",
+        )
+        require(calc.read_memory(0x88001000) == 42, "Current session did not commit")
+        calc.write_memory(0x88001000, 0)
+        script = rom.parent / "test.lua"
+        script.write_text(check, encoding="utf-8")
+        via_cli = subprocess.run(
+            [str(exe), str(rom), "--lua", str(script), "--isolated"],
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        require(via_cli.stdout.startswith(str(lua_result["output"])), "CLI/SDK Lua output")
+
         description = object_record(calc.call("protocol.describe", {}))
         require(
             description["methods"] == METHODS and len(set(METHODS)) == len(METHODS),

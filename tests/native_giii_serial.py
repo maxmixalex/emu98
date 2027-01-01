@@ -42,7 +42,7 @@ def run(cli: Path, sender: Path, receiver: Path) -> None:
     replay.extend(["wait 45000000"] * 6)
     replay.extend(("disconnect", "left basic-programs", "right basic-programs"))
     result = subprocess.run(
-        [cli, "--serial-pair", sender, receiver, "--replay", "-"],
+        [cli, "--serial-pair", sender, receiver, "--stdio"],
         input="\n".join(replay) + "\n",
         text=True,
         capture_output=True,

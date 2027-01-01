@@ -35,14 +35,6 @@ u32 hex_number(std::string_view text) {
         throw Fault("Test argument exceeds 32 bits");
     return u32(value);
 }
-std::vector<u8> hex_bytes(std::string_view text) {
-    if (text.empty() || text.size() % 2 || text.size() > 8192)
-        throw Fault("Expected 1..4096 hexadecimal bytes");
-    std::vector<u8> bytes;
-    for (std::size_t i = 0; i < text.size(); i += 2)
-        bytes.push_back(u8(number(text.substr(i, 2), 16)));
-    return bytes;
-}
 u32 register_value(const CpuState& cpu, std::string_view name) {
     if (name == "PC")
         return cpu.pc;
@@ -67,7 +59,7 @@ u32 register_value(const CpuState& cpu, std::string_view name) {
         if (index < cpu.r.size())
             return cpu.r[std::size_t(index)];
     }
-    throw Fault("Unknown test register");
+    throw Fault("Unknown CPU register");
 }
 u32 condition_number(std::string_view token) {
     const bool hex = token.starts_with("0x") || token.starts_with("0X");
@@ -84,6 +76,9 @@ u32 condition_mask(unsigned width) {
     return width == 1 ? 0xffu : width == 2 ? 0xffffu : 0xffffffffu;
 }
 } // namespace
+u32 cpu_register(const CpuState& cpu, std::string_view name) {
+    return register_value(cpu, name);
+}
 bool SourceCondition::valid() const {
     if (expression.empty())
         return true;
@@ -831,111 +826,4 @@ std::vector<StackWord> debug_stack(const Machine& machine, unsigned words) {
     return result;
 }
 
-DebugTestResult run_debug_test(Session isolated, const NextTestStep& next,
-                               const std::function<bool()>& cancelled) {
-    DebugTestResult result;
-    try {
-        auto& machine = isolated.machine();
-        u64 total = 0;
-        const auto check_cancelled = [&] {
-            if (cancelled && cancelled()) {
-                result.cancelled = true;
-                throw Fault("Test cancelled");
-            }
-        };
-        const auto advance = [&](u64 cycles) {
-            if (cycles > 200'000'000 - total)
-                throw Fault("Test cycle budget exceeded (200 million)");
-            total += cycles;
-            while (cycles) {
-                check_cancelled();
-                const auto chunk = std::min<u64>(cycles, 100'000);
-                isolated.run(chunk);
-                cycles -= chunk;
-            }
-        };
-        const auto hex = [](std::span<const u8> bytes) {
-            constexpr std::string_view digits = "0123456789ABCDEF";
-            std::string value;
-            for (const auto byte : bytes) {
-                value += digits[byte >> 4];
-                value += digits[byte & 15];
-            }
-            return value;
-        };
-        for (;;) {
-            check_cancelled();
-            const auto step = next(machine);
-            if (!step)
-                break;
-            result.line = step->line;
-            if (++result.commands > 1024)
-                throw Fault("Test command limit exceeded");
-            const auto& args = step->operands;
-            using Op = TestStep::Op;
-            switch (step->op) {
-            case Op::run:
-                if (!step->amount)
-                    throw Fault("Missing test command argument");
-                advance(step->amount);
-                break;
-            case Op::wait:
-            case Op::hold:
-                if (step->op == Op::hold)
-                    for (const auto& key : args)
-                        machine.key(key, "down");
-                advance(step->amount * (machine.profile.model_ips / 1000));
-                if (step->op == Op::hold)
-                    for (const auto& key : args)
-                        machine.key(key, "up");
-                break;
-            case Op::tap:
-            case Op::up:
-            case Op::down:
-                machine.key(args.at(0), step->op == Op::tap  ? "tap"
-                                        : step->op == Op::up ? "up"
-                                                             : "down");
-                break;
-            case Op::lcd:
-                if (const auto actual = sha256(machine.visible_lcd()); actual != args.at(0)) {
-                    result.expected = args.at(0);
-                    result.actual = actual;
-                    throw Fault("LCD SHA-256 assertion failed");
-                }
-                ++result.assertions;
-                break;
-            case Op::reg: {
-                const auto actual = register_value(machine.cpu, args.at(0));
-                if (actual != hex_number(args.at(1))) {
-                    result.expected = args.at(1);
-                    result.actual = hex(std::array{u8(actual >> 24), u8(actual >> 16),
-                                                   u8(actual >> 8), u8(actual)});
-                    throw Fault("Register assertion failed: " + args.at(0));
-                }
-                ++result.assertions;
-                break;
-            }
-            case Op::memory: {
-                const auto expected = hex_bytes(args.at(1));
-                const auto actual =
-                    debug_read_array(machine, hex_number(args.at(0)), expected.size());
-                if (actual != expected) {
-                    result.expected = hex(expected);
-                    result.actual = hex(actual);
-                    throw Fault("Memory assertion failed: " + args.at(0));
-                }
-                ++result.assertions;
-                break;
-            }
-            }
-        }
-        if (!result.assertions)
-            throw Fault("Test must contain at least one assertion");
-        result.passed = true;
-        result.message = "All assertions passed";
-    } catch (const std::exception& error) {
-        result.message = error.what();
-    }
-    return result;
-}
 } // namespace emu98

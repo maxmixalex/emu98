@@ -40,8 +40,8 @@ QString suffix(const QString& category) {
         return QStringLiteral(".e98hotkey");
     if (category == QStringLiteral("editor"))
         return QStringLiteral(".e98editor");
-    if (category == QStringLiteral("macro"))
-        return QStringLiteral(".e98bas");
+    if (category == QStringLiteral("script"))
+        return QStringLiteral(".lua");
     if (category == QStringLiteral("lcds"))
         return QStringLiteral(".e98lcd");
     if (category == QStringLiteral("skins"))
@@ -333,6 +333,14 @@ void write_resource(const QString& path, const QByteArray& bytes) {
     check(output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size() &&
               output.commit(),
           "Cannot save personalization resource");
+}
+QString copy_title(const QString& title, const QStringList& existing, int limit) {
+    for (int i = 2;; ++i) {
+        const auto suffix = QStringLiteral(" (%1)").arg(i);
+        const auto candidate = title.left(limit - suffix.size()).trimmed() + suffix;
+        if (!existing.contains(candidate, Qt::CaseInsensitive))
+            return candidate;
+    }
 }
 QString new_resource_path(const QString& category, const QString& name) {
     const auto folder = resource_directory(category);

@@ -92,22 +92,23 @@ QIcon sd_card_icon() {
     return QIcon(image);
 }
 static QIcon main_memory_icon() {
+    // Keep the drive silhouette of storage memory, with a blue casing and
+    // a light slot to distinguish RAM even at the tree's small icon size.
     QPixmap image(64, 64);
     image.fill(Qt::transparent);
     QPainter p(&image);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor(70, 84, 93), 4, Qt::SolidLine, Qt::RoundCap));
-    for (int x = 14; x <= 50; x += 9) {
-        p.drawLine(x, 8, x, 17);
-        p.drawLine(x, 47, x, 56);
-    }
-    p.setBrush(QColor(41, 132, 99));
-    p.setPen(QPen(QColor(24, 84, 67), 3));
-    p.drawRoundedRect(QRect(5, 16, 54, 32), 4, 4);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(28, 53, 49));
-    for (int x = 11; x <= 42; x += 15)
-        p.drawRoundedRect(QRect(x, 22, 12, 20), 2, 2);
+    p.setPen(QPen(QColor(37, 79, 126), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    QLinearGradient lid(0, 10, 0, 39);
+    lid.setColorAt(0, QColor(198, 232, 255));
+    lid.setColorAt(1, QColor(99, 168, 225));
+    p.setBrush(lid);
+    p.drawPolygon(QPolygon{QPoint(4, 39), QPoint(13, 11), QPoint(51, 11), QPoint(60, 39)});
+    p.setBrush(QColor(49, 108, 172));
+    p.drawRoundedRect(QRect(4, 36, 56, 18), 4, 4);
+    p.setPen(QPen(Qt::white, 4, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(12, 45, 34, 45);
+    p.drawPoint(51, 45);
     return QIcon(image);
 }
 
@@ -195,23 +196,18 @@ class StorageDropTree final : public QTreeWidget {
         setAccessibleDescription(message_);
         viewport()->update();
     }
+    void drawRow(QPainter* painter, const QStyleOptionViewItem& option,
+                 const QModelIndex& index) const override {
+        auto row = option;
+        // Ask the platform's tree style to show the drop target. This leaves
+        // both the current index and the user's multi-selection intact.
+        if (target_.isValid() && index == target_)
+            row.state |= QStyle::State_MouseOver | QStyle::State_Selected;
+        QTreeWidget::drawRow(painter, row, index);
+    }
     void paintEvent(QPaintEvent* event) override {
         if (message_.isEmpty()) {
             QTreeWidget::paintEvent(event);
-            if (target_.isValid()) {
-                // Paint over the whole row, including the tree gutter and
-                // the size column, independently of delegate clipping.
-                auto row = visualRect(target_);
-                row.setLeft(0);
-                row.setRight(viewport()->width() - 1);
-                QPainter painter(viewport());
-                const auto outline = palette().highlight().color();
-                auto tint = outline;
-                tint.setAlpha(64);
-                painter.setBrush(tint);
-                painter.setPen(outline);
-                painter.drawRect(row.adjusted(0, 0, 0, -1));
-            }
             return;
         }
         QPainter painter(viewport());
@@ -802,7 +798,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
         }
         auto path = item->data(0, path_role).toString();
         if (!path.endsWith(".py", Qt::CaseInsensitive) &&
-            !path.endsWith(".g1m", Qt::CaseInsensitive))
+            !path.endsWith(".g1m", Qt::CaseInsensitive) &&
+            !path.endsWith(".g2m", Qt::CaseInsensitive))
             return;
         if (path.startsWith(QStringLiteral("/@MainMem/"), Qt::CaseInsensitive))
             return;
@@ -819,14 +816,15 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     drag_timer_.setInterval(50);
     connect(&drag_timer_, &QTimer::timeout, this, [this] {
         const auto global = QCursor::pos();
-        if (drag_position_ == global)
-            return;
-        drag_position_ = global;
         const auto pos = tree_->viewport()->mapFromGlobal(global);
         if (!tree_->isVisible() || !tree_->viewport()->rect().contains(pos)) {
+            drag_position_.reset();
             clear_file_drop_target();
             return;
         }
+        if (drag_position_ == global)
+            return;
+        drag_position_ = global;
         QMimeData mime;
         QList<QUrl> urls;
         for (const auto& path : drag_paths_)
@@ -1439,8 +1437,24 @@ void StoragePanel::clear_file_drop_target() {
 
 void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, bool commit) {
     auto* drop_tree = static_cast<StorageDropTree*>(tree_);
+    QTreeWidgetItem* hovered = nullptr;
     const auto reject = [&] {
-        clear_file_drop_target();
+        // GII and external SD trees can contain read-only branches and
+        // folder names which cannot be used as an import destination.
+        // Allow travel through those rows without accepting a drop there.
+        if (hovered && !commit) {
+            drop_tree->highlight(hovered);
+            if (drop_status_ && status_->text() == drop_message_)
+                set_status(*drop_status_);
+            if (event.type() == QEvent::DragEnter) {
+                event.setDropAction(Qt::CopyAction);
+                static_cast<QDragMoveEvent&>(event).accept(
+                    QRect(event.position().toPoint(), QSize(1, 1)));
+                return;
+            }
+        } else {
+            clear_file_drop_target();
+        }
         if (commit)
             event.ignore();
         else
@@ -1457,8 +1471,20 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
         reject();
         return;
     }
+    QStringList paths;
+    for (const auto& url : urls) {
+        const QFileInfo file(url.toLocalFile());
+        if (!url.isLocalFile() || !file.isFile()) {
+            reject();
+            return;
+        }
+        // The chosen volume, not the suffix, determines the import path.
+        // Reuse the same native filename/size checks as the file picker.
+        paths.append(file.absoluteFilePath());
+    }
     const auto pos = tree_->viewport()->mapFromGlobal(global);
-    auto* item = tree_->viewport()->rect().contains(pos) ? tree_->itemAt(pos) : nullptr;
+    hovered = tree_->viewport()->rect().contains(pos) ? tree_->itemAt(pos) : nullptr;
+    auto* item = hovered;
     if (!item) {
         const auto items = all_selected_items(*tree_);
         if (items.size() > 1) {
@@ -1505,23 +1531,14 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
         reject();
         return;
     }
-    QStringList paths;
-    for (const auto& url : urls) {
-        const QFileInfo file(url.toLocalFile());
-        if (!url.isLocalFile() || !file.isFile()) {
-            reject();
-            return;
-        }
-        // The chosen volume, not the suffix, determines the import path.
-        // Reuse the same native filename/size checks as the file picker.
-        paths.append(file.absoluteFilePath());
-    }
     event.setDropAction(Qt::CopyAction);
     if (!commit) {
         // An answer rectangle must not cover another row. Re-evaluate and
         // show native hover feedback whenever the OS reports motion.
         static_cast<QDragMoveEvent&>(event).accept(QRect(event.position().toPoint(), QSize(1, 1)));
-        drop_tree->highlight(item);
+        // Keep the visible row under the cursor highlighted even when
+        // the actual destination is its parent, which can be off screen.
+        drop_tree->highlight(hovered ? hovered : item);
         if (!drop_status_)
             drop_status_ = status_->text();
         QString destination = main_target ? ui("Main memory")
@@ -2017,6 +2034,28 @@ std::vector<StorageFile> StoragePanel::read_clipboard(std::vector<CopiedFile> cl
     return files;
 }
 
+static QString fat_name_error(const QString& text) {
+    if (text.size() > 255)
+        return ui("Use a name of at most 255 characters.");
+    if (text.endsWith(' ') || text.endsWith('.'))
+        return ui("Remove the space or dot at the end of the name.");
+    for (const auto c : text)
+        if (QStringLiteral("<>:\"/\\|?*").contains(c))
+            return ui("Remove the following character from the name: %1.").arg(c);
+    const auto parsed = fat_storage_path(text.toStdString());
+    return parsed && parsed->size() == 1 ? QString{}
+                                         : ui("Choose a different name. This name is reserved or "
+                                              "contains a control character.");
+}
+
+static QString folder_name_error() {
+    return ui("Use 1-8 letters (A-Z), digits or underscores for the folder name.");
+}
+static QString filename_error() {
+    return ui("Use 1-8 letters (A-Z), digits or underscores, then a dot "
+              "and a 1-3 character extension. Example: DATA.G1M.");
+}
+
 void StoragePanel::paste_main() {
     const auto message = ui("Copying files…");
     preparing_paste_ = true;
@@ -2175,12 +2214,15 @@ void StoragePanel::paste_selected() {
             };
             if (!valid(name)) {
                 bool accepted = false;
-                name = input_name(this, ui("Copy"), ui("Choose a new filename"), name, &accepted,
-                                  [&](const QString& candidate) {
-                                      return valid(fat ? candidate : candidate.toUpper())
-                                                 ? QString{}
-                                                 : ui("Invalid or existing filename");
-                                  });
+                name =
+                    input_name(this, ui("Copy"), ui("Choose a new filename"), name, &accepted,
+                               [&](const QString& candidate) {
+                                   if (fat)
+                                       return fat_name_error(candidate);
+                                   if (valid(candidate.toUpper()))
+                                       return QString{};
+                                   return file.directory ? folder_name_error() : filename_error();
+                               });
                 if (!accepted)
                     return false;
                 if (!fat)
@@ -2344,14 +2386,6 @@ void StoragePanel::export_selected() {
     update_controls();
 }
 
-static QString fat_name_error(const QString& text) {
-    if (text.contains('/') || text.contains('\\'))
-        return ui("A name cannot contain path separators.");
-    const auto parsed = fat_storage_path(text.toStdString());
-    return parsed && parsed->size() == 1 ? QString{}
-                                         : ui("Use up to 255 characters. Avoid reserved characters "
-                                              "and trailing spaces or dots.");
-}
 static std::optional<std::string> fat_name_dialog(QWidget* parent, const QString& title,
                                                   const QString& initial = {}) {
     const auto name = input_name(parent, title, ui("New name"), initial, nullptr, fat_name_error,
@@ -2391,7 +2425,7 @@ void StoragePanel::create_directory() {
                    [](const QString& value) {
                        return component(value.trimmed().toUpper().toStdString(), 8)
                                   ? QString{}
-                                  : ui("Invalid folder name");
+                                  : folder_name_error();
                    })
             .trimmed()
             .toUpper();
@@ -2467,7 +2501,10 @@ void StoragePanel::rename_selected() {
                        const bool valid = selection->edit == StorageEdit::rename_directory
                                               ? component(proposed, 8)
                                               : filename_component(proposed);
-                       return valid ? QString{} : ui("Invalid name");
+                       if (valid)
+                           return QString{};
+                       return selection->edit == StorageEdit::rename_directory ? folder_name_error()
+                                                                               : filename_error();
                    })
             .trimmed()
             .toUpper()
@@ -2691,7 +2728,7 @@ void StoragePanel::check_main_memory(const RuntimeObservation& state) {
     // or invoke guest setup routines just to detect a change.
     if (!isVisible() || !available_ || !loaded_ || busy() ||
         ((!main_programs_ || !catalog_valid_) && main_files_.empty()) || catalog_stale_ ||
-        drop_status_ || state.examination_mode || property("macro-active").toBool()) {
+        drop_status_ || state.examination_mode || property("script-active").toBool()) {
         main_probe_.reset();
         return;
     }
@@ -2924,7 +2961,7 @@ void StoragePanel::poll() {
     if (!observed.examination_mode && !was_busy && !busy() && available_ && loaded_ &&
         isVisible() && auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle &&
         !observed.deep_standby && observed.lcd_enabled && observed.fault.empty() &&
-        !property("macro-active").toBool() && !drop_status_)
+        !property("script-active").toBool() && !drop_status_)
         reload(true);
 }
 } // namespace emu98::desktop

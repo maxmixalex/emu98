@@ -11,9 +11,9 @@ A name occupies 1 to 8 calculator bytes. A two-byte symbol takes two positions. 
 | File | Contents | Typical use |
 | --- | --- | --- |
 | `.bas` | UTF-8 text | Editing, comparing revisions and exchanging source |
-| `.g1m` | A collection of main memory records | Preserving names and token encodings and transferring data such as lists alongside a program |
+| `.g1m` / `.g2m` | A collection of main memory records | Preserving names and token encodings and transferring data such as lists alongside a program |
 
-When opening an archive containing several records, select the program to edit. Writing the record back preserves the other entries. Saving as source gives you only the current program. If it calls another program with `Prog` or reads from a particular list, transfer those records as well.
+Drop the file into the editor. Choose a program from the archive tree on the left to open it in a tab. Writing the record back preserves the other entries. Saving as source gives you only the current program. If it calls another program with `Prog` or reads from a particular list, transfer those records as well.
 
 ## Running on the calculator
 

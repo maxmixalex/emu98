@@ -10,7 +10,7 @@ operation for each result. See [platform validation](platform-validation.md).
    operating systems, two Qt builds, native/Python quality, ASan/UBSan, TSan
    and the ROM companion build).
    A queued, cancelled or skipped job is not a pass.
-2. Run the exact-ROM native tests and both LCD replay modes locally, with the
+2. Run the exact-ROM native tests and both LCD regression modes locally, with the
    original ROM SHA-256 unchanged. Do not upload firmware or private snapshots.
    Include the applicable SH3 USB/storage/SD matrix, SH4A SDHC and high-LBA
    tests, native BASIC, Graph E, serial and Qt regressions. Record the tested
@@ -44,13 +44,13 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF \
   -DEMU98_TEST_ROM=/path/to/owned-flash.bin
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
-python3 tests/rom_replay.py --exe build/emu98-cli --rom /path/to/owned-flash.bin
-python3 tests/rom_replay.py --exe build/emu98-cli --rom /path/to/owned-flash.bin --nor-timed
+python3 tests/rom_regression.py --exe build/emu98-cli --rom /path/to/owned-flash.bin
+python3 tests/rom_regression.py --exe build/emu98-cli --rom /path/to/owned-flash.bin --nor-timed
 ```
 
 Use the optional fixture settings in CMakeLists.txt and the SH3/SD checkpoint
 documents to select the other native tests; a skipped opt-in test is not a pass.
-Both replays require seven matching LCD frames, including Roadstar. The
-timed replay also checks that NOR programming completed without rejection. For Qt acceptance add `-DEMU98_QT=ON
+Both SDK runs require seven matching LCD frames, including Roadstar. The
+timed run also checks that NOR programming completed without rejection. For Qt acceptance add `-DEMU98_QT=ON
 -DEMU98_REQUIRE_QT=ON` when Qt is installed. For a local CLI distribution use
 `cmake --install build --config Release --prefix /path/to/empty-stage`.

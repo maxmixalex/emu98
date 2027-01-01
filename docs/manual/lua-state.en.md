@@ -1,0 +1,18 @@
+# Calculator API reference
+
+- [Calculator state](lua-calc.en.md)
+  - [calc.isOn](lua-calc.en.md#section-1)
+  - [calc.rom.series](lua-calc.en.md#section-2)
+  - [calc.cpu](lua-calc.en.md#section-3)
+- [Memory access](lua-memory.en.md)
+  - [calc.memory.read8](lua-memory.en.md#section-1)
+  - [calc.memory.read16](lua-memory.en.md#section-2)
+  - [calc.memory.read32](lua-memory.en.md#section-3)
+  - [calc.memory.write8](lua-memory.en.md#section-4)
+  - [calc.memory.write16](lua-memory.en.md#section-5)
+  - [calc.memory.write32](lua-memory.en.md#section-6)
+- [Screen](lua-screen.en.md)
+  - [calc.screen.width](lua-screen.en.md#section-1)
+  - [calc.screen.height](lua-screen.en.md#section-2)
+  - [calc.screen.pixel](lua-screen.en.md#section-3)
+  - [calc.screen.hash](lua-screen.en.md#section-4)

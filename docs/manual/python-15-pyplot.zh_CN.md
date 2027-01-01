@@ -1,4 +1,4 @@
-# 统计绘图 matplotlib.pyplot
+# matplotlib.pyplot - 统计绘图
 
 [可选模块](python-versions.zh_CN.md) `matplotlib.pyplot` 在当前坐标轴上绘制数据。传入的是观测值或函数值，绘图时才换算为像素。调用 `plot`、`scatter` 等函数可在同一组坐标轴上叠加多个系列。坐标轴的显示范围由 [axis](python-15-pyplot.zh_CN.md#api-matplotlib.pyplot.axis) 设置，调用 `show()` 显示结果。
 

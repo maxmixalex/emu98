@@ -3,15 +3,15 @@
 ## For and Next
 
 ```text
-for_stmt ::= "For" start "→" variable "To" limit ["Step" step] sep suite sep "Next"
+for_stmt ::= "For" start "->" variable "To" limit ["Step" step] sep suite sep "Next"
 ```
 
 The control variable is one of A through Z. `For` establishes its initial value and `Next` adds the step, which defaults to 1. A positive step ends the loop above the limit and a negative one below it. A visit exactly at the limit is included.
 
 ```basic
-0→S
-For 9→I To 1 Step -2
-S+I→S
+0->S
+For 9->I To 1 Step -2
+S+I->S
 Next
 S◢
 ```
@@ -28,13 +28,13 @@ do_stmt    ::= "Do" sep suite sep "LpWhile" test
 `While` tests before entry and may skip the body entirely. `Do` tests after the body, which therefore executes at least once. In both forms a true condition means continue.
 
 ```basic
-1→N
+1->N
 While N<1
-2×N→N
+2×N->N
 WhileEnd
 N◢
 Do
-2×N→N
+2×N->N
 LpWhile N<1
 N◢
 ```
@@ -46,8 +46,8 @@ The displays are 1 and 2. The first form suits a loop over remaining items. The 
 `Break` immediately terminates the innermost loop. In a search for the smallest positive integer satisfying `I²>50`, stop at the first match. `Next` has yet to increment I, so the display is 8.
 
 ```basic
-For 1→I To 10
-I²>50⇒Break
+For 1->I To 10
+I²>50=>Break
 Next
 I◢
 ```

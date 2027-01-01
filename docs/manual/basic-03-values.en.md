@@ -5,9 +5,9 @@
 The numeric variables are A through Z, 𝚛 and θ. Numbers, lists, matrices and strings have separate storage. `A`, `Mat A` and `Str 1` can coexist. `Ans` holds the most recent result and can be overwritten by subsequent calculations.
 
 ```basic
-4→A
-{A,A²}→List 1
-5→A
+4->A
+{A,A²}->List 1
+5->A
 List 1[2]◢
 ```
 
@@ -24,7 +24,7 @@ With an omitted multiplication sign, the **Imp Multi** setting can affect groupi
 The operators `=`, `≠`, `<`, `>`, `≤` and `≥` return 1 for a true relation and 0 otherwise. A comparison can participate in arithmetic. In a condition, zero is false and any other number is true.
 
 ```basic
-?→A
+?->A
 (A>0)-(A<0)◢
 ```
 

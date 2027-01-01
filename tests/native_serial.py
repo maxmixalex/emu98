@@ -36,7 +36,7 @@ def test(executable: str, rom: Path) -> None:
         )
     )
     result = subprocess.run(
-        [executable, str(rom), "--replay", "-"],
+        [executable, str(rom), "--stdio"],
         input="\n".join(script) + "\n",
         capture_output=True,
         text=True,

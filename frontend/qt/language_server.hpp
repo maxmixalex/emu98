@@ -7,6 +7,7 @@
 namespace emu98::desktop {
 struct SourceModel;
 class PythonLanguage;
+class LuaLanguage;
 
 // Both the embedded client and --lsp use this JSON-RPC dispatcher. Documents
 // are synchronized as full text and positions are UTF-16 code units.
@@ -20,6 +21,7 @@ class LanguageServer {
     bool shutdown_ = false;
     QHash<QString, std::shared_ptr<SourceModel>> files_;
     std::shared_ptr<PythonLanguage> python_;
+    std::shared_ptr<LuaLanguage> lua_;
 };
 
 class LanguageClient {

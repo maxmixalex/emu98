@@ -47,6 +47,7 @@ class ReleaseAssemblyTest(unittest.TestCase):
             "emu98-cli.exe",
             "runtime/emu98-ui.dll",
             "runtime/ty.exe",
+            "runtime/emmylua_ls.exe",
             "runtime/libusb-1.0.dll",
             "runtime/platforms/qwindows.dll",
             "runtime/platforms/qoffscreen.dll",
@@ -70,7 +71,7 @@ class ReleaseAssemblyTest(unittest.TestCase):
             "data/hotkey/fx-fd10.e98hotkey",
             "data/lcds/01-classic-green.e98lcd",
             "data/skins/fx9860gii.e98skin",
-            "data/macro/01-examination.e98bas",
+            "data/script/01-examination.lua",
             "LICENSE",
             "BUILD.txt",
         ):

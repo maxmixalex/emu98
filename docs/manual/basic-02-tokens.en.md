@@ -22,7 +22,7 @@ An ASCII hyphen in an expression is interpreted in context. Subtraction takes op
 | `-` | `2D` | `"A-B"` |
 
 ```basic
-5→A:3→B
+5->A:3->B
 "A-B"◢
 A-B◢
 ```

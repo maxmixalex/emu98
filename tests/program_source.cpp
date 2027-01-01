@@ -142,6 +142,9 @@ void tokens() {
     expect_bytes("5[J]", {'5', 0xe7, 0xf2});
     expect_bytes("\\Min(Min(", {0x7f, 0x2d, 0x7f, 0x99});
     expect_bytes("A<>B", {'A', 0x11, 'B'});
+    expect_bytes("*Row 2,A,1", {0x7f, 0x42, '2', ',', 'A', ',', '1'});
+    expect_bytes("*Row+ 3,B,2,4", {0x7f, 0x43, '3', ',', 'B', ',', '2', ',', '4'});
+    expect_bytes(R"("*Row ")", {'"', '*', 'R', 'o', 'w', ' ', '"'});
     expect_bytes("A^2+3*4/2!", {'A', 0xa8, '2', 0x89, '3', 0xa9, '4', 0xb9, '2', 0xab});
     expect_bytes("\"If 1+2->A\"\n'1+2->A\n\t1+2",
                  {'"',  'I', 'f', ' ', '1', '+', '2', '-', '>', 'A', '"',  13,
@@ -241,7 +244,32 @@ void mixed_archives() {
               records[5].name == "PICT1" && records[5].size == 2048,
           "Mixed G1M group and native record identities");
     // A BASIC editor must not silently discard other records on save.
-    invalid([&] { (void)open_basic_archive(bundle.data); });
+    const auto programs = open_basic_archive(bundle.data);
+    check(programs.size() == 1 && programs.front().name == "MIX", "Locate programs in mixed G1M");
+    invalid([&] { (void)inspect_g1m_programs(bundle.data); });
+    const auto updated = edit_basic_archive(bundle, 0, "10→X\nX◢", "RENAMED");
+    const auto tail = [](const StorageFile& f) {
+        const auto p = open_basic_archive(f.data).front();
+        return std::span(f.data).subspan(p.record + p.size);
+    };
+    check(std::ranges::equal(tail(bundle), tail(updated)), "Keep G1M lists, matrices and pictures");
+    const std::array inputs{main_archive_tests::extended(), bundle, make_basic_program("END", "1")};
+    const std::array order{ProgramSelection{0, 0, "VCT_A"}, ProgramSelection{1, 0, "MIX"},
+                           ProgramSelection{0, 1, "STR12"}, ProgramSelection{2, 0, "END"}};
+    const auto data = select_program_archive(inputs, order);
+    const auto middle = edit_basic_archive(data, 0, "2", "FIRST");
+    const auto last = edit_basic_archive(middle, 1, "3→A", "LAST");
+    const auto result = open_basic_archive(last.data);
+    check(result.size() == 2 && result[0].name == "FIRST" && result[0].source == "2" &&
+              result[1].name == "LAST" && result[1].source == "3→A" && last.data[8] == u8(~0x62) &&
+              last.data[21] == 1,
+          "Edit programs in separate G2M groups");
+    const std::array only_data{ProgramSelection{0, 0, "VCT_A"}, ProgramSelection{0, 2, "STR12"}};
+    check(select_program_archive(std::span(&last, 1), only_data).data == inputs[0].data,
+          "Preserve G2M vector and string payloads");
+    auto locked = data;
+    locked.data[open_basic_archive(locked.data).back().record + 24] = 1;
+    invalid([&] { (void)open_basic_archive(locked.data); });
     const auto choose = [&](const std::array<ProgramSelection, 2>& items) {
         return select_program_archive(std::span(&bundle, 1), items);
     };

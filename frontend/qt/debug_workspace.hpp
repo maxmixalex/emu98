@@ -38,7 +38,6 @@ class DebugWorkspace {
     std::vector<QDockWidget*> panels() const;
     void update_available();
     void refresh_on_stop();
-    void run_test(const QString& source);
     std::size_t python_frame_depth() const;
     void set_busy(bool busy);
     void retranslate();
@@ -53,16 +52,15 @@ class DebugWorkspace {
     unsigned next_view_ = 0;
     bool busy_ = false;
     QDockWidget *control_ = nullptr, *timers_ = nullptr, *ports_ = nullptr, *stack_ = nullptr,
-                *trace_ = nullptr, *misc_ = nullptr, *symbols_ = nullptr, *tester_ = nullptr,
-                *variables_ = nullptr, *freezes_ = nullptr, *basic_ = nullptr;
+                *trace_ = nullptr, *misc_ = nullptr, *symbols_ = nullptr, *variables_ = nullptr,
+                *freezes_ = nullptr, *basic_ = nullptr;
     QLabel *control_pc_ = nullptr, *control_pr_ = nullptr, *control_cycles_ = nullptr,
            *rtc_control1_ = nullptr, *rtc_control2_ = nullptr, *rtc_deadline_ = nullptr,
            *stack_sp_ = nullptr, *stack_pr_ = nullptr, *stack_spc_ = nullptr,
            *trace_count_ = nullptr, *trace_dropped_ = nullptr, *port_count_ = nullptr,
-           *port_dropped_ = nullptr, *misc_state_ = nullptr, *test_result_ = nullptr,
-           *test_line_ = nullptr, *test_assertions_ = nullptr, *test_message_ = nullptr,
-           *variable_state_ = nullptr, *call_count_ = nullptr, *call_discontinuities_ = nullptr,
-           *call_dropped_ = nullptr, *basic_state_ = nullptr, *basic_current_program_ = nullptr,
+           *port_dropped_ = nullptr, *misc_state_ = nullptr, *variable_state_ = nullptr,
+           *call_count_ = nullptr, *call_discontinuities_ = nullptr, *call_dropped_ = nullptr,
+           *basic_state_ = nullptr, *basic_current_program_ = nullptr,
            *basic_current_line_ = nullptr;
     QTableWidget *timer_table_ = nullptr, *port_table_ = nullptr, *stack_table_ = nullptr,
                  *symbol_table_ = nullptr, *variable_table_ = nullptr, *call_table_ = nullptr,
@@ -105,14 +103,12 @@ class DebugWorkspace {
     QPushButton* edit_array_ = nullptr;
     std::vector<BasicArrayInfo> array_infos_;
     QWidget* freeze_controls_ = nullptr;
-    QPlainTextEdit *port_log_ = nullptr, *instruction_log_ = nullptr, *script_ = nullptr;
+    QPlainTextEdit *port_log_ = nullptr, *instruction_log_ = nullptr;
     QCheckBox *capture_ports_ = nullptr, *capture_instructions_ = nullptr,
               *capture_calls_ = nullptr;
-    QPushButton *run_test_ = nullptr, *cancel_test_ = nullptr, *edit_timer_ = nullptr,
-                *edit_variable_ = nullptr, *inspect_variable_ = nullptr, *edit_port_ = nullptr;
+    QPushButton *edit_timer_ = nullptr, *edit_variable_ = nullptr, *inspect_variable_ = nullptr,
+                *edit_port_ = nullptr;
     u64 cycle_origin_ = 0;
-    std::optional<std::future<DebugTestResult>> test_;
-    std::shared_ptr<std::atomic_bool> cancelled_;
     std::vector<DebugSymbol> symbol_list_;
     QDockWidget* dock(const char* label, const char* name);
     QDockWidget* add_memory(bool visual, u32 address = 0x88000000, unsigned id = 0);

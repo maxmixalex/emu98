@@ -60,7 +60,7 @@ def run(cli: Path, rom: Path, directory: Path) -> None:
     wait(225)
     replay.extend(("disconnect", "left frame restored", "left basic-scalars"))
     result = subprocess.run(
-        [cli, "--serial-pair", unit, unit, "--replay", "-"],
+        [cli, "--serial-pair", unit, unit, "--stdio"],
         input="\n".join(replay) + "\n",
         cwd=directory,
         text=True,
@@ -89,7 +89,7 @@ def run(cli: Path, rom: Path, directory: Path) -> None:
     counts = [sum(row.get(key, 0) for row in rows) for key in ("left_to_right", "right_to_left")]
     assert min(counts) > 0 and rom.read_bytes() == image
     auto = subprocess.run(
-        [cli, unit, "--replay", "-"],
+        [cli, unit, "--stdio"],
         input="\n".join(exit_replay) + "\n",
         cwd=directory,
         text=True,

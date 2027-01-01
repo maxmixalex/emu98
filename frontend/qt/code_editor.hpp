@@ -7,6 +7,7 @@
 #include <QCompleter>
 #include <QJsonArray>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QStringListModel>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -26,6 +27,7 @@ struct CodeHint {
     bool live = false;
     int active_start = -1, active_end = -1;
     int overload = 0, total = 0;
+    QImage key_image{};
 };
 using EditorBreakpoints = QMap<int, SourceCondition>;
 struct CodeLanguage {
@@ -108,6 +110,13 @@ class CodeEditor : public QPlainTextEdit {
     void fold_all(bool collapse);
     void toggle_fold(int header);
     void toggle_comment();
+    struct WorkingCopy {
+        std::unique_ptr<QTemporaryDir> folder;
+        QString path, saved;
+    };
+    WorkingCopy suspend_external();
+    void resume_external(WorkingCopy copy);
+    CodeEditor* insertion_target();
     void open_external(const QString& suffix, const QString& name = {});
     QString external_path() const {
         return external_path_;
@@ -137,6 +146,8 @@ class CodeEditor : public QPlainTextEdit {
   private:
     CodeLanguage language_;
     mutable LanguageClient lsp_;
+    mutable QPointer<QWidget> key_body_;
+    mutable QHash<QString, QImage> key_images_;
     QJsonArray issues_;
     QHash<int, QList<Semantic>> semantic_;
     bool show_types_ = false;

@@ -117,7 +117,7 @@ def test(executable: Path, rom: Path, metadata_variant: bool = False) -> None:
 
         def run(args: list[str], script: list[str]) -> list[dict[str, Any]]:
             result = subprocess.run(
-                [str(executable), *args, "--strict-mmio", "--replay", "-"],
+                [str(executable), *args, "--strict-mmio", "--stdio"],
                 input="\n".join(script) + "\n",
                 cwd=folder,
                 capture_output=True,

@@ -89,7 +89,7 @@ def test(executable: Path, rom: Path) -> None:
 
         def cli(args: list[str], script: list[str] | None = None) -> list[dict[str, Any]]:
             result = subprocess.run(
-                [str(executable), *args, *(["--replay", "-"] if script is not None else [])],
+                [str(executable), *args, *(["--stdio"] if script is not None else [])],
                 input="\n".join(script) + "\n" if script is not None else None,
                 cwd=folder,
                 capture_output=True,

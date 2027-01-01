@@ -1,3 +1,4 @@
+#include "emu98/automation.hpp"
 #include "emu98/disassembly.hpp"
 #include "emu98/session.hpp"
 #include "emu98/program_archive.hpp"
@@ -640,29 +641,67 @@ void debugger_tools() {
     m.cpu.r[0] = 0x12345678;
     m.cpu.r[1] = ram;
     const auto before_test = session.save_snapshot();
-    const auto run = [&](std::vector<TestStep> steps, bool cancel = false) {
-        std::size_t i = 0;
-        return run_debug_test(
-            session.fork(),
-            [&](const Machine&) -> std::optional<TestStep> {
-                if (i == steps.size())
-                    return {};
-                return steps[i++];
-            },
-            [cancel] { return cancel; });
+    const auto result = execute_lua(session, R"(
+        assert(_VERSION == "Lua 5.4" and emu.isolated)
+        assert(not os and not io and not debug and not package and not load and not require)
+        run(2)
+        assert(calc.cpu.r2 == 0x12345678)
+        assert(calc.memory.read32(0x88001000)==calc.cpu.r2)
+        calc.memory.write16(0x88001000,0xabcd)
+        assert(calc.memory.read8(0x88001000)==0xab)
+        assert(#calc.screen.hash()==64 and type(calc.screen.pixel(1,2))=="boolean")
+        print(calc.rom.series)
+    )",
+                                    true);
+    require(result.success && result.output == "GII\n" && session.save_snapshot() == before_test,
+            "Lua fork and host API");
+    const auto no_keys = [&] {
+        for (u32 offset = 0; offset < 12; offset += 2)
+            if (m.read(0xa44b0000 + offset, 2))
+                return false;
+        return true;
     };
-    using Op = TestStep::Op;
-    const auto result = run({{Op::run, 1, 2},
-                             {Op::reg, 2, 0, {"R2", "12345678"}},
-                             {Op::memory, 3, 0, {"88001000", "12345678"}}});
-    require(result.passed && result.assertions == 2 && session.save_snapshot() == before_test,
-            "Autotester runs real guest instructions on isolated state");
-    const auto mismatch = run({{Op::reg, 5, 0, {"R0", "0"}}});
-    require(!mismatch.passed && mismatch.line == 5 && mismatch.expected == "0" &&
-                mismatch.actual == "12345678",
-            "Autotester reports the actual value from the isolated machine");
-    require(!run({{Op::run, 1, 200000001}}).passed, "Autotester bounds guest work");
-    require(run({{Op::run, 1, 1}}, true).cancelled, "Autotester cancellation");
+    require(execute_lua(session, "down '7'", false).success && no_keys(),
+            "Keys released on return");
+    const auto failure = execute_lua(session, "down 'SHIFT'\nassert(false,'test')", false);
+    require(!failure.success && failure.line == 2 &&
+                failure.error.find("test") != std::string::npos,
+            "Lua failure line");
+    require(no_keys(), "Keys released on assertion failure");
+    require(!execute_lua(session, "hold({'7','NOT_A_KEY'},'1s')", false).success && no_keys(),
+            "Partial chords released on invalid key");
+    ScriptControl stopping;
+    bool observed_down = false;
+    const auto interrupted = execute_lua(
+        [&](const SessionOperation& op) {
+            op(session);
+            if (!no_keys()) {
+                observed_down = true;
+                stopping.stop();
+            }
+        },
+        "down '7'\nwhile true do end", false, stopping);
+    require(observed_down && interrupted.cancelled && no_keys(),
+            "Stopping a running script releases its key");
+    require(!execute_lua(session, "print(string.rep('x',65537))", false).success,
+            "Bounded console");
+    require(!execute_lua(session, "calc.cpu.r2 = 0", false).success,
+            "CPU observations are read-only");
+    require(!execute_lua(session, "calc.rom.series = 'G'", false).success,
+            "ROM family is read-only");
+    require(!execute_lua(session, "run(10000000001)", true).success, "Lua cycle limit");
+    require(!execute_lua(session, "while true do pcall(function() while true do end end) end", true)
+                 .success,
+            "Uncatchable Lua budget");
+    require(!execute_lua(session, "return string.rep('x', 17000000)", true).success,
+            "Lua memory budget");
+    require(!execute_lua(session, "wait '1.2345s'", true).success,
+            "Reject fractional milliseconds");
+    ScriptControl cancel;
+    cancel.stop();
+    require(execute_lua([&](const SessionOperation& op) { op(session); }, "run(1)", false, cancel)
+                .cancelled,
+            "Lua cancellation");
     m.configure_trace(true, true);
     // CPU writes and reads a real timer register; host reads are excluded.
     m.cpu.r[1] = 0xa449000c;

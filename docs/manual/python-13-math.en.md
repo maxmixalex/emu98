@@ -295,7 +295,7 @@ print(angle(1.000001, 0.00001))  # 0.0
 
 <a id="section-7"></a>
 
-## Resolving a vector into components
+## Example - Resolving a vector into components
 
 For a given length and angle, convert to radians and then project onto two perpendicular axes. Use a tolerance to check the floating-point result.
 

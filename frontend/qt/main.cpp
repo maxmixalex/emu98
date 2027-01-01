@@ -7,8 +7,7 @@
 #include "resource_library.hpp"
 #include "rom_dialogs.hpp"
 #include "layout_recipe.hpp"
-#include "macro_script.hpp"
-#include "macro_editor.hpp"
+#include "emu98/automation.hpp"
 #include "signature_help.hpp"
 #include "character_picker.hpp"
 #include <QWheelEvent>
@@ -20,6 +19,7 @@
 #include "localization.hpp"
 #include "emu98/keymap.hpp"
 #include "emu98/program_source.hpp"
+#include "emu98/program_archive.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -68,6 +68,7 @@
 #include <QStatusBar>
 #include <QTableWidget>
 #include <QTableView>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QCheckBox>
 #include <QDockWidget>
@@ -882,18 +883,18 @@ void auto_skin_test() {
         guest->write(0x88001002, 2, 0x0009);
         CalculatorWindow keys(std::move(guest), {}, true);
         keys.show();
-        auto* menu = keys.findChild<QMenu*>(QStringLiteral("keyboard-menu"));
-        auto* record = keys.findChild<QAction*>(QStringLiteral("record-macro"));
+        auto* menu = keys.findChild<QMenu*>(QStringLiteral("script-menu"));
+        auto* record = keys.findChild<QAction*>(QStringLiteral("record-script"));
         auto* replay = keys.findChild<QAction*>(QStringLiteral("play-macro"));
         auto* button = keys.findChild<QPushButton*>(QStringLiteral("key-7"));
-        require(menu && record && replay && button && !menu->icon().isNull() &&
-                    resource_files(QStringLiteral("macro"), true).size() == 6,
+        require(menu && record && !replay && button && !menu->icon().isNull() &&
+                    resource_files(QStringLiteral("script"), true).size() == 6,
                 "Keyboard menu commands");
         record->trigger();
         QApplication::processEvents();
-        auto* record_stop = keys.findChild<QToolButton*>(QStringLiteral("macro-record-stop"));
+        auto* record_stop = keys.findChild<QToolButton*>(QStringLiteral("script-record-stop"));
         require(record_stop && !record_stop->isHidden() &&
-                    keys.windowTitle().contains(ui("Recording macro")),
+                    keys.windowTitle().contains(ui("Recording keys")),
                 "Recording indicator in the toolbar and title");
         button->click();
         QTimer::singleShot(0, &keys, [] {
@@ -903,355 +904,45 @@ void auto_skin_test() {
             }
         });
         record_stop->click();
-        require(!keys.windowTitle().contains(ui("Recording macro")),
+        require(!keys.windowTitle().contains(ui("Recording keys")),
                 "Stop from recording indicator");
         keys.set_running(false);
-        const auto recordings = resource_files(QStringLiteral("macro"));
-        require(recordings.size() == 1 &&
-                    recordings.front().endsWith(QStringLiteral("/seven.e98bas")),
-                "Macro saved in its own directory");
+        const auto recordings = resource_files(QStringLiteral("script"));
+        require(recordings.size() == 1 && recordings.front().endsWith(QStringLiteral("/seven.lua")),
+                "Lua script saved in its own directory");
         const auto script = read_resource(recordings.front(), 1024);
-        const macros::Context awake{true, "GIII"}, sleep{false, "GIII"}, older{true, "GII"};
-        const auto captured = macros::compile(macros::source(script), awake);
-        require(captured.steps.size() == 1 && captured.steps.front().keys == QStringList{"7"} &&
-                    !script.contains("PRESS") && !script.contains("RELEASE"),
-                "Recorded a single key in the current macro language");
-        struct Contact {
-            u64 delay_ms;
-            std::string key;
-            bool down;
-        };
-        const auto wait =
-            macros::recorded(std::vector<Contact>{{660000, "1", true}, {0, "1", false}});
-        require(wait == "WAIT 600000ms\nWAIT 60000ms\nTAP 1\n",
-                "Keep pauses longer than 10 minutes");
-        const auto intervals = macros::recorded(std::vector<Contact>{{0, "1", true},
-                                                                     {30, "3", true},
-                                                                     {500, "1", false},
-                                                                     {0, "3", false},
-                                                                     {20, ",", true},
-                                                                     {0, ",", false}});
-        require(intervals == "HOLD 1 FOR 30ms\nHOLD 1, 3 FOR 500ms\nWAIT 20ms\nTAP ,\n" &&
-                    macros::compile(intervals, awake).steps.size() == 4,
-                "Staggered chords and punctuation");
-        for (const auto& path : resource_files(QStringLiteral("macro"), true))
-            (void)macros::compile(macros::source(read_resource(path, 4096)), awake);
-        const auto self_test = macros::source(
-            read_resource(QStringLiteral("data:built-in/macro/04-self-test.e98bas"), 4096));
-        std::vector<macros::PreviewLine> source_lines;
-        const auto modern = macros::compile(self_test, awake, &source_lines);
-        const auto legacy = macros::compile(self_test, older);
-        require(modern.factory && modern.steps.size() == 11 && legacy.steps.size() == 13 &&
-                    !legacy.factory && macros::compile(self_test, {true, "G"}).steps.empty() &&
-                    modern.steps[6].keys == QStringList{"F1"} &&
-                    legacy.steps[6].keys == QStringList{"5"} &&
-                    legacy.steps[10].keys == QStringList{"6"} && !source_lines[15].active &&
-                    source_lines[14].depth == 2 && source_lines[14].active &&
-                    source_lines[16].step && !source_lines[16].active &&
-                    macros::compile("HOLD OPTN, EXP, AC/ON FOR 1s\nTAP F1\nTAP 9\nTAP 3", awake)
-                        .factory,
-                "Series guard, case selection, source mapping and destructive self-test detection");
-        for (const int total : {4095, 4096, 4097}) {
-            const auto bounded =
-                macros::compile(QStringLiteral("WAIT 1ms\n").repeated(total), awake);
-            require(bounded.steps.size() == std::size_t(std::min(total, 4096)) &&
-                        bounded.truncated == (total > 4096),
-                    "Truncate the preview only if another step exists");
-        }
-        const auto calls = macros::compile(
-            "' A repeated call\nCALL Pair\nCALL pair\nSUB Pair\nCALL Stroke\nEND SUB\n"
-            "SUB Stroke\nTAP ,\nWAIT 12ms\nEND SUB",
-            awake, &source_lines);
-        require(calls.steps.size() == 4 && source_lines[7].executions == 2 &&
-                    source_lines[7].step->line == 8 && source_lines[2].first_ms == 12 &&
-                    source_lines[4].depth == 1 && !source_lines[0].step,
-                "Nested forward calls and timing");
-        require(macros::compile("CALL Quit\nTAP 7\nSUB Quit\nSTOP\nEND SUB", awake).steps.empty(),
-                "STOP terminates the entire script");
-        const auto power =
-            macros::compile("WAIT 2ms\nIF Calc.IsOn THEN\nTAP EXIT\nEND IF", awake, nullptr, false);
-        macros::Cursor cursor;
-        require(cursor.next(power, awake)->milliseconds == 2 && !cursor.next(power, sleep),
-                "Read live properties during playback");
-        for (const auto* invalid :
-             {"NAME Sample\nTAP 7",
-              "CONFIRM FACTORY\nTAP 1",
-              "IF SH3 THEN\nTAP 1\nEND IF",
-              "IF GIII THEN\nTAP 2\nEND IF",
-              "IF IsOn() THEN\nTAP 1\nEND IF",
-              "IF Calc.IsOn THEN\nTAP 1\nELSE\nTAP 2\nEND IF",
-              "IF Calc.Rom.Series THEN\nTAP 2\nEND IF",
-              "IF Calc.IsOn THEN\nTAP UNKNOWN\nEND IF",
-              "RESTART\nTAP 1",
-              "PRESS 7\nRELEASE 7",
-              "REPEAT\nTAP 3\nNEXT",
-              "REM note\nTAP 7",
-              "WAIT 123",
-              "WAIT -1ms",
-              "WAIT 601s",
-              "HOLD 1 2 FOR 100ms",
-              "HOLD 7, 7 FOR 1s",
-              "HOLD 1 FOR 0.0001s",
-              "TAP 1 2",
-              "CALL Missing",
-              "FUNCTION Test()\nEND FUNCTION",
-              "CALL Test()\nSUB Test\nEND SUB",
-              "SUB A\nCALL B\nEND SUB\nSUB B\nCALL A\nEND SUB",
-              "SUB A\nEND SUB\nSUB a\nEND SUB",
-              "SUB A\nSUB B\nEND SUB\nEND SUB",
-              "IF Calc.IsOn THEN\nTAP EXE",
-              "SELECT CASE Calc.Rom.Series\nEND SELECT",
-              "CASE \"GII\"\nTAP 7",
-              "SELECT CASE Calc.Rom.Series\nCASE \"GII\"\nCASE \"GII\"\nEND SELECT",
-              "SELECT CASE Calc.Rom.Series\nTAP EXE\nEND SELECT",
-              "END SUB"}) {
-            bool refused = false;
-            try {
-                (void)macros::compile(QString::fromLatin1(invalid), awake);
-            } catch (const Fault&) {
-                refused = true;
-            }
-            require(refused, "Reject invalid or obsolete macro syntax");
-        }
-        const auto exam = macros::source(
-            read_resource(resource_files(QStringLiteral("macro"), true).front(), 4096));
-        const auto startup = macros::compile(exam, awake);
-        const auto chord = macros::compile(exam, sleep);
-        require(startup.steps.size() == 5 && startup.steps[3].milliseconds == 2450 &&
-                    chord.steps.size() == 1 && chord.steps[0].op == macros::Op::hold &&
-                    chord.steps[0].keys == QStringLiteral("COS 7 AC/ON").split(QLatin1Char(' ')) &&
-                    chord.steps[0].milliseconds == 1300,
-                "Wake-dependent examination chord");
-        QTimer::singleShot(0, &keys, [] {
-            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                for (auto* item : dialog->findChildren<QPushButton*>()) {
-                    if (item->text() == ui("Play")) {
-                        item->click();
-                        return;
-                    }
-                }
-                dialog->reject();
-            }
-        });
-        replay->trigger();
-        menu->aboutToShow();
-        require(menu->actions().front()->text() == QStringLiteral("seven") &&
-                    !menu->actions().front()->icon().isNull(),
-                "Recent keyboard macro");
-        require(keys.observation().running, "Macro playback resumes paused guest");
-        keys.set_running(false);
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        write_resource(recordings.front(), QByteArrayLiteral("\x27 Record\nHOLD 7 FOR 30s\n"));
-        menu->aboutToShow();
-        menu->actions().front()->trigger();
-        auto* progress = keys.findChild<QWidget*>(QStringLiteral("macro-playback"));
-        auto* stop = keys.findChild<QToolButton*>(QStringLiteral("macro-stop"));
-        auto* step = keys.findChild<QLabel*>(QStringLiteral("macro-step"));
-        auto* shade = keys.findChild<QWidget*>(QStringLiteral("macro-keypad-shade"));
-        require(progress && !progress->isWindow() &&
-                    progress->parentWidget()->objectName() == "emulation-toolbar" &&
-                    !progress->isHidden() && stop && !stop->icon().isNull() && step &&
-                    step->text().contains(ui("Line %1").arg(2)) &&
-                    step->text().contains(ui("Hold %1 for %2 ms").arg("7").arg(30000)) && shade &&
-                    !shade->isHidden() && shade->height() > 0,
-                "Inline macro progress, stop button and keypad overlay");
-        QImage mask(shade->size(), QImage::Format_ARGB32_Premultiplied);
-        mask.fill(Qt::transparent);
-        shade->render(&mask, QPoint(), QRegion(), QWidget::DrawChildren);
-        int covered = 0;
-        for (int y = 0; y < mask.height(); ++y)
-            for (int x = 0; x < mask.width(); ++x)
-                if (qAlpha(mask.pixel(x, y)))
-                    ++covered;
-        const auto area = mask.width() * mask.height();
-        require(covered > area / 5 && covered < area * 19 / 20 &&
-                    shade->width() < shade->parentWidget()->width() &&
-                    shade->height() < shade->parentWidget()->height(),
-                "Key and legend masks leave gaps and housing visible");
-        const auto picture = qEnvironmentVariable("EMU98_QT_TEST_KEYPAD_CAPTURE");
-        if (!picture.isEmpty())
-            require(shade->parentWidget()->grab().save(picture), "Capture blocked keys");
-        const bool native = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
-        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
-        auto* screenshot = keys.findChild<QAction*>(QStringLiteral("save-lcd-picture"));
-        require(screenshot && screenshot->isEnabled(), "Screenshot during playback");
-        QTimer::singleShot(0, &keys, [] {
-            if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget()))
-                picker->reject();
-        });
-        screenshot->trigger();
-        require(keys.observation().running && !shade->isHidden() && !progress->isHidden(),
-                "Cancelling a screenshot must preserve macro playback");
-        stop->click();
-        require(progress->isHidden() && shade->isHidden() && keys.observation().running,
-                "Stopping a macro restores input without pausing the guest");
-        keys.set_running(false);
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        bool was_locked = false;
-        auto* preferences = keys.findChild<QAction*>(QStringLiteral("preferences-action"));
-        require(preferences, "Preferences action for macro input");
-        QTimer::singleShot(0, &keys, [&] {
-            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                auto* lock = dialog->findChild<QCheckBox*>(QStringLiteral("disable-playback-keys"));
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (lock && buttons && buttons->button(QDialogButtonBox::Ok)) {
-                    was_locked = lock->isChecked();
-                    lock->setChecked(false);
-                    buttons->button(QDialogButtonBox::Ok)->click();
-                } else
-                    dialog->reject();
-            }
-        });
-        preferences->trigger();
-        require(was_locked, "Keyboard lock should be on by default");
-        write_resource(recordings.front(), QByteArrayLiteral("\x27 Tap\nTAP 7\nWAIT 30s\n"));
-        menu->aboutToShow();
-        menu->actions().front()->trigger();
-        stop = keys.findChild<QToolButton*>(QStringLiteral("macro-stop"));
-        step = keys.findChild<QLabel*>(QStringLiteral("macro-step"));
-        require(!keys.findChild<QWidget*>(QStringLiteral("macro-keypad-shade")) && stop && step &&
-                    step->text().contains(ui("Line %1").arg(2)) &&
-                    step->text().contains(ui("Tap %1").arg("7")),
-                "Optional manual input and progress at the first queued tap");
-        QEvent deactivate(QEvent::WindowDeactivate);
-        QApplication::sendEvent(&keys, &deactivate);
-        require(!stop->isHidden() && !stop->parentWidget()->isHidden(),
-                "Switching applications with manual input enabled must preserve playback");
-        stop->click();
-        keys.set_running(false);
-        keys.test_machine([](Machine& m) {
-            require(m.keypad_taps_pending() == 0, "Stopping also cancels queued taps");
-        });
-        write_resource(recordings.front(), script);
+        require(script == "tap \"7\"\n", "Short contacts generate a Lua tap");
+        auto* manage = keys.findChild<QAction*>("manage-scripts");
+        require(manage, "Script library");
         bool inspected = false;
         QTimer::singleShot(0, &keys, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dialog)
                 return;
-            auto* list = dialog->findChild<QListWidget*>(QStringLiteral("macro-list"));
-            auto* preview = dialog->findChild<QTreeWidget*>(QStringLiteral("macro-preview"));
-            if (list && preview && preview->isColumnHidden(0) &&
-                !dialog->findChild<QPlainTextEdit*>() &&
-                dialog->findChild<QPushButton*>("macro-edit") && list->count() == 8) {
-                const auto removable = [&] {
-                    for (auto* item : dialog->findChildren<QPushButton*>())
-                        if (item->text() == ui("Delete"))
-                            return item->isEnabled();
-                    return false;
-                };
-                const auto has_step = [&](const QString& text) {
-                    return !preview->findItems(text, Qt::MatchContains | Qt::MatchRecursive, 2)
-                                .isEmpty();
-                };
-                inspected = removable() && has_step("7");
-                const auto rows_match = [&] {
-                    for (QTreeWidgetItemIterator it(preview); *it; ++it)
-                        if ((*it)->data(0, Qt::UserRole).toInt() <= 0 ||
-                            (*it)->text(2).trimmed().isEmpty())
-                            return false;
-                    return true;
-                };
-                for (int i = 1; i <= 5; ++i) {
-                    list->setCurrentRow(i);
-                    inspected = inspected && !removable() && rows_match() &&
-                                has_step(QStringLiteral("AC/ON"));
-                    if (i == 1) {
-                        inspected =
-                            inspected && has_step(ui("Hold %1 for %2 ms")
-                                                      .arg(QStringLiteral("COS + 7 + AC/ON"))
-                                                      .arg(1300));
-                        const auto preview_image =
-                            qEnvironmentVariable("EMU98_QT_TEST_MACRO_PREVIEW");
-                        auto* group = preview->topLevelItem(1);
-                        if (group && group->childCount() > 1) {
-                            auto* child = group->child(1);
-                            auto* macro_viewport = preview->viewport();
-                            const auto rowRect = preview->visualItemRect(child);
-                            const QPoint spot(preview->columnViewportPosition(2) + 12,
-                                              rowRect.center().y());
-                            preview->setFocus();
-                            preview->clearSelection();
-                            QMouseEvent hover(QEvent::MouseMove, QPointF(spot),
-                                              QPointF(macro_viewport->mapToGlobal(spot)),
-                                              Qt::NoButton, Qt::NoButton, Qt::NoModifier);
-                            QApplication::sendEvent(macro_viewport, &hover);
-                            const auto uniform_row = [&] {
-                                const auto frame = macro_viewport->grab().toImage();
-                                const auto ratio = frame.devicePixelRatio();
-                                const auto y = qRound(spot.y() * ratio);
-                                if (!macro_viewport->rect().contains(spot) || frame.isNull())
-                                    return false;
-                                const auto caption =
-                                    frame.pixel(qRound((macro_viewport->width() - 16) * ratio), y);
-                                for (int x = preview->columnViewportPosition(2) - 2; x < spot.x();
-                                     ++x)
-                                    if (std::abs(qGray(frame.pixel(qRound(x * ratio), y)) -
-                                                 qGray(caption)) > 28)
-                                        return false;
-                                const auto indent = frame.pixel(qRound(spot.x() * ratio), y);
-                                // Allow small gradients in the system's full-row highlight.
-                                return std::abs(qGray(caption) - qGray(indent)) < 28;
-                            };
-                            inspected = inspected && preview->indentation() == 0 && uniform_row();
-                            preview->setCurrentItem(child);
-                            child->setSelected(true);
-                            inspected = inspected && uniform_row();
-                            // The highlighted WAIT must keep its own colour. Sample the
-                            // rendered pixels, since ForegroundRole alone cannot detect
-                            // the style substituting HighlightedText.
-                            const auto frame = macro_viewport->grab().toImage();
-                            const auto scale = frame.devicePixelRatio();
-                            const auto expected = child->foreground(2).color();
-                            bool found_ink = false;
-                            for (int y = qRound(rowRect.top() * scale);
-                                 y < qRound(rowRect.bottom() * scale) && !found_ink; ++y) {
-                                for (int x = qRound(spot.x() * scale); x < frame.width(); ++x) {
-                                    const auto pixel = frame.pixelColor(x, y);
-                                    if (qAbs(pixel.red() - expected.red()) < 34 &&
-                                        qAbs(pixel.green() - expected.green()) < 34 &&
-                                        qAbs(pixel.blue() - expected.blue()) < 34) {
-                                        found_ink = true;
-                                        break;
-                                    }
-                                }
-                            }
-                            const auto background = [&](QTreeWidgetItem* item) {
-                                return frame.pixelColor(
-                                    qRound((macro_viewport->width() - 16) * scale),
-                                    qRound(preview->visualItemRect(item).center().y() * scale));
-                            };
-                            inspected = inspected && found_ink &&
-                                        background(group) != background(group->child(0));
-                            if (!preview_image.isEmpty())
-                                dialog->grab().save(preview_image);
-                        }
-                        inspected = inspected && group && group->childCount() == 5 &&
-                                    group->isExpanded() &&
-                                    has_step(QStringLiteral("如果计算器已开机")) &&
-                                    has_step(ui("End condition"));
-                        inspected = inspected && group &&
-                                    group->child(1)->data(0, Qt::UserRole).toInt() == 4;
-                        if (group) {
-                            group->setExpanded(false);
-                            list->setCurrentRow(2);
-                            list->setCurrentRow(1);
-                            group = preview->topLevelItem(1);
-                            inspected = inspected && group && !group->isExpanded();
-                        }
-                    }
+            auto* list = dialog->findChild<QListWidget*>("script-list");
+            auto* preview = dialog->findChild<QPlainTextEdit*>("script-preview");
+            auto* edit = dialog->findChild<QToolButton*>("script-edit");
+            if (list && preview && edit && list->count() == 8) {
+                list->setCurrentRow(1);
+                const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SCRIPTS_CAPTURE");
+                if (!capture.isEmpty()) {
+                    list->setCurrentRow(4);
+                    QApplication::processEvents();
+                    dialog->grab().save(capture);
                 }
+                const bool builtin =
+                    preview->isReadOnly() && !preview->toPlainText().isEmpty() && edit->isHidden();
+                list->setCurrentRow(7);
+                inspected = builtin && !edit->isHidden() && edit->menu() &&
+                            preview->toPlainText().contains("tap") &&
+                            dialog->findChild<QPushButton*>("script-save-as");
             }
             dialog->reject();
         });
-        auto* manage = keys.findChild<QAction*>(QStringLiteral("manage-macros"));
-        require(manage && manage->icon().isNull(), "No icon on macro manager action");
-        const auto language_before = active_language();
-        require(set_ui_language("zh_CN", false), "Localize macro action descriptions");
-        settings.setValue("macro/skin-keys", true);
         manage->trigger();
-        settings.remove("macro/skin-keys");
-        require(set_ui_language(language_before, false), "Restore macro display language");
-        require(inspected, "Macro preview and read-only built-in library");
+        require(inspected, "Read-only Lua editor and split edit action for user scripts");
+        const bool native = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
         auto* gif = keys.findChild<QAction*>(QStringLiteral("record-gif"));
         require(gif && gif->isEnabled(), "Record LCD GIF command");
         const auto choose = [&keys](const QString& path) {
@@ -1273,6 +964,10 @@ void auto_skin_test() {
         choose(first);
         gif->trigger();
         QApplication::processEvents();
+        auto* gif_panel = keys.findChild<QDockWidget*>("gif-dock");
+        require(gif_panel && gif_panel->isVisible() &&
+                    gif_panel->findChild<QProgressBar*>("gif-progress"),
+                "GIF panel visible during recording");
         auto* meter = keys.findChild<QToolButton*>(QStringLiteral("gif-record-stop"));
         require(!keys.statusBar()->findChild<QLabel*>("gif-progress"),
                 "Recording stays in the toolbar");
@@ -1304,13 +999,13 @@ void auto_skin_test() {
         keys.set_running(false);
         auto* seven = keys.findChild<QPushButton*>(QStringLiteral("key-7"));
         require(seven, "Key for bounded recording");
-        for (int i = 0; i <= macros::max_events / 2; ++i)
+        for (int i = 0; i <= 4096; ++i)
             seven->click();
         QTimer::singleShot(0, &keys, [] {
             if (auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
                 warning->button(QMessageBox::Cancel)->click();
         });
-        require(!keys.close(), "Cancel close keeps the unfinished macro");
+        require(!keys.close(), "Cancel close keeps the unfinished script");
         QTimer::singleShot(0, &keys, [] {
             if (auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
                 input->setTextValue(QStringLiteral("Bounded"));
@@ -1319,11 +1014,10 @@ void auto_skin_test() {
         });
         record->trigger();
         const auto files =
-            resource_files(QStringLiteral("macro")).filter(QStringLiteral("bounded.e98bas"));
+            resource_files(QStringLiteral("script")).filter(QStringLiteral("bounded.lua"));
         require(files.size() == 1 &&
-                    read_resource(files.front(), macros::max_bytes).count("TAP 7") ==
-                        macros::max_events / 2,
-                "Macro limit preserves every complete tap");
+                    read_resource(files.front(), script_size_limit).count("tap \"7\"") == 4096,
+                "Recording limit preserves every complete tap");
         // The isolated settings directory owns both recordings. No desktop trash is required.
         keys.close();
     }
@@ -1467,8 +1161,24 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                 condition_field->glyphs().available() == basic_editor->glyphs().available() &&
                 condition_field->findChild<QCompleter*>(),
             "BASIC breakpoint expressions use the same calculator font and completion");
+    form->findChild<QToolButton*>("insert-≥")->click();
+    require(condition_field->toPlainText() == "≥" && code->toPlainText().isEmpty(),
+            "Route calculator symbols to the open breakpoint field");
     form->findChild<QFrame*>("breakpoint-widget")->findChild<QToolButton*>()->click();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    const auto tools = form->findChild<QToolBar*>()->actions();
+    const auto wrap_at = tools.indexOf(form->findChild<QAction*>("program-wrap"));
+    require(wrap_at > 0 && wrap_at + 2 < tools.size() && tools[wrap_at - 1]->isSeparator() &&
+                tools[wrap_at + 1]->isSeparator() &&
+                tools[wrap_at + 2]->objectName() == "program-send",
+            "Word wrap is a separate group just before Send");
+    const auto spaces = folder.filePath("draft %l.lua");
+    const auto native = QDir::toNativeSeparators(spaces);
+    require(external_editor_arguments("--goto %f:%l:%c", spaces, 7, 11) ==
+                    QStringList{"--goto", native + ":7:11"} &&
+                external_editor_arguments("--title \"My editor\"", spaces, 7, 11) ==
+                    QStringList{"--title", "My editor", native},
+            "External editor arguments preserve spaces and literal placeholders in file names");
     const auto initial_size = code->font().pointSize();
     const auto wheel = [&](int delta) {
         QWheelEvent roll(QPointF(16, 16), QPointF(16, 16), {}, QPoint(0, delta), Qt::NoButton,
@@ -1528,15 +1238,15 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             return;
         auto* basic = prefs->findChild<QComboBox*>("editor-theme-casio-basic");
         auto* python = prefs->findChild<QComboBox*>("editor-theme-casio-python");
-        auto* macro = prefs->findChild<QComboBox*>("editor-theme-e98-basic");
+        auto* lua_theme = prefs->findChild<QComboBox*>("editor-theme-lua");
         auto* manage = prefs->findChild<QPushButton*>("manage-editor-casio-python");
         auto* color_section = prefs->findChild<QWidget*>("editor-color-section");
         auto* python_section = prefs->findChild<QWidget*>("editor-python-section");
-        if (basic && python && macro && manage && color_section && python_section &&
+        if (basic && python && lua_theme && manage && color_section && python_section &&
             color_section->isAncestorOf(python) &&
             python_section->findChild<QCheckBox*>("editor-inlay-types") && basic->isVisible() &&
             basic->count() >= 21 && python->findText("Catppuccin Mocha") >= 0 &&
-            macro->findText(QStringLiteral("Rosé Pine Dawn")) >= 0 &&
+            lua_theme->findText(QStringLiteral("Rosé Pine Dawn")) >= 0 &&
             python->findData(theme) >= 0) {
             if (!capture_dir.isEmpty())
                 require(prefs->grab().save(QDir(capture_dir).filePath("editor-page.png")),
@@ -1545,8 +1255,8 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             python->setCurrentIndex(python->findData(theme));
             const bool staged =
                 editor_selections() == before && basic->currentData() == before[0] &&
-                macro->currentData() == before[1] && python->currentData() != before[2];
-            theme_failure = "Stage a Python theme independently of BASIC and macro settings";
+                lua_theme->currentData() == before[1] && python->currentData() != before[2];
+            theme_failure = "Stage a Python theme independently of BASIC and Lua settings";
             if (!staged) {
                 prefs->reject();
                 return;
@@ -1574,7 +1284,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                         syntax->setCurrentIndex(index);
                         const auto id = index == 0   ? "editor-theme-preview"
                                         : index == 1 ? "editor-theme-basic-preview"
-                                                     : "editor-theme-macro-preview";
+                                                     : "editor-theme-lua-preview";
                         auto* preview = manager->findChild<QPlainTextEdit*>(id);
                         auto* lines =
                             preview ? preview->findChild<QWidget*>("code-line-numbers") : nullptr;
@@ -1654,7 +1364,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                                 }),
             "BASIC Locate uses the theme's built-in font");
     code->clear();
-    require(ink_style(Ink::keyword, "e98-basic").family == family &&
+    require(ink_style(Ink::keyword, "lua").family == family &&
                 basic_editor->hint_font().family() == family &&
                 token.property(QTextFormat::FontFamilies).toStringList().contains(family) &&
                 ink_style(Ink::comment, "casio-python").family.isEmpty() &&
@@ -1687,7 +1397,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             "Save a native BASIC token");
     capture("basic.png");
     require(lang->count() == 2 && lang->currentText() == "Casio BASIC" &&
-                lang->itemText(1) == "e98 BASIC",
+                lang->itemText(1) == "Lua",
             "No Python selection without a guest interpreter");
     auto* basic_name = form->findChild<QLineEdit*>("program-name");
     require(basic_name && !basic_name->isReadOnly(), "A saved BASIC program can be renamed");
@@ -1708,24 +1418,115 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
         require(basic_name->text().size() == 8 && basic_name->text().endsWith(QString::number(i)),
                 "Preserve distinguishing suffixes in suggested BASIC names");
     }
-    const auto script_path = folder.filePath("editor.e98bas");
-    write_resource(script_path, "DOWN SHIFT\nRUN 1000\nUP SHIFT\n");
+    const auto script_path = folder.filePath("editor.lua");
+    write_resource(script_path, "down \"SHIFT\"\nrun(1000)\nup \"SHIFT\"\n");
     window.open_program_editor(script_path, {}, 2);
-    require(lang->currentText() == "e98 BASIC" && code->textCursor().blockNumber() == 1 &&
+    require(lang->currentText() == "Lua" && code->textCursor().blockNumber() == 1 &&
                 !toggle->isEnabled() && !form->findChild<QAction*>("program-send")->isVisible(),
             "Edit scripts in the same window with calculator-only actions hidden");
     code->moveCursor(QTextCursor::End);
-    code->insertPlainText("ASSERT REG PC = A0000000\n");
+    code->insertPlainText("assert(calc.cpu.pc >= 0)\n");
     save->trigger();
-    require(read_resource(script_path, 1024).endsWith("ASSERT REG PC = A0000000\n"),
-            "Save an e98 BASIC test");
-    window.open_program_editor(script_path, "WAIT 10", 2);
-    require(!form->isWindowModified() && code->toPlainText().contains("ASSERT REG"),
+    require(read_resource(script_path, 1024).endsWith("assert(calc.cpu.pc >= 0)\n"),
+            "Save a Lua script");
+    window.open_program_editor(script_path, "wait(10)", 2);
+    require(!form->isWindowModified() && code->toPlainText().contains("assert(calc.cpu"),
             "A cached script preview cannot replace a newer save");
     window.open_program_editor(path);
     require(lang->currentText() == "Casio BASIC" && toggle->isEnabled() &&
                 basic_editor->breakpoint_lines() == QList<int>{3},
             "Return to a BASIC archive with its own breakpoints");
+    auto* tabs = form->findChild<QTabBar*>("program-tabs");
+    auto* bundle_tree = form->findChild<QTreeWidget*>("program-bundle");
+    require(tabs && bundle_tree && tabs->count() >= 4 &&
+                !tabs->tabIcon(tabs->currentIndex()).isNull() && tabs->currentIndex() >= 0 &&
+                tabs->tabToolTip(tabs->currentIndex()) == QDir::toNativeSeparators(path),
+            "File tabs show language icons and full paths");
+    const int before_drop = tabs->count();
+    const auto first_tab = tabs->currentIndex();
+    const auto draft = code->toPlainText();
+    code->moveCursor(QTextCursor::End);
+    code->insertPlainText("\n8→X");
+    const auto bundle_path = folder.filePath("multi.G2M");
+    const std::array programs{make_basic_program("LEFT", "1"), make_basic_program("RIGHT", "2")};
+    const std::array picks{ProgramSelection{0, 0, "LEFT"}, ProgramSelection{1, 0, "RIGHT"}};
+    auto bundle = select_program_archive(programs, picks);
+    bundle.data[8] = u8(~0x62);
+    bundle.data[21] = 1;
+    write_resource(bundle_path, QByteArray(reinterpret_cast<const char*>(bundle.data.data()),
+                                           qsizetype(bundle.data.size())));
+    QMimeData dropped;
+    dropped.setUrls({QUrl::fromLocalFile(script_path), QUrl::fromLocalFile(bundle_path)});
+    QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &dropped, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(code->viewport(), &enter);
+    QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &dropped, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(code->viewport(), &drop);
+    require(enter.isAccepted() && drop.isAccepted() && tabs->count() == before_drop + 1 &&
+                bundle_tree->isVisible() && bundle_tree->topLevelItemCount() == 1 &&
+                bundle_tree->topLevelItem(0)->childCount() == 2 && code->toPlainText() == "1",
+            "Dropping files on the code view reuses an open tab and opens a G2M tree");
+    auto* group = bundle_tree->topLevelItem(0);
+    code->insertPlainText("3+");
+    bundle_tree->setCurrentItem(group->child(1));
+    require(tabs->count() == before_drop + 2 && code->toPlainText() == "2",
+            "Select a second G2M record");
+    code->insertPlainText("4+");
+    save->trigger();
+    bundle_tree->setCurrentItem(group->child(0));
+    require(code->toPlainText() == "3+1" && form->isWindowModified(),
+            "Preserve the first G2M draft");
+    save->trigger();
+    const auto revised = read_resource(bundle_path, 1024);
+    const auto entries = open_basic_archive(
+        std::span(reinterpret_cast<const u8*>(revised.data()), std::size_t(revised.size())));
+    require(entries.size() == 2 && entries[0].source == "3+1" && entries[1].source == "4+2" &&
+                u8(revised[8]) == u8(~0x62),
+            "Saving the first tab retains edits to its sibling and G2M signature");
+    capture("bundle.png");
+    tabs->setCurrentIndex(first_tab);
+    require(code->toPlainText() == draft + "\n8→X" && form->isWindowModified(),
+            "Switch back to the original draft");
+    code->undo();
+    require(code->toPlainText() == draft && !form->isWindowModified(),
+            "Each tab retains its own undo stack");
+    window.open_program_editor("untitled:lua", "if calc.isOn then\n    tap \"SHIFT\"\nend");
+    const int example = tabs->currentIndex();
+    require(lang->currentText() == "Lua" && form->isWindowModified() &&
+                form->findChild<QAction*>("program-run-current") &&
+                form->findChild<QAction*>("program-run-isolated"),
+            "Lua examples have a session chooser");
+    auto cap = code->document()->find("SHIFT");
+    cap.setPosition(cap.selectionStart() + 2);
+    require(!basic_editor->hint_at(cap).key_image.isNull(),
+            "Show the physical key from the current skin");
+    if (QFileInfo::exists(QCoreApplication::applicationDirPath() + "/runtime/emmylua_ls") ||
+        QFileInfo::exists(QCoreApplication::applicationDirPath() + "/runtime/emmylua_ls.exe")) {
+        auto call = code->document()->find("tap");
+        call.setPosition(call.selectionStart() + 1);
+        const auto doc = basic_editor->hint_at(call);
+        require(doc.signature.contains("tap(") && !doc.description.isEmpty() &&
+                    !doc.signature.contains("\x60\x60\x60"),
+                "Render the Lua host signature separately from its Markdown documentation");
+    }
+    capture("lua.png");
+    tabs->moveTab(example, 0);
+    require(tabs->currentIndex() == 0 && code->toPlainText().contains("SHIFT") &&
+                form->isWindowModified(),
+            "Reordering a tab retains its document");
+    code->clear();
+    tabs->tabCloseRequested(0);
+    require(tabs->count() == before_drop + 2, "Close an example independently");
+    for (const auto& dir : {QStringLiteral("one"), QStringLiteral("two")}) {
+        require(QDir(folder.path()).mkdir(dir), "Distinct folders for duplicate names");
+        const auto duplicate = folder.filePath(dir + "/demo.lua");
+        write_resource(duplicate, "-- " + dir.toUtf8());
+        window.open_program_editor(duplicate);
+    }
+    const int last = tabs->currentIndex();
+    require(tabs->tabText(last).startsWith("demo.lua") && tabs->tabText(last).endsWith("two") &&
+                tabs->tabText(last - 1).endsWith("one"),
+            "Qualify matching names with the shortest unique path");
+    capture("tabs.png");
     require(form->close(), "Close BASIC editor");
     CalculatorWindow offline(std::unique_ptr<Machine>{}, {}, true);
     const auto py = folder.filePath("series.py");
@@ -1776,7 +1577,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                 saved_py.readAll() == source + "print(area(10))\r\n",
             "Preserve CRLF");
     offline.open_program_editor(script_path);
-    require(lang->currentText() == "e98 BASIC" && python_editor->breakpoint_lines().isEmpty() &&
+    require(lang->currentText() == "Lua" && python_editor->breakpoint_lines().isEmpty() &&
                 !form->findChild<QAction*>("program-debug")->isEnabled(),
             "Edit scripts offline without carrying over Python breakpoints");
     offline.open_program_editor(py);
@@ -2437,10 +2238,13 @@ void preference_test() {
                 const auto image = preview->pixmap().toImage();
                 preview_ok = list->count() == 6 && list->item(0)->flags() == Qt::NoItemFlags &&
                              list->item(4)->flags() == Qt::NoItemFlags &&
-                             image.size() == QSize(384, 192) &&
+                             image.size() == QSize(128, 64).scaled(preview->contentsRect().size(),
+                                                                   Qt::KeepAspectRatio) *
+                                                 preview->devicePixelRatioF() &&
                              image.pixel(0, 0) == qRgb(0, 0, 0) &&
-                             image.pixel(3, 0) == qRgb(255, 255, 255) &&
-                             image.pixel(383, 191) == qRgb(0, 0, 0);
+                             image.pixel(qRound(4 * preview->devicePixelRatioF()), 0) ==
+                                 qRgb(255, 255, 255) &&
+                             image.pixel(image.width() - 1, image.height() - 1) == qRgb(0, 0, 0);
                 const auto capture = qEnvironmentVariable("EMU98_QT_TEST_PALETTE_CAPTURE");
                 if (!capture.isEmpty())
                     preview_ok = preview_ok && dialog->grab().save(capture);
@@ -2451,6 +2255,40 @@ void preference_test() {
     require(!manage_display_palettes(nullptr, restored, preview_frame) && restored.selected == id &&
                 preview_ok,
             "Current LCD pixel preview and transactional cancel");
+    bool correct_filter = false;
+    QTimer::singleShot(0, &preview_scope, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        auto* preview = dialog->findChild<QLabel*>("lcd-palette-preview");
+        if (preview) {
+            const auto palette = restored.current();
+            QImage frame(128, 64, QImage::Format_RGB32);
+            frame.fill(palette.backlit ? palette.backlight : palette.background);
+            frame.setPixelColor(0, 0, palette.foreground);
+            frame.setPixelColor(127, 63, palette.foreground);
+            const auto check_filter = [&] {
+                const auto size =
+                    frame.size().scaled(preview->contentsRect().size(), Qt::KeepAspectRatio);
+                const auto scaled = pixels::preview(frame, size, preview->devicePixelRatioF(),
+                                                    pixels::Filter::scale2x);
+                const auto nearest = pixels::preview(frame, size, preview->devicePixelRatioF(),
+                                                     pixels::Filter::nearest);
+                return scaled.toImage() != nearest.toImage() &&
+                       preview->pixmap().toImage() == scaled.toImage();
+            };
+            const auto initial = preview->pixmap().size();
+            correct_filter = check_filter();
+            dialog->resize(dialog->width() + 91, dialog->height() + 63);
+            QApplication::processEvents();
+            correct_filter =
+                correct_filter && preview->pixmap().size() != initial && check_filter();
+        }
+        dialog->reject();
+    });
+    require(!manage_display_palettes(nullptr, restored, preview_frame, pixels::Filter::scale2x) &&
+                correct_filter,
+            "LCD scheme preview honors the staged scaling algorithm");
     bool live_ok = false;
     QObject live_scope;
     QTimer::singleShot(0, &live_scope, [&] {
@@ -2480,50 +2318,61 @@ void preference_test() {
             "Color picker updates LCD immediately and restores on cancel");
     const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
-    // Verify single-step creation and automatic normalized filenames.
-    for (bool confirm : {false, true}) {
-        bool picker_ok = false;
-        QObject create_scope;
-        QTimer::singleShot(0, &create_scope, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog)
-                return;
-            auto* create = dialog->findChild<QPushButton*>(QStringLiteral("lcd-palette-create"));
-            QTimer picker_timer;
-            QElapsedTimer deadline;
-            deadline.start();
-            QObject::connect(&picker_timer, &QTimer::timeout, dialog, [&] {
-                auto* active = QApplication::activeModalWidget();
-                if (auto* input = qobject_cast<QInputDialog*>(active)) {
-                    picker_ok = input->objectName() != QStringLiteral("resource-save-filename");
-                    input->setTextValue(QStringLiteral("新 Test Palette!"));
-                    if (confirm)
-                        input->accept();
-                    else
-                        input->reject();
-                } else if (active != dialog && deadline.elapsed() > 4000) {
-                    if (auto* other = qobject_cast<QDialog*>(active))
-                        other->reject();
+    // Creation starts from defaults, Save as duplicates the selected scheme.
+    for (const auto copy : {false, true}) {
+        for (bool confirm : {false, true}) {
+            bool picker_ok = false;
+            QObject create_scope;
+            QTimer::singleShot(0, &create_scope, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog)
+                    return;
+                auto* create = dialog->findChild<QPushButton*>(copy ? "lcd-palette-save-as"
+                                                                    : "lcd-palette-create");
+                QTimer picker_timer;
+                QElapsedTimer deadline;
+                deadline.start();
+                QObject::connect(&picker_timer, &QTimer::timeout, dialog, [&] {
+                    auto* active = QApplication::activeModalWidget();
+                    if (auto* input = qobject_cast<QInputDialog*>(active)) {
+                        picker_ok = input->objectName() != QStringLiteral("resource-save-filename");
+                        input->setTextValue(QStringLiteral("新 Test Palette!"));
+                        if (confirm)
+                            input->accept();
+                        else
+                            input->reject();
+                    } else if (active != dialog && deadline.elapsed() > 4000) {
+                        if (auto* other = qobject_cast<QDialog*>(active))
+                            other->reject();
+                    }
+                });
+                if (create) {
+                    picker_timer.start(10);
+                    create->click();
+                    picker_timer.stop();
                 }
+                dialog->reject();
             });
-            if (create) {
-                picker_timer.start(10);
-                create->click();
-                picker_timer.stop();
+            require(!manage_display_palettes(nullptr, restored, preview_frame) && picker_ok,
+                    "New LCD palette uses one display-name dialog");
+            const auto saved = QStringLiteral("data:user/lcds/新-test-palette.e98lcd");
+            require(QFileInfo::exists(resource_path(saved)) == confirm,
+                    "Cancelling a resource save creates no file");
+            if (confirm) {
+                const auto object =
+                    QJsonDocument::fromJson(read_resource(saved, 64 * 1024)).object();
+                require(object.value(QStringLiteral("name")).toString() ==
+                            QStringLiteral("新 Test Palette!"),
+                        "Save one named LCD scheme in the selected file");
+                if (copy)
+                    require(object.value("id").toString() != restored.selected &&
+                                QColor(object.value("fg").toString()) ==
+                                    restored.current().foreground &&
+                                QColor(object.value("bg").toString()) ==
+                                    restored.current().background,
+                            "Save as preserves colors with a separate identity");
+                require(QFile::remove(resource_path(saved)), "Remove temporary test LCD scheme");
             }
-            dialog->reject();
-        });
-        require(!manage_display_palettes(nullptr, restored, preview_frame) && picker_ok,
-                "New LCD palette uses one display-name dialog");
-        const auto saved = QStringLiteral("data:user/lcds/新-test-palette.e98lcd");
-        require(QFileInfo::exists(resource_path(saved)) == confirm,
-                "Cancelling a resource save creates no file");
-        if (confirm) {
-            const auto object = QJsonDocument::fromJson(read_resource(saved, 64 * 1024)).object();
-            require(object.value(QStringLiteral("name")).toString() ==
-                        QStringLiteral("新 Test Palette!"),
-                    "Save one named LCD scheme in the selected file");
-            require(QFile::remove(resource_path(saved)), "Remove temporary test LCD scheme");
         }
     }
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native_dialogs);
@@ -2680,7 +2529,7 @@ void preference_test() {
                 custom_layout.set_split_display(false);
             }
         }
-        require(covered.size() == 20, "Built-in workflows cover every standard dock");
+        require(covered.size() == 21, "Built-in workflows cover every standard dock");
         custom_layout.calculator_layout();
         // Exercise a user-authored recipe through the same menu/action path.
         const auto recipe_file = QStringLiteral("data:user/layouts/test-recipe.e98layout");
@@ -2727,6 +2576,25 @@ void preference_test() {
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);
+            auto* copy = dialog->findChild<QPushButton*>("skin-manager-save-as");
+            if (skin_ok && copy && copy->isEnabled()) {
+                auto original = list->currentItem()->data(0, Qt::UserRole).toString();
+                QTimer::singleShot(0, dialog, [] {
+                    if (auto* input =
+                            qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                        input->setTextValue("Copied skin");
+                        input->accept();
+                    }
+                });
+                copy->click();
+                const auto saved = list->currentItem()->data(0, Qt::UserRole).toString();
+                skin_ok = saved == "data:user/skins/Copied skin.e98skin" &&
+                          read_resource(saved, 8 * 1024 * 1024) ==
+                              read_resource(original, 8 * 1024 * 1024) &&
+                          QFile::remove(resource_path(saved));
+            } else {
+                skin_ok = false;
+            }
             dialog->reject();
         });
         custom_layout.findChild<QAction*>(QStringLiteral("manage-skins"))->trigger();
@@ -2863,6 +2731,38 @@ void preference_test() {
         require(layout_action, "Layout manager action");
         layout_action->trigger();
         require(layout_ok, "Save and apply named desktop layout with actual preview");
+        bool copied_preset = false;
+        QTimer::singleShot(0, &custom_layout, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto* list = dialog->findChild<QListWidget*>("layout-manager-list");
+            auto* copy = dialog->findChild<QPushButton*>("layout-manager-save-as");
+            if (list && copy) {
+                const auto presets = list->findItems(ui("Developer workspace"), Qt::MatchExactly);
+                if (!presets.empty()) {
+                    list->setCurrentItem(presets.first());
+                    QTimer::singleShot(0, dialog, [] {
+                        if (auto* input =
+                                qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                            input->setTextValue("Copied preset");
+                            input->accept();
+                        }
+                    });
+                    copy->click();
+                    copied_preset =
+                        list->currentItem() && list->currentItem()->text() == "Copied preset";
+                }
+            }
+            dialog->reject();
+        });
+        layout_action->trigger();
+        const auto copied = QStringLiteral("data:user/layouts/copied-preset.e98layout");
+        const auto copy_data = QJsonDocument::fromJson(read_resource(copied, 1024 * 1024)).object();
+        require(copied_preset && copy_data.value("version").toInt() == 2 &&
+                    !copy_data.value("variants").toArray().isEmpty() &&
+                    QFile::remove(resource_path(copied)),
+                "Save as retains the selected layout's recipe");
         auto* restored_view =
             custom_layout.findChild<QDockWidget*>(QStringLiteral("debug-extra-memory-1"));
         require(restored_view && !restored_view->isHidden() &&
@@ -3520,13 +3420,13 @@ void rom_wizard_test() {
     require(QApplication::clipboard()->text() == QStringLiteral("EXE"),
             "Copy a physical key as text");
     keyword->clear();
-    search->setText(QStringLiteral("Calc.Rom.Series"));
+    search->setText(QStringLiteral("tap \"EXE\""));
     QMetaObject::invokeMethod(search, "returnPressed");
     require(active_topic() == contents->topLevelItem(1) &&
-                reader->textCursor().selectedText() == QStringLiteral("Calc.Rom.Series"),
-            "Search jumps to macro syntax in a separate topic");
+                reader->textCursor().selectedText() == QStringLiteral("tap \"EXE\""),
+            "Search jumps to Lua syntax in a separate topic");
     search->clear();
-    reader->anchorClicked(QUrl(QStringLiteral("macro-01-source.en.html")));
+    reader->anchorClicked(QUrl(QStringLiteral("lua-start.en.html")));
     require(active_topic() == contents->topLevelItem(1)->child(0)->child(0) &&
                 contents->topLevelItem(1)->isExpanded() &&
                 reader->toPlainText().contains(QStringLiteral("UTF-8")),
@@ -3556,6 +3456,11 @@ void rom_wizard_test() {
     require(!original_key.isNull() && !exe_key().isNull() && original_key != exe_key(),
             "Open manual follows calculator skin");
     window.select_skin(original_skin);
+    auto* zoom_key = book->findChild<QAction*>("manual-zoom-in");
+    const auto key_height = exe_key().height();
+    zoom_key->trigger();
+    require(exe_key().height() > key_height, "Zoom scales skin keys with text");
+    book->findChild<QAction*>("manual-zoom-out")->trigger();
     book->resize(manual_size);
     require(set_ui_language(QStringLiteral("zh_CN"), false), "Switch manual language");
     QApplication::processEvents();
@@ -3618,6 +3523,17 @@ void rom_wizard_test() {
                 "Use the referenced machine's own transparent face before its name");
         previous_model = miniature;
     }
+    auto* zoom_in = book->findChild<QAction*>("manual-zoom-in");
+    const auto model_height = [&] {
+        auto model = reader->document()->find("fx-9860GIII");
+        model.setPosition(model.selectionStart() - 2);
+        model.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+        return model.charFormat().toImageFormat().height();
+    };
+    const auto original_height = model_height();
+    zoom_in->trigger();
+    require(model_height() > original_height, "Zoom scales model illustrations with text");
+    book->findChild<QAction*>("manual-zoom-out")->trigger();
     capture_dialog(book, "EMU98_QT_TEST_MANUAL_MODELS");
     reader->anchorClicked(QUrl(QStringLiteral("python-17-editor.zh_CN.html")));
     const auto text_inset = [&] {
@@ -4043,33 +3959,50 @@ void debug_workspace_test(QApplication& app) {
         extra->close();
         QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
-    auto* tester = show_dock("debug-autotester-dock");
-    auto* script = tester->findChild<QPlainTextEdit*>(QStringLiteral("debug-test-script"));
-    auto* run = tester->findChild<QPushButton*>(QStringLiteral("debug-run-test"));
-    auto* result = tester->findChild<QLabel*>(QStringLiteral("debug-test-result"));
-    require(script && run && result, "Autotester controls");
+    auto* tester = show_dock("script-dock");
+    auto* script = tester->findChild<QPlainTextEdit*>("script-source");
+    auto* run = tester->findChild<QPushButton*>("script-execute");
+    auto* result = tester->findChild<QLabel*>("script-status");
+    auto* mode = tester->findChild<QComboBox*>("script-session");
+    auto* create = tester->findChild<QToolButton*>("script-new");
+    require(script && script->isReadOnly() && run && result && mode && create, "Lua controls");
     const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
-    require(script->isReadOnly(), "Test panel displays the executed source");
-    auto* create = tester->findChild<QPushButton*>("debug-new-test");
-    require(create, "Create an e98 BASIC test");
+    mode->setCurrentIndex(1);
     create->click();
     auto* editor = window.findChild<QMainWindow*>("program-editor-window");
-    require(editor && editor->isVisible(), "Autotester opens the program editor");
+    require(editor && editor->isVisible(), "Lua opens the program editor");
     auto* source = editor->findChild<QPlainTextEdit*>("program-source");
     auto* execute = editor->findChild<QAction*>("program-debug");
-    require(source && execute && execute->isEnabled(), "Run test in editor");
-    source->setPlainText(QStringLiteral("SUB CheckValue\nASSERT REG R2 = 12345678\nEND SUB\nRUN "
-                                        "8\nCALL CheckValue\nASSERT MEM 88001000 = 12345678\n"));
+    require(source && execute, "Run script in editor");
+    source->setPlainText("assert(emu.isolated)\nrun(8)\nassert(calc.cpu.r2==0x12345678)\nassert("
+                         "calc.memory.read32(0x88001000)==0x12345678)");
+    tester->hide();
     execute->trigger();
-    require(script->toPlainText() == source->toPlainText(), "Autotester receives editor source");
-    require(wait_for([&] { return run->isEnabled(); }) && result->text().contains(ui("Passed")) &&
+    require(script->toPlainText() == source->toPlainText() && tester->isVisible() &&
+                tester->isFloating(),
+            "Lua opens floating progress panel");
+    require(wait_for([&] { return run->isEnabled(); }) && result->text() == ui("Completed") &&
                 window.test_machine([](Machine& m) { return m.status_json(); }) == before,
-            "GUI isolated autotester passes without modifying session");
-    source->setPlainText(QStringLiteral("ASSERT REG R2 = 00000000"));
+            "Isolated Lua execution");
+    const auto capture_panel = qEnvironmentVariable("EMU98_QT_TEST_SCRIPT_DOCK_CAPTURE");
+    if (!capture_panel.isEmpty())
+        tester->grab().save(capture_panel);
+    require(wait_for([&] { return execute->isEnabled(); }), "Editor re-enables Lua after success");
+    source->setPlainText("assert(false)");
     execute->trigger();
-    require(wait_for([&] { return result->text().contains(ui("Failed")); }) &&
+    require(wait_for([&] { return result->text() == ui("Failed"); }) &&
                 window.test_machine([](Machine& m) { return m.status_json(); }) == before,
-            "Failed test is isolated");
+            "Failed script isolated");
+    require(wait_for([&] { return execute->isEnabled(); }), "Editor re-enables Lua after failure");
+    source->setPlainText("down '7'\nwait '60s'");
+    execute->trigger();
+    auto* pause = tester->findChild<QPushButton*>("script-pause");
+    auto* stop = tester->findChild<QPushButton*>("script-stop");
+    require(pause && stop && pause->isEnabled() && stop->isEnabled(), "Script controls");
+    pause->click();
+    require(result->text() == ui("Paused"), "Lua paused");
+    stop->click();
+    require(wait_for([&] { return result->text() == ui("Stopped"); }), "Stop while paused");
     source->clear();
     source->document()->setModified(false);
     window.close();
@@ -5013,8 +4946,8 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     auto* transfer = window.findChild<QDialog*>(QStringLiteral("storage-import-progress"));
     require(picked && transfer && transfer->isVisible() &&
                 transfer->windowFlags().testFlag(Qt::WindowCloseButtonHint) &&
-                transfer->findChild<QPushButton*>(),
-            "Native import offers Cancel and a close button");
+                !transfer->findChild<QPushButton*>(),
+            "Native import uses the window close button for cancellation");
     transfer->close();
     wait_for([&] { return refresh->isEnabled() && window.menuBar()->isEnabled(); },
              "Closing import progress returns the original session");
@@ -6002,6 +5935,35 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         tree->topLevelItem(0)->child(0)->setSelected(true);
         require(storage_import_directory(*tree, implicit) == std::string("DATA"),
                 "A legacy directory with no empty marker is a valid drop target");
+        // The GII fixture intentionally has no writable flash catalogue. The
+        // tree must still track a drag across an unavailable branch and into
+        // main memory, without changing the existing selection.
+        auto* gii_main = new QTreeWidgetItem(tree, {ui("Main memory")});
+        gii_main->setData(0, Qt::UserRole + 1, QStringLiteral("@ram"));
+        new QTreeWidgetItem(gii_main, {QStringLiteral("PROGRAM")});
+        auto* branch = tree->topLevelItem(0)->child(0);
+        tree->scrollToItem(gii_main);
+        app.processEvents();
+        const auto drag_point = tree->visualItemRect(branch).center();
+        const auto target = tree->visualItemRect(gii_main);
+        const auto initial_row = tree->viewport()->grab(target).toImage();
+        QMimeData gii_file;
+        gii_file.setUrls({QUrl::fromLocalFile(QCoreApplication::applicationFilePath())});
+        QDragEnterEvent enter_branch(drag_point, Qt::CopyAction, &gii_file, Qt::LeftButton,
+                                     Qt::NoModifier);
+        QApplication::sendEvent(tree->viewport(), &enter_branch);
+        QDragMoveEvent into_main(target.center(), Qt::CopyAction, &gii_file, Qt::LeftButton,
+                                 Qt::NoModifier);
+        QApplication::sendEvent(tree->viewport(), &into_main);
+        require(enter_branch.isAccepted() && into_main.isAccepted() && branch->isSelected() &&
+                    !gii_main->isSelected() &&
+                    tree->viewport()->grab(target).toImage() != initial_row,
+                "GII main memory native drag highlight after an unavailable branch");
+        QTimer::singleShot(950, &events, &QEventLoop::quit);
+        events.exec();
+        require(gii_main->isExpanded() && branch->isSelected(), "GII main memory drag expansion");
+        QDragLeaveEvent leave_gii;
+        QApplication::sendEvent(tree->viewport(), &leave_gii);
         tree->clear();
         const std::array<UsbEntry, 3> entries{
             {{"EMPTY", "", 0}, {"DATA", "", 0}, {"DATA", "ONE.G1L", 777}}};
@@ -6312,7 +6274,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 require(dialog && dialog->objectName() == QStringLiteral("preferences-dialog"),
                         "Unified preferences dialog");
                 auto* nav = dialog->findChild<QListWidget*>("preferences-navigation");
-                require(nav && nav->count() == 6 &&
+                require(nav && nav->count() == 5 &&
                             !dialog->windowTitle().endsWith(QChar(0x2026)) &&
                             !dialog->windowTitle().endsWith(QStringLiteral("...")) &&
                             !dialog->findChild<QTableWidget*>("bindings-table"),
@@ -6325,7 +6287,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 for (const char* button_id :
                      {"preferences-manage-layouts", "preferences-manage-skins",
                       "preferences-manage-lcd", "preferences-manage-hotkeys",
-                      "manage-editor-casio-basic", "manage-editor-e98-basic",
+                      "manage-editor-casio-basic", "manage-editor-lua",
                       "manage-editor-casio-python"}) {
                     auto* manager_button = dialog->findChild<QPushButton*>(button_id);
                     require(manager_button && manager_button->text().isEmpty() &&
@@ -6358,7 +6320,9 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                             dialog->findChild<QWidget*>("scaling-section") &&
                             dialog->findChild<QComboBox*>("preferences-layout") && kind && speed &&
                             dialog->findChild<QCheckBox*>("preferences-auto-refresh") &&
-                            dialog->findChild<QCheckBox*>("macro-skin-keys") &&
+                            dialog->findChild<QCheckBox*>("disable-script-keys") &&
+                            dialog->findChild<QLineEdit*>("editor-external-executable") &&
+                            dialog->findChild<QLineEdit*>("editor-external-arguments") &&
                             dialog->findChild<QComboBox*>("preferences-lcd-colors") &&
                             dialog->findChild<QComboBox*>("preferences-skin"),
                         "Menu and toolbar choices in preferences");
@@ -6366,23 +6330,26 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 auto* scale = dialog->findChild<QSpinBox*>("preferences-gif-scale");
                 auto* shortcuts = dialog->findChild<QComboBox*>("preferences-hotkeys");
                 auto* manage = dialog->findChild<QPushButton*>("preferences-manage-hotkeys");
-                require(nav->item(3)->text() == ui("Keyboard and recording") &&
-                            nav->item(4)->text() == ui("Storage") && fps && scale && shortcuts &&
+                require(nav->item(3)->text() == ui("Workspace") &&
+                            nav->item(4)->text() == ui("Editor") && fps && scale && shortcuts &&
                             manage && manage->isEnabled(),
                         "Recording and shortcut pages");
                 for (int i = 0; i < nav->count(); ++i) {
                     nav->setCurrentRow(i);
                     QApplication::processEvents();
                     require(nav->currentRow() == i, "Preference navigation");
-                    require(fps->isVisible() == (i == 3) && scale->isVisible() == (i == 3),
-                            "GIF settings live only under Keyboard and recording");
+                    require(!nav->item(i)->icon().isNull(), "Preferences sidebar icons");
+                    require(fps->isVisible() == (i == 0) && scale->isVisible() == (i == 0),
+                            "GIF output settings under General");
                     require(shortcuts->isVisible() == (i == 3) && manage->isVisible() == (i == 3),
-                            "Shortcut selector and manager are together on Keyboard");
+                            "Shortcut selector and manager are together in Workspace");
                     auto* order = dialog->findChild<QListWidget*>("status-order");
-                    require(order && order->isVisible() == (i == 0), "Status order under General");
+                    require(order && order->isVisible() == (i == 3), "Status order in Workspace");
                     require(kind->isVisible() == (i == 1) && speed->isVisible() == (i == 1),
                             "Power and speed under Emulation");
-                    if (i == 0) {
+                    if (i == 3) {
+                        require(shortcuts->height() == manage->height(),
+                                "Shortcut manager matches the choice height");
                         auto* split = dialog->findChild<QCheckBox*>("preferences-split");
                         auto* lcd_angle = dialog->findChild<QComboBox*>("preferences-rotation-1");
                         auto* key_angle = dialog->findChild<QComboBox*>("preferences-rotation-2");
@@ -6419,6 +6386,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                                 "Scaling section fits the initial Preferences size");
                     }
                     if (i == 2) {
+                        require(skin->height() ==
+                                        dialog->findChild<QPushButton*>("preferences-manage-skins")
+                                            ->height() &&
+                                    scheme->height() ==
+                                        dialog->findChild<QPushButton*>("preferences-manage-lcd")
+                                            ->height(),
+                                "One- and two-line manager button sizes");
                         auto* glyphs = dialog->findChild<QWidget*>("scaling-glyphs-1");
                         const auto saved = pixels::filter();
                         filter_picker->setCurrentIndex(int(pixels::Filter::nearest));
@@ -6427,6 +6401,20 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         require(raw != glyphs->grab().toImage() && pixels::filter() == saved,
                                 "Staged glyph filter preview");
                         filter_picker->setCurrentIndex(int(saved));
+                    }
+                    if (i == 4) {
+                        auto* path = dialog->findChild<QLineEdit*>("editor-external-executable");
+                        auto* browse = dialog->findChild<QPushButton*>("editor-external-browse");
+                        auto* row = dialog->findChild<QDialogButtonBox*>();
+                        const auto saved = path->text();
+                        path->setText(QStringLiteral("nonexistent-emu98-editor-command"));
+                        require(path->isVisible() && browse && browse->height() == path->height() &&
+                                    row && !row->button(QDialogButtonBox::Ok)->isEnabled(),
+                                "Unavailable external editor cannot be applied");
+                        path->setText(QCoreApplication::applicationFilePath());
+                        require(row->button(QDialogButtonBox::Ok)->isEnabled(),
+                                "Executable editor command is accepted");
+                        path->setText(saved);
                     }
                     if (order->isVisible() && order->count()) {
                         auto* item = order->item(0);
@@ -6475,7 +6463,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     dialog->findChild<QPushButton*>(button_id)->click();
                     require(opened, "Open the resource manager from Preferences");
                 };
-                nav->setCurrentRow(0);
+                nav->setCurrentRow(3);
                 open_manager("preferences-manage-layouts", "layout-manager");
                 nav->setCurrentRow(2);
                 open_manager("preferences-manage-skins", "skin-manager");

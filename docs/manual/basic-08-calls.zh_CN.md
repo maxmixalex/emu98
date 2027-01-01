@@ -12,17 +12,17 @@ exit ::= "Return" | "Stop"
 例如，将以下两行保存为 `DIST`。输入约定为 X 和 Y，输出 D 是点到原点的距离。
 
 ```basic
-(X²+Y²)^(1÷2)→D
+(X²+Y²)^(1÷2)->D
 Return
 ```
 
 将调用方保存为另一程序。两次调用共用 D，因此第一次的结果要先移到 T 中。
 
 ```basic
-3→X:4→Y
+3->X:4->Y
 Prog "DIST"
-D→T
-5→X:12→Y
+D->T
+5->X:12->Y
 Prog "DIST"
 D-T◢
 ```

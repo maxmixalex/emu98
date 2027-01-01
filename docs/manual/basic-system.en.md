@@ -5,10 +5,10 @@
 To solve `2x+y=7` and `x-y=2`, put the coefficients of each equation in a row and keep the constants in a separate column. `Augment` joins two matrices with the same row count, appending the columns of the second to the first.
 
 ```basic
-[[2,1][1,-1]]→Mat A
-[[7][2]]→Mat B
-Augment(Mat A,Mat B)→Mat C
-Rref Mat C→Mat D
+[[2,1][1,-1]]->Mat A
+[[7][2]]->Mat B
+Augment(Mat A,Mat B)->Mat C
+Rref Mat C->Mat D
 Mat D◢
 ```
 

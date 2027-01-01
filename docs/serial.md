@@ -41,7 +41,7 @@ rejected.
 
 ## CLI research interface
 
-Use a full owned compatible flash backup and `--replay` (file or standard input).
+Use a compatible flash backup you own and enter commands on standard input with `emu98-cli ROM --stdio`.
 `serial-enable` attaches a host byte endpoint at any instruction boundary;
 `serial-disconnect` removes it. Navigate LINK > CABL > 3PIN > RECV
 using the ordinary guest key commands; `serial-status` reports the guest's
@@ -65,11 +65,11 @@ and snapshot boundaries. No ROM is included.
 ## Virtual cable between two native machines
 
 ```sh
-emu98-cli --serial-pair sender.bin receiver.bin --replay link.txt
+emu98-cli --serial-pair sender.bin receiver.bin --stdio
 ```
 
 Both inputs must be owned full compatible flash images. Both machines use timed
-NOR by default (use `--nor-compat` after the replay filename for the desktop
+NOR by default (use `--nor-compat` after `--stdio` for the desktop
 compatibility NOR model) and start with a virtual cable connected. Each is independent, even when the same
 input path is supplied. The inputs are never written. `connect` and `disconnect`
 change the wire at any instruction boundary. `wait N` advances both machines by the same modeled elapsed time, whether
@@ -88,7 +88,7 @@ FIFO overruns. The 1024-reference-cycle scheduling quantum and separate transmit
 frame delays are an approximation, not an electrical or bit-level simulation.
 
 In the native regression, both original LINK apps enter 3Pin mode while unplugged.
-After the receiver initializes SCIF, the replay connects the cable; the sender
+After the receiver initializes SCIF, the test connects the cable; the sender
 selects the test file in Storage Memory and confirms transmission while the
 receiver waits. The guest endpoints negotiate 115200 baud and exchange native
 Protocol 7 packets. An independent native USB storage readback checks both
@@ -118,7 +118,7 @@ stepping are disabled while linked; they are available again after disconnecting
 unavailable while linked. Cross-process links are not supported.
 
 `SerialRuntimeLink` runs the same lockstep pair engine as the CLI, which now uses
-the linked runtime's manual advance path for deterministic native replay. Each
+the linked runtime's manual advance path for deterministic stepping. Each
 runtime command is serialized against the shared execution worker; neither
 endpoint's autonomous scheduler can start until the cable is removed.
 Queued owner commands take precedence over paced pair slices, including on hosts
@@ -137,7 +137,7 @@ archive is not strict-MMIO-qualified; physical framing is not modeled.
 ## Physical COM/TTY transport
 
 ```sh
-emu98-cli --serial-host owned.bin --replay - --nor-compat
+emu98-cli --serial-host owned.bin --stdio --nor-compat
 ```
 
 Boot and navigate the guest using the usual `wait N` and `tap KEY` commands.
@@ -150,7 +150,7 @@ paces execution at the reference model rate, but can run slower on a busy host.
 counts. `disconnect-port` discards external queues, closes the port, restores
 its previous settings, and leaves the guest SCIF state intact. Ordinary cycle
 waits and storage listing/export are available again after disconnecting. The deterministic Agent API
-and virtual cable replay are unchanged.
+and virtual cable commands are unchanged.
 
 The native port is exclusive; it uses bounded I/O and changes settings only
 when old-format output has been submitted and the host output queue is empty.
@@ -198,7 +198,7 @@ window replacement, shutdown or I/O failure. Status shows the actual port and
 transmitted/received/dropped byte counts.
 
 The existing link acceleration preference now covers physical transports.
-CLI replay accepts `auto-accelerate on` and `auto-accelerate off`. The physical
+The serial host accepts `auto-accelerate on` and `auto-accelerate off`. The physical
 scheduler stays at nominal model rate while waiting for a real peer or draining
 guest transmission. It may run up to four times nominal (subject to the normal
 slice cap) only when bytes already received from the OS serial port await guest

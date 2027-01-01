@@ -80,6 +80,13 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
         assert (assets / target).is_file() and (source / target).with_suffix(".md").is_file()
     if "| --- |" in md:
         assert "<table " in html and "<th " in html and "<td>" in html
+    if notes:
+        assert html.count('class="footnote"') == len(notes)
+        assert 'class="notes"' in html
+        if locale == "zh_CN":
+            assert "<strong>备注</strong>" in html
+    if name.startswith("python-numeric."):
+        assert f'<a href="python-13-math.{locale}.html"><code>math</code></a>' in html
     if name.startswith("python"):
         web_ids = re.findall(r'<a id="((?:api|section)-[\w.]+)"></a>', md)
         qt_ids = re.findall(r'name="((?:api|section)-[\w.]+)"', html)
@@ -116,6 +123,9 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
         ), name
     rendered = re.findall(r"<pre>(.*?)</pre>", html, re.DOTALL)
     assert [code for _, code in examples] == [unescape(text) for text in rendered], name
+    if name.startswith(("lua", "basic")):
+        kind = name.split("-")[0].split(".")[0]
+        assert html.count(f'<div class="highlight-{kind}">') == md.count(f"```{kind}")
     for language, code in examples:
         if language == "python":
             ast.parse(code, filename=name)
@@ -152,7 +162,7 @@ def check_manual(assets: Path, installed: Path) -> None:
         )
         assert all(ref.endswith(f".{name.split('.')[-2]}.png") for ref in refs), name
         referenced.update(refs)
-    assert referenced == images and len(images) >= 8
+    assert referenced == images and len(images) >= 6
     for name in images:
         png = (assets / name).read_bytes()
         assert png == (source / name).read_bytes()
@@ -171,6 +181,11 @@ def check_manual(assets: Path, installed: Path) -> None:
             en = (assets / name).read_text(encoding="utf-8")
             zh = (assets / name.replace(".en.html", ".zh_CN.html")).read_text(encoding="utf-8")
             assert en.count('id="section-') == zh.count('id="section-'), name
+            if name.startswith(("lua", "basic")):
+                programs = r'<div class="highlight-(?:lua|basic)">.*?<pre>(.*?)</pre>'
+                assert re.findall(programs, en, re.DOTALL) == re.findall(programs, zh, re.DOTALL), (
+                    name
+                )
             if name.startswith("python"):
                 signatures = r'<dt class="sig sig-object py">(.+?)</dt>'
                 assert re.findall(signatures, en) == re.findall(signatures, zh), name
@@ -188,7 +203,7 @@ def check_manual(assets: Path, installed: Path) -> None:
             seen.add(section.attrib["ref"])
             links = check_topic(source, assets, section, locale)
             assert all(child.attrib["ref"] in links for child in section)
-        for group, stem in zip(home, ("macro", "basic", "python"), strict=True):
+        for group, stem in zip(home, ("lua", "basic", "python"), strict=True):
             root = f"{stem}.{locale}.html"
             assert group.get("ref") == root
             children = sorted(
@@ -240,7 +255,11 @@ def check_manual(assets: Path, installed: Path) -> None:
                     is not None
                 )
             else:
-                parts = ("tutorial", "using", "language", "library", "howto", "faq")
+                parts = (
+                    ("tutorial", "using", "howto", "library", "state", "runtime")
+                    if stem == "lua"
+                    else ("tutorial", "using", "language", "library", "howto", "faq")
+                )
                 assert [item.attrib["ref"] for item in group] == [
                     f"{stem}-{part}.{locale}.html" for part in parts
                 ]

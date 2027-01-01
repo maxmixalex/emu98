@@ -1,9 +1,9 @@
-# Agent API v1 (0.2 development)
+# Agent API v1
 
 The optional Python adapter uses only the Python 3.11+ standard library. The C++
 core owns every guest state. There is no duplicate emulator and no network listener.
 The native executable remains independent of Python. Use one local child per client;
-all requests are serialized. The legacy replay syntax remains supported.
+all requests are serialized.
 
 ## Launch
 
@@ -20,7 +20,7 @@ Each line is a JSON object with `id` (integer or string), `method` and optional 
 Each request receives exactly one `id`-correlated result or error, with no unsolicited
 records. `protocol.describe` returns the version and implemented methods. Requests
 are limited to 32,768 characters and native commands to 8,192 UTF-8 bytes. Unknown
-methods/fields and invalid types are rejected. The child uses a 180-second timeout for main memory and GIII storage requests. Other requests have a 30-second
+methods/fields and invalid types are rejected. The child uses a 180-second timeout for Lua, main memory and GIII storage requests. Other requests have a 30-second
 timeout. Run the service in a trusted local session.
 Host paths must be local and under the caller's authority; no shell is invoked.
 
@@ -39,6 +39,7 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `machine.run` | `cycles` (0–50,000,000); returns state at completion or breakpoint |
 | `machine.step` | one scheduler-cycle budget, including an atomic delay slot if applicable |
 | `machine.restart` | optional `cut`: unchanged/partial/complete for timed NOR |
+| `script.execute` | UTF-8 `source` string and explicit Boolean `isolated`. Returns `success`, `line`, `output` and `error`. |
 | `keyboard.tap`, `keyboard.down`, `keyboard.up` | `key` |
 | `keyboard.release_all` | no arguments |
 | `display.capture` | optional `format`: png, pbm, raw; Base64 image, dimensions |
@@ -106,6 +107,42 @@ binary PBM or raw pixels (`.raw` or `.bin`). With no extension it writes PNG.
 Native BASIC debugging is experimental; see [native BASIC statement debugger](debug-workspace.md#native-basic-statement-debugger-experimental) for firmware and token coverage. Use a bounded `machine.run` after `debug.basic.next`, `debug.basic.step_over`, `debug.basic.step_out` or `debug.basic.resume`; check `debug.basic.state` to confirm an actual native entry. No source-level execution is simulated outside the guest. `debug.basic.state` also returns `lifecycle_supported` and `completion` (null or a native PRGM exit record with reason, program, last observed source location, return code and optional native error code). A recognized exit disarms a pending step; continuous execution records the exit without stopping. Clients should check `completion` as well as `location` when waiting for a BASIC step. An armed step can remain inside an original statement (for example, a string input prompt). `pending_statement` is the last validated entry in that invocation while a step is armed, not a live stop or proof of an input prompt. Use ordinary calculator key events and bounded runs until the next actual `location` or completion. String monitoring preserves literal quote bytes and escapes unrecognized characters. Editing requires the current exact uppercase hex value, printable ASCII of identical byte length, no active link or overlapping memory freeze, and a native statement boundary if a BASIC invocation is active. It preserves record headers, allocation, terminator and padding.
 
 ## Python SDK
+
+Use `Calculator.execute_lua` to run a complete script with the same
+[host functions](manual/lua-library.en.md) as the desktop. The SDK takes
+the source string. To run a file, read it with `Path.read_text`.
+
+```python
+from pathlib import Path
+from emu98_agent import Calculator
+
+with Calculator("flash.bin", executable="build/emu98-cli") as calc:
+    calc.boot()
+    source = Path("check.lua").read_text(encoding="utf-8")
+    result = calc.execute_lua(source, isolated=True)
+    if not result["success"]:
+        raise RuntimeError(f'line {result["line"]}: {result["error"]}')
+    print(result["output"], end="")
+```
+
+Pass `isolated=False` to operate on the live session. Changes before an error
+remain in the session. With `isolated=True` they stay in a disposable fork.
+Both modes release keys held by the script at exit. For a series of
+independent observations, use the native SDK methods directly.
+
+| SDK call | Result or effect |
+| --- | --- |
+| `calc.register("r0")` | Current CPU register as an integer |
+| `calc.read_memory(address, width)` | Big-endian integer, width in bytes (1, 2 or 4) |
+| `calc.write_memory(address, value, width)` | Cache-coherent edit of mapped RAM |
+| `calc.down(key)`, `calc.up(key)` | Change a key's state |
+| `calc.tap(key)` | Queue a tap. Use `calc.run(cycles)` to advance the guest. |
+| `calc.pixel(x, y)` | Boolean LCD pixel, origin at the upper left |
+| `calc.screen_hash()` | Hexadecimal digest of the visible LCD |
+
+A Lua `tap` advances the guest as part of the operation. For timing-sensitive
+tests that start with a recorded script, prefer `execute_lua` so these
+intervals are preserved.
 
 ```python
 from emu98_agent import Calculator

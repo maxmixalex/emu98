@@ -204,7 +204,7 @@ def main() -> None:
                     expected = data[:0xFFD0] + b"EMU98SIM" + data[0xFFD8:]
                     assert unit.read_bytes() == expected.ljust(0x800000, b"\xff")
                     virtual = subprocess.run(
-                        [str(cli), str(rom), "--virtual-unit", "--replay", "-"],
+                        [str(cli), str(rom), "--virtual-unit", "--stdio"],
                         input="snapshot-base\n",
                         text=True,
                         capture_output=True,
@@ -276,7 +276,7 @@ def main() -> None:
                     struct.pack_into(">I", fixture, 0x3AFFF8, sum(fixture[0x10000:0x3AFFF8]))
                     rom.write_bytes(fixture)
                     listing = subprocess.run(
-                        [str(cli), "--research-giii", str(rom), "--replay", "-"],
+                        [str(cli), "--research-giii", str(rom), "--stdio"],
                         input="basic-scalars\n",
                         capture_output=True,
                         text=True,

@@ -22,7 +22,7 @@ prefix ::= 0x7F | 0xE5 | 0xE6 | 0xE7 | 0xF7 | 0xF9
 | `-` | `2D` | `"A-B"` |
 
 ```basic
-5→A:3→B
+5->A:3->B
 "A-B"◢
 A-B◢
 ```

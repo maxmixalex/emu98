@@ -5,10 +5,10 @@
 This program sums the first five odd numbers. Place the cursor on line four and press F9 or click beside the line number, then press F5. The editor sends the program to the calculator and starts it in PRGM. At a breakpoint the highlighted statement is about to run. Starting without breakpoints stops at the first executable statement.
 
 ```basic
-0→S
-For 1→I To 5
-2×I-1→A
-S+A→S
+0->S
+For 1->I To 5
+2×I-1->A
+S+A->S
 Next
 S◢
 ```

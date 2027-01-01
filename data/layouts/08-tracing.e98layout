@@ -19,7 +19,8 @@
             {
               "docks": [
                 "debug-trace-dock",
-                "debug-autotester-dock",
+                "script-dock",
+                "gif-dock",
                 "log-dock",
                 "debug-control-dock",
                 "disassembly-dock",
@@ -47,7 +48,8 @@
             {
               "docks": [
                 "debug-trace-dock",
-                "debug-autotester-dock",
+                "script-dock",
+                "gif-dock",
                 "log-dock"
               ],
               "size": 360
@@ -93,7 +95,8 @@
             {
               "docks": [
                 "debug-trace-dock",
-                "debug-autotester-dock",
+                "script-dock",
+                "gif-dock",
                 "log-dock"
               ],
               "size": 0
@@ -136,7 +139,8 @@
             {
               "docks": [
                 "debug-trace-dock",
-                "debug-autotester-dock"
+                "script-dock",
+                "gif-dock"
               ],
               "size": 410
             },

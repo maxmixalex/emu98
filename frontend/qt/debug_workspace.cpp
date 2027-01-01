@@ -3,7 +3,6 @@
 #include "debug_workspace.hpp"
 #include "python_project.hpp"
 #include "guest_task.hpp"
-#include "macro_script.hpp"
 #include "workbench.hpp"
 #include "localization.hpp"
 #include "emu98/disassembly.hpp"
@@ -860,51 +859,8 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     label(misc_layout, "Pending interrupts");
     irq_table_ = table(misc_layout, "debug-irq-table", {ui("Event"), ui("Priority")});
     windows_menu_->addAction(window_.log_dock_->toggleViewAction());
-    tester_ = dock("Autotester", "debug-autotester-dock");
-    auto* test_layout = page(tester_);
-    label(test_layout, "Tests run on an isolated copy of the current session.");
-    script_ = text_view(test_layout, "debug-test-script");
-    script_->setReadOnly(true);
-    script_->setPlaceholderText(QStringLiteral("e98 BASIC"));
-    auto* test_row = new QHBoxLayout;
-    test_layout->addLayout(test_row);
-    auto* open_test = button(test_row, "Open test…");
-    auto* create_test = button(test_row, "New…", "debug-new-test");
-    auto* edit_test = button(test_row, "Editor", "debug-edit-test");
-    run_test_ = button(test_row, "Run test", "debug-run-test");
-    cancel_test_ = button(test_row, "Cancel", "debug-cancel-test");
-    cancel_test_->setEnabled(false);
-    auto* result_fields = form(test_layout);
-    test_result_ = field(result_fields, "Result", "debug-test-result");
-    test_line_ = field(result_fields, "Line");
-    test_assertions_ = field(result_fields, "Assertions");
-    test_message_ = label(test_layout);
-    QObject::connect(create_test, &QPushButton::clicked, &window_, [this] {
-        window_.edit_script({}, QStringLiteral("RUN 1\nASSERT REG PC = 00000000\n"), 1, true);
-    });
-    QObject::connect(edit_test, &QPushButton::clicked, &window_, [this] {
-        window_.edit_script({}, script_->toPlainText(), std::max(1, test_line_->text().toInt()),
-                            true);
-    });
-    QObject::connect(open_test, &QPushButton::clicked, &window_, [this] {
-        const auto path =
-            QFileDialog::getOpenFileName(&window_, ui("Open test…"), file_dialog_directory(),
-                                         QStringLiteral("e98 BASIC (*.e98bas)"));
-        if (path.isEmpty())
-            return;
-        try {
-            window_.edit_script(path, macros::source(read_resource(path, macros::max_bytes)), 1,
-                                true);
-        } catch (const std::exception& e) {
-            window_.report_error(localized_error(e.what()));
-        }
-    });
-    QObject::connect(run_test_, &QPushButton::clicked, &window_,
-                     [this] { run_test(script_->toPlainText()); });
-    QObject::connect(cancel_test_, &QPushButton::clicked, &window_, [this] {
-        if (cancelled_)
-            cancelled_->store(true);
-    });
+    window_.build_script_panel(dock("Lua scripts", "script-dock"));
+    windows_menu_->addAction(window_.gif_dock_->toggleViewAction());
     windows_menu_->addSeparator();
     auto* memory = caption(windows_menu_->addAction(QString{}), "Add memory view");
     memory->setObjectName(QStringLiteral("debug-add-memory"));
@@ -918,10 +874,6 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
 }
 DebugWorkspace::~DebugWorkspace() {
     timer_.stop();
-    if (cancelled_)
-        cancelled_->store(true);
-    if (test_)
-        test_->wait();
     // Destroy dynamic views while callbacks and the registry are still alive.
     while (!extra_.empty()) {
         auto* panel = extra_.back();
@@ -952,9 +904,6 @@ void DebugWorkspace::update_available() {
     update_variable_actions();
     update_array_actions();
     update_string_actions();
-    run_test_->setEnabled(ready && !test_ && !window_.serial_connected() &&
-                          !script_->document()->isEmpty());
-    cancel_test_->setEnabled(test_.has_value());
     capture_instructions_->setEnabled(ready && !window_.serial_connected());
     capture_ports_->setEnabled(ready && !window_.serial_connected());
     capture_calls_->setEnabled(ready && !window_.serial_connected());
@@ -1776,7 +1725,7 @@ void DebugWorkspace::edit_string() {
                                text,
                                [](QChar ch) { return ch.unicode() >= 32 && ch.unicode() <= 126; })
                        ? QString{}
-                       : ui("Same-length printable ASCII (%1 bytes)").arg(entry.bytes);
+                       : ui("Enter exactly %1 printable ASCII characters.").arg(entry.bytes);
         },
         {}, InputKind::literal);
     if (!ok)
@@ -1942,17 +1891,20 @@ void DebugWorkspace::edit_port() {
             return;
         const auto& port = ports[std::size_t(row)];
         bool ok = false;
-        const auto value =
-            input_name(&window_, ui("Edit selected port…"), QString::fromStdString(port.name),
-                       hx(port.value, int(port.width * 2)), &ok, [&](const QString& text) {
-                           try {
-                               if ((u64(address_of(text)) >> (port.width * 8)) != 0)
-                                   return ui("Invalid port value");
-                           } catch (const std::exception& e) {
-                               return localized_error(e.what());
-                           }
-                           return QString{};
-                       });
+        const auto value = input_name(
+            &window_, ui("Edit selected port…"), QString::fromStdString(port.name),
+            hx(port.value, int(port.width * 2)), &ok,
+            [&](const QString& text) {
+                try {
+                    if ((u64(address_of(text)) >> (port.width * 8)) != 0)
+                        return ui("Enter a hexadecimal value from 0 to %1.")
+                            .arg(hx(u32((u64{1} << (port.width * 8)) - 1), int(port.width * 2)));
+                } catch (const std::exception& e) {
+                    return localized_error(e.what());
+                }
+                return QString{};
+            },
+            {}, InputKind::literal);
         if (!ok)
             return;
         const auto number = address_of(value);
@@ -2016,107 +1968,12 @@ void DebugWorkspace::set_trace() {
     });
     refresh();
 }
-void DebugWorkspace::run_test(const QString& source) {
-    if (!available() || test_ || window_.serial_connected()) {
-        window_.report_error(ui("Test unavailable"));
-        return;
-    }
-    tester_->show();
-    tester_->raise();
-    script_->setPlainText(source);
-    test_line_->setText(QStringLiteral("-"));
-    test_assertions_->setText(QStringLiteral("-"));
-    try {
-        auto program = macros::compile(source, {}, nullptr, false);
-        // Fork on the machine's owner thread. The user's original run state is untouched.
-        auto copy = window_.runtime_.call([](Session& session) {
-            if (session.machine().serial_attached() ||
-                (session.machine().usb() && session.machine().usb()->attached()))
-                throw Fault("Disconnect communication links before running an isolated test");
-            return session.fork();
-        });
-        cancelled_ = std::make_shared<std::atomic_bool>(false);
-        test_.emplace(std::async(std::launch::async, [copy = std::move(copy),
-                                                      program = std::move(program),
-                                                      flag = cancelled_]() mutable {
-            macros::Cursor cursor;
-            const auto next = [&](const Machine& machine) -> std::optional<TestStep> {
-                const auto& p = machine.profile;
-                const auto series = p.id == giii_sh4a_research.id                           ? "GIII"
-                                    : p.id == fx_sh3_boot.id || p.id == fx_sh3_slim_boot.id ? "G"
-                                                                                            : "GII";
-                const auto step =
-                    cursor.next(program, {machine.lcd_display_enabled() && !machine.deep_standby(),
-                                          QString::fromLatin1(series)});
-                if (!step)
-                    return {};
-                using Op = TestStep::Op;
-                TestStep out{Op::wait, unsigned(step->line), u64(step->milliseconds)};
-                const auto& args = step->keys;
-                if (step->op == macros::Op::test) {
-                    const auto& op = args.front();
-                    if (op == "RUN") {
-                        out.op = Op::run;
-                        out.amount = args.at(1).toULongLong();
-                    } else {
-                        out.op = op == "DOWN"  ? Op::down
-                                 : op == "UP"  ? Op::up
-                                 : op == "REG" ? Op::reg
-                                 : op == "MEM" ? Op::memory
-                                               : Op::lcd;
-                        for (qsizetype i = 1; i < args.size(); ++i)
-                            out.operands.push_back(args.at(i).toStdString());
-                    }
-                } else {
-                    out.op = step->op == macros::Op::tap    ? Op::tap
-                             : step->op == macros::Op::hold ? Op::hold
-                                                            : Op::wait;
-                    for (const auto& key : args)
-                        out.operands.push_back(key.toStdString());
-                }
-                return out;
-            };
-            return run_debug_test(std::move(copy), next, [flag] { return flag->load(); });
-        }));
-        test_result_->setText(ui("Running"));
-        test_line_->setText(QStringLiteral("-"));
-        test_assertions_->setText(QStringLiteral("-"));
-        test_message_->clear();
-        update_available();
-    } catch (const std::exception& error) {
-        test_result_->setText(ui("Failed"));
-        test_message_->setText(localized_error(error.what()));
-    }
-}
 // The display tick observes runtime stop transitions before the slower
 // inspector timer. Refresh visible inspectors at the same stop.
 void DebugWorkspace::refresh_on_stop() {
     refresh();
 }
 void DebugWorkspace::refresh() {
-    using namespace std::chrono_literals;
-    if (test_ && test_->wait_for(0ms) == std::future_status::ready) {
-        try {
-            const auto result = test_->get();
-            test_result_->setText(result.passed      ? ui("Passed")
-                                  : result.cancelled ? ui("Cancelled")
-                                                     : ui("Failed"));
-            test_line_->setText(dec(result.line));
-            test_assertions_->setText(dec(result.assertions));
-            auto message = localized_error(result.message.c_str());
-            if (!result.expected.empty())
-                message += QLatin1Char('\n') + ui("Expected %1, got %2")
-                                                   .arg(QString::fromStdString(result.expected),
-                                                        QString::fromStdString(result.actual));
-            test_message_->setText(message);
-        } catch (const std::exception& error) {
-            test_result_->setText(ui("Failed"));
-            test_message_->setText(localized_error(error.what()));
-        }
-        test_.reset();
-        cancelled_.reset();
-        update_available();
-    }
     if (!available())
         return;
     const auto observed = window_.observation();

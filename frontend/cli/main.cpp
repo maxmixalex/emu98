@@ -1,3 +1,4 @@
+#include "emu98/automation.hpp"
 #include "emu98/session.hpp"
 #include "emu98/bfile.hpp"
 #include "emu98/rom_capture.hpp"
@@ -249,7 +250,7 @@ std::string json_string(std::string_view s) {
         if (c == '"' || c == '\\')
             o << '\\' << char(c);
         else if (c < 32)
-            o << '?';
+            o << "\\u00" << "0123456789abcdef"[c >> 4] << "0123456789abcdef"[c & 15];
         else
             o << char(c);
     }
@@ -328,6 +329,24 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
         << (identity.os_version.empty() ? "null" : json_string(identity.os_version))
         << ",\"exact_reference\":" << (identity.exact_reference ? "true" : "false") << "}\n";
 }
+ScriptResult lua_file(Session& session, const std::string& path, bool isolated) {
+    if (std::filesystem::path(path).extension() != ".lua")
+        throw Fault("Expected a .lua file");
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file || file.tellg() < 0 || file.tellg() > std::streamoff(script_size_limit))
+        throw Fault("Cannot read Lua source (maximum 1 MiB)");
+    std::string source(std::size_t(file.tellg()), '\0');
+    file.seekg(0);
+    if (!file.read(source.data(), std::streamsize(source.size())))
+        throw Fault("Lua read failed");
+    return execute_lua(session, source, isolated);
+}
+void run_file(Session& session, const std::string& path, bool isolated) {
+    const auto r = lua_file(session, path, isolated);
+    std::cout << r.output;
+    if (!r.success)
+        throw Fault(r.error);
+}
 void command(Session& session, const std::string& line, std::ostream& out = std::cout) {
     auto& m = session.machine();
     std::istringstream in(line);
@@ -353,16 +372,44 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     else if (cmd == "wait" || cmd == "step") {
         if (!(in >> a))
             throw Fault("cycle count required");
-        m.run(num(a));
+        Automation::run(session, num(a));
     } else if (cmd == "tap" || cmd == "down" || cmd == "up") {
         if (!(in >> a))
             throw Fault("key required");
-        m.key(a, cmd);
+        Automation::key(session, a, cmd);
+    } else if (cmd == "lua") {
+        if (!(in >> a) || (a != "current" && a != "isolated"))
+            throw Fault("Select current or isolated");
+        const auto r = lua_file(session, "script.lua", a == "isolated");
+        out << "{\"success\":" << (r.success ? "true" : "false")
+            << ",\"output\":" << json_string(r.output) << ",\"error\":" << json_string(r.error)
+            << ",\"line\":" << r.line << "}";
+    } else if (cmd == "register") {
+        if (!(in >> a))
+            throw Fault("Missing register");
+        out << Automation::reg(session, a);
+    } else if (cmd == "screen-hash")
+        out << json_string(Automation::screen_hash(session));
+    else if (cmd == "pixel") {
+        if (!(in >> a >> b))
+            throw Fault("Missing coordinates");
+        out << (Automation::pixel(session, address(a), address(b)) ? "true" : "false");
+    } else if (cmd == "read" || cmd == "write") {
+        if (!(in >> a >> b))
+            throw Fault("Missing address or width");
+        if (cmd == "read")
+            out << Automation::read(session, address(a), address(b));
+        else {
+            std::string value;
+            if (!(in >> value))
+                throw Fault("Missing value");
+            Automation::write(session, address(a), address(b), address(value));
+        }
     } else if (cmd == "exit-exam") {
         session.exit_examination_mode();
         return;
     } else if (cmd == "release-all")
-        m.key("", "release-all");
+        Automation::key(session, "", "release-all");
     else if (cmd == "frame" || cmd == "shot") {
         if (!(in >> a))
             throw Fault("output path required");
@@ -989,7 +1036,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     } else
         throw Fault("unknown command: " + cmd);
 }
-// Deliberately separate from the stable single-machine replay and Agent API.
+// Deliberately separate from the stable single-machine transport and Agent API.
 Session serial_endpoint(const std::string& path, bool timed) {
     const auto image = load_flash(path);
     if (matches_profile(image, giii_sh4a_research)) {
@@ -1002,27 +1049,20 @@ Session serial_endpoint(const std::string& path, bool timed) {
                             timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
 }
 void serial_pair_session(const std::string& left_path, const std::string& right_path,
-                         const std::string& script, bool timed = true) {
+                         bool timed = true) {
     SessionRuntime left(serial_endpoint(left_path, timed)),
         right(serial_endpoint(right_path, timed));
     auto cable = std::make_unique<SerialRuntimeLink>(left, right);
     std::optional<SerialPairClock> unplugged_clock;
-    std::ifstream file;
-    std::istream* input = &std::cin;
-    if (script != "-") {
-        file.open(script);
-        if (!file)
-            throw Fault("Serial pair replay open failed");
-        input = &file;
-    }
+
     constexpr std::array<std::string_view, 14> allowed{
         "basic-scalars",  "tap",           "down",  "up",   "release-all", "status",
         "profile",        "serial-status", "frame", "shot", "flash-save",  "storage-list",
         "storage-export", "basic-programs"};
     std::string line;
-    while (std::getline(*input, line)) {
+    while (std::getline(std::cin, line)) {
         if (line.size() > 8192)
-            throw Fault("Serial pair replay line too long");
+            throw Fault("Serial pair transport line too long");
         std::istringstream in(line);
         std::string side, cmd, rest;
         if (!(in >> side) || side.starts_with('#'))
@@ -1077,27 +1117,20 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
     const auto status = [](Session& session) { return session.machine().status_json(); };
     std::cout << "{\"left\":" << left.call(status) << ",\"right\":" << right.call(status) << "}\n";
 }
-// Physical I/O is intentionally separate from deterministic replays and agents.
-void serial_host_session(const std::string& rom, const std::string& script, bool timed) {
+// Physical I/O is intentionally separate from deterministic transports and agents.
+void serial_host_session(const std::string& rom, bool timed) {
     using namespace std::chrono_literals;
     auto session = serial_endpoint(rom, timed);
     std::unique_ptr<HostSerialLink> link;
     bool accelerate = false;
-    std::ifstream file;
-    std::istream* input = &std::cin;
-    if (script != "-") {
-        file.open(script);
-        if (!file)
-            throw Fault("Physical serial replay open failed");
-        input = &file;
-    }
+
     constexpr std::array<std::string_view, 12> allowed{
         "tap",           "down",  "up",   "release-all", "status",       "profile",
         "serial-status", "frame", "shot", "flash-save",  "storage-list", "storage-export"};
     std::string line;
-    while (std::getline(*input, line)) {
+    while (std::getline(std::cin, line)) {
         if (line.size() > 8192)
-            throw Fault("Physical serial replay line too long");
+            throw Fault("Physical serial transport line too long");
         std::istringstream in(line);
         std::string cmd, argument, extra;
         if (!(in >> cmd) || cmd.starts_with('#'))
@@ -1171,7 +1204,13 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 74> commands{"status",
+    constexpr std::array<std::string_view, 80> commands{"status",
+                                                        "lua",
+                                                        "register",
+                                                        "screen-hash",
+                                                        "pixel",
+                                                        "read",
+                                                        "write",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -1397,23 +1436,22 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
-            if ((argc != 6 && argc != 7) || std::string_view(argv[4]) != "--replay" ||
-                (argc == 7 && std::string_view(argv[6]) != "--nor-compat"))
-                throw Fault(
-                    "usage: emu98-cli --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]");
-            serial_pair_session(argv[2], argv[3], argv[5], argc == 6);
+            if ((argc != 5 && argc != 6) || std::string_view(argv[4]) != "--stdio" ||
+                (argc == 6 && std::string_view(argv[5]) != "--nor-compat"))
+                throw Fault("usage: emu98-cli --serial-pair LEFT RIGHT --stdio [--nor-compat]");
+            serial_pair_session(argv[2], argv[3], argc == 5);
             return 0;
         }
         if (argc >= 2 && std::string_view(argv[1]) == "--serial-host") {
-            if ((argc != 5 && argc != 6) || std::string_view(argv[3]) != "--replay" ||
-                (argc == 6 && std::string_view(argv[5]) != "--nor-compat"))
-                throw Fault("usage: emu98-cli --serial-host ROM --replay FILE|- [--nor-compat]");
-            serial_host_session(argv[2], argv[4], argc == 5);
+            if ((argc != 4 && argc != 5) || std::string_view(argv[3]) != "--stdio" ||
+                (argc == 5 && std::string_view(argv[4]) != "--nor-compat"))
+                throw Fault("usage: emu98-cli --serial-host ROM --stdio [--nor-compat]");
+            serial_host_session(argv[2], argc == 4);
             return 0;
         }
         if (argc < 2 || std::string_view(argv[1]) == "--help") {
             std::cerr
-                << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
+                << "usage: emu98-cli ROM [--cycles N] [--lua FILE.lua [--isolated]] [--frame FILE] "
                    "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
                    "[--nor-erase-cycles N] [--sd IMAGE|--sd-rw IMAGE|--sd-file IMAGE|--sd-file-ro "
                    "IMAGE|--sd-new|--sd-create-mib N|--sd-empty] "
@@ -1425,7 +1463,8 @@ int main(int argc, char** argv) {
                    "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
                    "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|--msc-export GUEST "
                    "HOST|"
-                   "--msc-mount [FILE.vhd]|--msc-mount-manual [FILE.vhd]|--replay FILE|-]...\n"
+                   "--msc-mount [FILE.vhd]|--msc-mount-manual [FILE.vhd]|--lua FILE.lua "
+                   "[--isolated]]...\n"
                    "Captured USB disk: --msc-list IMAGE | --msc-get IMAGE GUEST OUTPUT\n"
                    "GIII also supports --agent-session as the sole operation. "
                    "Explicit board options: --research-graph35e2, --research-fx9750giii or "
@@ -1435,17 +1474,17 @@ int main(int argc, char** argv) {
                    "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
                    "Offline SD files: --sd-edit IMAGE import HOST GUEST | mkdir GUEST | rename "
                    "GUEST NAME | delete GUEST\n"
-                   "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
-                   "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
-                   "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
-                   "Main memory replay: main-list | main-import [--skip|--replace] FILE ... | "
+                   "SD transport: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
+                   "Experimental: --serial-pair LEFT RIGHT --stdio [--nor-compat]\n"
+                   "Physical serial: --serial-host ROM --stdio [--nor-compat]\n"
+                   "Main memory transport: main-list | main-import [--skip|--replace] FILE ... | "
                    "main-export CATEGORY "
                    "NAME OUTPUT\n"
                    "Watchpoints: watch-add ADDRESS LENGTH read|write|access | watch-list | "
                    "watch-remove INDEX | watch-clear | watch-resume\n"
                    "Replay: snapshot-save PATH | snapshot-replace PATH | snapshot-load PATH | "
                    "snapshot-base\n"
-                   "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
+                   "SCIF transport: serial-enable | serial-disconnect | serial-rx HEX | "
                    "serial-tx | serial-status\n";
             return argc < 2 ? 2 : 0;
         }
@@ -1497,8 +1536,20 @@ int main(int argc, char** argv) {
                 agent_session(session);
                 return 0;
             }
+            const bool isolated =
+                std::find(argv + first, argv + argc, std::string_view("--isolated")) != argv + argc;
             for (int i = first; i < argc; ++i) {
                 const std::string_view op = argv[i];
+                if (op == "--isolated")
+                    continue;
+                if (op == "--stdio") {
+                    std::string line;
+                    while (std::getline(std::cin, line)) {
+                        command(session, line);
+                        std::cout.flush();
+                    }
+                    continue;
+                }
                 if (op == "--restart") {
                     session.restart();
                     continue;
@@ -1544,20 +1595,8 @@ int main(int argc, char** argv) {
                         SdEdit::import_file, sd_path(argv[++i]), {}, std::move(bytes), {}};
                     session.edit_giii_usb_storage(std::span(&request, 1));
 
-                } else if (op == "--replay") {
-                    std::ifstream file;
-                    std::istream* input = &std::cin;
-                    if (std::string_view(argv[i]) != "-") {
-                        file.open(argv[i]);
-                        if (!file)
-                            throw Fault("replay open failed");
-                        input = &file;
-                    }
-                    std::string line;
-                    while (std::getline(*input, line)) {
-                        command(session, line);
-                        std::cout.flush();
-                    }
+                } else if (op == "--lua") {
+                    run_file(session, argv[i], isolated);
                 } else
                     throw Fault("Unknown GIII research option");
             }
@@ -1566,14 +1605,18 @@ int main(int argc, char** argv) {
         }
         std::string script, frame, sd_path, model;
         bool sd_empty = false, sd_writable = false, sd_new = false, agent = false;
-        bool sd_file = false;
+        bool sd_file = false, isolated = false, transport = false;
         std::vector<StorageFile> imports;
         u64 cycles = 0, sd_create_mib = 0;
         bool strict = false, recovery = false, bfile = false;
         std::optional<NorProfile> nor;
         for (int i = 2; i < argc; ++i) {
             std::string a = argv[i];
-            if (a == "--agent-session")
+            if (a == "--stdio")
+                transport = true;
+            else if (a == "--isolated")
+                isolated = true;
+            else if (a == "--agent-session")
                 agent = true;
             else if (a == "--strict-mmio")
                 strict = true;
@@ -1598,7 +1641,7 @@ int main(int argc, char** argv) {
                     model = v;
                 else if (a == "--cycles")
                     cycles = num(v);
-                else if (a == "--replay")
+                else if (a == "--lua")
                     script = v;
                 else if (a == "--frame")
                     frame = v;
@@ -1627,8 +1670,10 @@ int main(int argc, char** argv) {
                     throw Fault("unknown option: " + a);
             }
         }
-        if (agent && (!script.empty() || !frame.empty() || cycles != 0))
-            throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
+        if ((isolated && script.empty()) || (transport && !script.empty()))
+            throw Fault("Choose one scripting mode");
+        if (agent && (transport || !script.empty() || !frame.empty() || cycles != 0))
+            throw Fault("Agent mode cannot combine transport, initial cycles or frame output");
         if (baseline.size() == giii_sh4a_research.flash_bytes || model == giii_sh4a_research.id)
             throw Fault("GIII image: use --identify ROM to inspect it or --research-giii ROM to "
                         "start a supported board");
@@ -1683,17 +1728,11 @@ int main(int argc, char** argv) {
         try {
             auto start = std::chrono::steady_clock::now();
             session.run(cycles);
-            if (!script.empty()) {
-                std::ifstream file;
-                std::istream* in = &std::cin;
-                if (script != "-") {
-                    file.open(script);
-                    if (!file)
-                        throw Fault("replay open failed");
-                    in = &file;
-                }
+            if (!script.empty())
+                run_file(session, script, isolated);
+            if (transport) {
                 std::string line;
-                while (std::getline(*in, line)) {
+                while (std::getline(std::cin, line)) {
                     command(session, line);
                     std::cout.flush();
                 }

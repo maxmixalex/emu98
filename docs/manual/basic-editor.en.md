@@ -6,8 +6,8 @@ The program editor converts text to tokens understood by the calculator. For exa
 
 | Computer keyboard | Meaning in an expression |
 | --- | --- |
-| `->` | `→` |
-| `=>` | `⇒` |
+| `->` | `->` |
+| `=>` | `=>` |
 | `<=`　`>=` | `≤`　`≥` |
 | `!=`　`<>` | `≠` |
 | `*`　`/`　`^` | Multiplication, division, exponentiation |

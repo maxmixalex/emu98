@@ -2,17 +2,17 @@
 
 The three modules work in pixel, turtle and data coordinates, respectively. A square with side length 16 need not look the same in all three. A pixel drawing spans 16 pixel intervals per side. The turtle advances 16 units. In a data plot the length of one unit depends on the current axis scale.
 
-- [Pixel graphics (casioplot)](python-14-plot.en.md)
+- [casioplot - Pixel graphics](python-14-plot.en.md)
   - [Coordinates and colors](python-14-plot.en.md#section-1)
   - [Drawing functions](python-14-plot.en.md#section-2)
-  - [Visible area of a rectangle](python-14-plot.en.md#section-3)
+  - [Example - Visible area of a rectangle](python-14-plot.en.md#section-3)
   - [Common questions](python-14-plot.en.md#section-4)
 - [turtle - Turtle graphics](python-15-graph.en.md)
   - [Tutorial](python-15-graph.en.md#section-1)
   - [Motion and heading](python-15-graph.en.md#section-2)
   - [Pen and appearance](python-15-graph.en.md#section-3)
-  - [Drawing separate paths](python-15-graph.en.md#section-4)
-- [Plotting data (matplotlib.pyplot)](python-15-pyplot.en.md)
+  - [Example - Drawing separate paths](python-15-graph.en.md#section-4)
+- [matplotlib.pyplot - Plotting data](python-15-pyplot.en.md)
   - [Data series](python-15-pyplot.en.md#section-1)
   - [Axes, annotations and display](python-15-pyplot.en.md#section-2)
 
@@ -22,15 +22,15 @@ The three modules work in pixel, turtle and data coordinates, respectively. A sq
 
 | Interface | Drawing model | Example use |
 | --- | --- | --- |
-| `casioplot` | Pixel column, row and color | Raster images and exact pixel locations |
-| `turtle` | Current position, heading and pen | Polygons and geometric constructions |
-| `matplotlib.pyplot` | Data coordinates, axes and series | Lines, scatter plots and distributions |
+| [`casioplot`](python-14-plot.en.md) | Pixel column, row and color | Raster images and exact pixel locations |
+| [`turtle`](python-15-graph.en.md) | Current position, heading and pen | Polygons and geometric constructions |
+| [`matplotlib.pyplot`](python-15-pyplot.en.md) | Data coordinates, axes and series | Lines, scatter plots and distributions |
 
-Screen rows increase downwards. Mathematical coordinates usually increase upwards. Supply [converted coordinates](python-transform.en.md) to `casioplot` and the original data to `pyplot`.
+Screen rows increase downwards. Mathematical coordinates usually increase upwards. Supply [converted coordinates](python-transform.en.md) to [`casioplot`](python-14-plot.en.md) and the original data to `pyplot`.
 
-The point `(3, 4)` has a different meaning in each interface. In `casioplot` it selects the fourth column and fifth row of the drawing buffer. A turtle at the origin can reach it by moving three units to the right and four units up. A point on a set of axes needs the current viewing limits before its screen location can be determined.
+The point `(3, 4)` has a different meaning in each interface. In [`casioplot`](python-14-plot.en.md) it selects the fourth column and fifth row of the drawing buffer. A turtle at the origin can reach it by moving three units to the right and four units up. A point on a set of axes needs the current viewing limits before its screen location can be determined.
 
-| Quantity | `casioplot` | `turtle` | `matplotlib.pyplot` |
+| Quantity | [`casioplot`](python-14-plot.en.md) | [`turtle`](python-15-graph.en.md) | [`matplotlib.pyplot`](python-15-pyplot.en.md) |
 | --- | --- | --- | --- |
 | Origin | Upper left pixel | Initial turtle position | Defined by axis bounds |
 | Positive y | Down | Up | Up for increasing axis limits |
@@ -40,7 +40,7 @@ The point `(3, 4)` has a different meaning in each interface. In `casioplot` it 
 
 ## Graphics buffer
 
-`casioplot` keeps the drawing in memory. Use `get_pixel` to read pixels from the drawing buffer before displaying it with `show_screen`. Call `clear_screen` to erase the previous drawing. See [module availability](python-versions.en.md) for `turtle` and `matplotlib.pyplot`.
+[`casioplot`](python-14-plot.en.md) keeps the drawing in memory. Use `get_pixel` to read pixels from the drawing buffer before displaying it with `show_screen`. Call `clear_screen` to erase the previous drawing. See [module availability](python-versions.en.md) for [`turtle`](python-15-graph.en.md) and [`matplotlib.pyplot`](python-15-pyplot.en.md).
 
 Consider a cross centered at `(64, 32)`. Each stroke covers nine pixels. The intersection belongs to both strokes, so the black region contains 17 pixels.
 

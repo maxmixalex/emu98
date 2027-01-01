@@ -427,7 +427,7 @@ on the resulting snapshot.
 The legacy `--research-giii ROM` entry is equivalent to opening the ROM
 directly. Existing explicit board options remain
 available and still reject mismatches. The normal GII/SH3 ROM admission is
-unchanged. Ordered `--replay FILE` and exclusive `--agent-session` use the
+unchanged. Ordered `--lua FILE.lua [--isolated]` and exclusive `--agent-session` use the
 shared CLI/session implementation, including native key input, CPU and memory
 inspection, breakpoints, LCD capture, restart and v14 snapshots.
 

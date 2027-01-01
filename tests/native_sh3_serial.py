@@ -36,7 +36,7 @@ def test(executable: Path, rom: Path, size: int) -> None:
         for key in ("F6", "EXE", "MENU"):
             initial.extend((f"tap {key}", "wait 15000000"))
         initialized = run(
-            ["archive.bin", "--strict-mmio", "--replay", "-"],
+            ["archive.bin", "--strict-mmio", "--stdio"],
             [*initial, "flash-save clean.bin"],
         )[-1]
         assert initialized["illegal"] == initialized["exceptions"] == 0
@@ -50,11 +50,11 @@ def test(executable: Path, rom: Path, size: int) -> None:
         for name in files:
             (folder / name).write_bytes(b"resource test data")
         run(
-            ["clean.bin", "--strict-mmio", "--replay", "-"],
+            ["clean.bin", "--strict-mmio", "--stdio"],
             ["wait 25000000", "storage-import " + " ".join(files), "flash-save resources.bin"],
         )
         run(
-            ["resources.bin", "--strict-mmio", "--replay", "-"],
+            ["resources.bin", "--strict-mmio", "--stdio"],
             [f"storage-export {name} check-{name}" for name in files],
         )
         assert all(
@@ -87,7 +87,7 @@ def test(executable: Path, rom: Path, size: int) -> None:
             )
         )
         start, ack, negotiation, config, info, final_ack, closed, state = run(
-            ["clean.bin", "--strict-mmio", "--replay", "-"], script
+            ["clean.bin", "--strict-mmio", "--stdio"], script
         )
         assert start["baud"] == 9600 and start["mode"] & 0x78 == 8
         assert ack["hex"] == negotiation["hex"] == final_ack["hex"] == "063030303730"
@@ -99,7 +99,7 @@ def test(executable: Path, rom: Path, size: int) -> None:
         assert state["illegal"] == state["exceptions"] == 0 and not state["unknown_mmio"]
         # Two original LINK apps exchange data through the simulated wire only.
         run(
-            ["clean.bin", "--strict-mmio", "--import", "E98LINK.G1L", "--replay", "-"],
+            ["clean.bin", "--strict-mmio", "--import", "E98LINK.G1L", "--stdio"],
             ["flash-save sender.bin"],
         )
         script = ["disconnect", "wait 25000000"]
@@ -121,7 +121,7 @@ def test(executable: Path, rom: Path, size: int) -> None:
                 "left storage-export E98LINK.G1L source.bin",
             )
         )
-        records = run(["--serial-pair", "sender.bin", "clean.bin", "--replay", "-"], script)
+        records = run(["--serial-pair", "sender.bin", "clean.bin", "--stdio"], script)
         waits = [r for r in records if "left_to_right" in r]
         sent = sum(r["left_to_right"] for r in waits)
         replies = sum(r["right_to_left"] for r in waits)

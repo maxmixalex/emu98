@@ -3,15 +3,15 @@
 ## For 与 Next
 
 ```text
-for_stmt ::= "For" start "→" variable "To" limit ["Step" step] sep suite sep "Next"
+for_stmt ::= "For" start "->" variable "To" limit ["Step" step] sep suite sep "Next"
 ```
 
 控制变量取 A 到 Z 中的一个。`For` 给它赋初值，`Next` 按步长更新它。缺省步长为 1。步长为正时超过终值便退出，为负时低于终值便退出。若恰好取到终值，该次仍执行循环体。
 
 ```basic
-0→S
-For 9→I To 1 Step -2
-S+I→S
+0->S
+For 9->I To 1 Step -2
+S+I->S
 Next
 S◢
 ```
@@ -28,13 +28,13 @@ do_stmt    ::= "Do" sep suite sep "LpWhile" test
 `While` 在进入循环体之前检查条件，所以循环体可能一次也不执行。`Do` 在循环体之后检查，因此至少执行一次。两者的条件都表示是否继续。
 
 ```basic
-1→N
+1->N
 While N<1
-2×N→N
+2×N->N
 WhileEnd
 N◢
 Do
-2×N→N
+2×N->N
 LpWhile N<1
 N◢
 ```
@@ -46,8 +46,8 @@ N◢
 `Break` 立即结束最内层循环。求满足 `I²>50` 的最小正整数时，一旦找到就可以退出。此时 `Next` 尚未更新 I，显示的就是 8。
 
 ```basic
-For 1→I To 10
-I²>50⇒Break
+For 1->I To 10
+I²>50=>Break
 Next
 I◢
 ```

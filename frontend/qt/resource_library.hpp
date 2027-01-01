@@ -17,6 +17,7 @@ QString resource_path(const QString& reference);
 QByteArray read_resource(const QString& path, qint64 limit);
 void write_resource(const QString& path, const QByteArray& bytes);
 QString new_resource_path(const QString& category, const QString& name);
+QString copy_title(const QString& title, const QStringList& existing, int limit);
 QString import_resource_file(const QString& source, const QString& category);
 bool resource_filename_allowed(const QString& category, const QString& name);
 QString rename_resource_file(const QString& reference, const QString& name);

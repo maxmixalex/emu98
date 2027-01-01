@@ -1,5 +1,8 @@
 #include "desktop_shell.hpp"
 #include "manual.hpp"
+#include "pixel_scaling.hpp"
+#include "emu98/program_source.hpp"
+#include <QWheelEvent>
 #include "workbench.hpp"
 #include <QMouseEvent>
 #include <QHelpEvent>
@@ -263,13 +266,14 @@ class SearchRow final : public QStyledItemDelegate {
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& entry) const override {
         const bool selected = option.state.testFlag(QStyle::State_Selected);
-        const auto fg = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
-        const auto bg = option.palette.color(selected ? QPalette::Highlight : QPalette::Base);
+        const auto base = option.palette.color(QPalette::Base);
+        const bool dark = base.lightness() < 128;
+        const auto bg = selected ? QColor(dark ? "#23415e" : "#dcecff") : base;
         const auto area = option.rect.adjusted(5, 3, -5, -3);
         painter->save();
         painter->fillRect(option.rect, bg);
         painter->setClipRect(area);
-        painter->setPen(fg);
+        painter->setPen(QColor(dark ? "#a6d4ff" : "#16447b"));
         auto title = option.font;
         title.setBold(true);
         painter->setFont(title);
@@ -281,8 +285,9 @@ class SearchRow final : public QStyledItemDelegate {
         QTextLayout snippet(entry.data(Qt::ToolTipRole).toString(), option.font);
         QTextCharFormat mark;
         mark.setFontWeight(QFont::Bold);
-        mark.setForeground(bg);
-        mark.setBackground(fg);
+        painter->setPen(QColor(dark ? "#d7dce2" : "#424b56"));
+        mark.setForeground(QColor("#252218"));
+        mark.setBackground(QColor("#ffea74"));
         snippet.setFormats({QTextLayout::FormatRange{at, length, mark}});
         snippet.beginLayout();
         auto line = snippet.createLine();
@@ -379,6 +384,7 @@ class Manual final : public QDialog {
         larger = menu->addAction(QString{});
         larger->setObjectName("manual-zoom-in");
         smaller = menu->addAction(QString{});
+        smaller->setObjectName("manual-zoom-out");
         find_on_page->setShortcut(QKeySequence::Find);
         larger->setShortcut(QKeySequence::ZoomIn);
         smaller->setShortcut(QKeySequence::ZoomOut);
@@ -465,7 +471,7 @@ class Manual final : public QDialog {
         });
         connect(open_snippet, &QToolButton::clicked, this, [this] {
             if (auto* owner = calculator())
-                owner->open_program_editor({}, current_snippet);
+                owner->open_program_editor("untitled:" + snippet_language, current_snippet);
         });
         snippet_actions->hide();
         connect(reader->verticalScrollBar(), &QScrollBar::valueChanged, snippet_actions,
@@ -607,7 +613,7 @@ class Manual final : public QDialog {
     void go_to_language(const QString& id, const QString& symbol) {
         if (id.isEmpty())
             return;
-        const int n = id == "e98-basic" ? 1 : id == "casio-basic" ? 2 : 3;
+        const int n = id == "lua" ? 1 : id == "casio-basic" ? 2 : 3;
         if (auto* item = contents->topLevelItem(n)) {
             item->setExpanded(true);
             tabs->setCurrentIndex(0);
@@ -635,10 +641,12 @@ class Manual final : public QDialog {
     void refresh_skin(bool preserve = true) {
         keys = skin_key_images(parentWidget());
         tips.clear();
-        if (auto* owner = calculator())
+        if (auto* owner = calculator()) {
+            glyphs = owner->current_program_font();
             for (const auto* button : owner->findChildren<QPushButton*>())
                 if (button->objectName().startsWith("key-"))
                     tips.insert(button->objectName().mid(4), button->toolTip());
+        }
         render_page(preserve);
     }
 
@@ -655,13 +663,15 @@ class Manual final : public QDialog {
     }
     struct Example {
         QString source;
-        bool runnable;
+        QString language;
     };
     QHash<QTextDocument*, QList<Example>> examples;
     QHash<QString, QString> tips;
     QWidget* snippet_actions = nullptr;
     QToolButton *copy_snippet = nullptr, *open_snippet = nullptr;
-    QString current_snippet;
+    QString current_snippet, snippet_language;
+    int wheel_delta = 0;
+    ProgramFont glyphs;
     struct Figure {
         QTextCursor selection;
         QImage original;
@@ -774,7 +784,8 @@ class Manual final : public QDialog {
                 if (!rect.contains(point))
                     continue;
                 current_snippet = entry.source;
-                open_snippet->setVisible(entry.runnable);
+                snippet_language = entry.language;
+                open_snippet->setVisible(!snippet_language.isEmpty());
                 snippet_actions->layout()->activate();
                 snippet_actions->adjustSize();
                 // Long lines can extend the table beyond the visible text column.
@@ -794,6 +805,20 @@ class Manual final : public QDialog {
     }
     bool eventFilter(QObject* watched, QEvent* event) override {
         if (reader && watched == reader->viewport() && snippet_actions) {
+            // QTextBrowser's built-in Ctrl+wheel changes font sizes only. Use
+            // the same path as the zoom actions so images stay in proportion.
+            if (event->type() == QEvent::Wheel) {
+                auto* wheel = static_cast<QWheelEvent*>(event);
+                if (wheel->modifiers().testFlag(Qt::ControlModifier)) {
+                    wheel_delta += wheel->angleDelta().y();
+                    const int steps = wheel_delta / 120;
+                    wheel_delta %= 120;
+                    if (steps)
+                        zoom(steps);
+                    wheel->accept();
+                    return true;
+                }
+            }
             if (event->type() == QEvent::ToolTip) {
                 auto* help = static_cast<QHelpEvent*>(event);
                 auto* doc = reader->document();
@@ -831,30 +856,106 @@ class Manual final : public QDialog {
         }
         return QDialog::eventFilter(watched, event);
     }
-    QString python_examples(QTextDocument* doc, const QString& html) {
+    // Native glyphs come from the currently loaded image. Preserve the spelling
+    // of each source token in alt text for copy and search (e.g. "->" is one cell).
+    QString basic_cells(QTextDocument* doc, const QString& source, const QColor& ink_color) {
+        QString result;
+        const auto cell = [&](u16 code, const QString& spelling) {
+            const auto columns = glyphs.columns(code);
+            if (columns.empty())
+                return false;
+            const auto name =
+                QStringLiteral("rom:%1-%2-%3").arg(code).arg(ink_color.rgb()).arg(size);
+            const int height = qRound(size * 1.35);
+            const int width = qRound(height * double(columns.size()) / 8);
+            if (!doc->resource(QTextDocument::ImageResource, QUrl(name)).isValid()) {
+                QImage dots(int(columns.size()), 8, QImage::Format_ARGB32_Premultiplied);
+                dots.fill(Qt::transparent);
+                for (int x = 0; x < dots.width(); ++x)
+                    for (int y = 0; y < dots.height(); ++y)
+                        if (columns[x] & (1u << y))
+                            dots.setPixelColor(x, y, ink_color);
+                QImage bitmap(QSize(width, height) * devicePixelRatioF(),
+                              QImage::Format_ARGB32_Premultiplied);
+                bitmap.setDevicePixelRatio(devicePixelRatioF());
+                bitmap.fill(Qt::transparent);
+                QPainter painter(&bitmap);
+                pixels::draw(painter, QRectF(0, 0, width, height), dots);
+                painter.end();
+                doc->addResource(QTextDocument::ImageResource, QUrl(name), bitmap);
+            }
+            result += QStringLiteral("<img src=\"%1\" alt=\"%2\" width=\"%3\" height=\"%4\" "
+                                     "style=\"vertical-align:middle\" />")
+                          .arg(name, spelling.toHtmlEscaped())
+                          .arg(width)
+                          .arg(height);
+            return true;
+        };
+        for (const auto& token : basic_tokens_in(source.toStdString())) {
+            const auto spelling = source.mid(token.start, token.end - token.start);
+            if (spelling == "\n") {
+                result += "<br>";
+                continue;
+            }
+            if (token.code &&
+                (token.code < 0x20 || spelling.size() == 1 || spelling.startsWith('\\')) &&
+                cell(token.code, spelling))
+                continue;
+            // Commands like Locate occupy separate alphabetic cells.
+            for (int i = 0; i < spelling.size();) {
+                const auto n = spelling[i].isHighSurrogate() ? 2 : 1;
+                const auto part = spelling.mid(i, n);
+                if (spelling[i].unicode() >= 128 || !cell(spelling[i].unicode(), part))
+                    result += part.toHtmlEscaped();
+                i += n;
+            }
+        }
+        return result;
+    }
+    static QString source_text(QString raw) {
+        // Reverse exactly the escaping performed by QString::toHtmlEscaped.
+        return raw.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&");
+    }
+    QString inline_basic(QTextDocument* doc, const QString& html, QColor color) {
+        static const QRegularExpression literal(R"(<code>([^<]+)</code>)");
+        auto matches = literal.globalMatch(html);
+        QString result;
+        qsizetype end = 0;
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            result += html.mid(end, match.capturedStart() - end);
+            const auto raw = source_text(match.captured(1));
+            // Labels containing localized metasyntax and host paths use the body font.
+            result += raw.contains(QRegularExpression(R"([^\x20-\x7e])")) || raw.startsWith('.')
+                          ? match.captured()
+                          : basic_cells(doc, raw, color);
+            end = match.capturedEnd();
+        }
+        return result + html.mid(end);
+    }
+    QString code_examples(QTextDocument* doc, const QString& html, const QString& language) {
         static const QRegularExpression sample(
-            R"re(<div class="highlight-(python|pycon|text)"><pre>(.*?)</pre>\s*</div>)re",
+            R"re(<div class="highlight-(python|pycon|text|lua|basic)"><pre>(.*?)</pre>\s*</div>)re",
             QRegularExpression::DotMatchesEverythingOption);
         auto matches = sample.globalMatch(html);
         QString result;
         qsizetype last_end = 0;
-        const QString language = QStringLiteral("casio-python");
         const auto color = [&](Ink role) { return ink(role, language).name(); };
         auto& list = examples[doc];
         while (matches.hasNext()) {
             const auto match = matches.next();
             result += html.mid(last_end, match.capturedStart() - last_end);
             last_end = match.capturedEnd();
-            auto raw = match.captured(2);
-            // Reverse exactly the escaping performed by QString::toHtmlEscaped.
-            raw.replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&quot;", "\"")
-                .replace("&amp;", "&");
-            const bool runnable = match.captured(1) == "python";
+            const auto raw = source_text(match.captured(2));
+            const bool runnable = match.captured(1) != "pycon" && match.captured(1) != "text";
             CodeHint hint;
             QString syntax;
-            if (runnable) {
+            if (language == "casio-basic" && glyphs.available() && runnable)
+                syntax = basic_cells(doc, raw, ink(Ink::text, language));
+            else if (runnable) {
                 hint.example = raw;
                 syntax = hints::markup(hint, language, true);
             } else if (match.captured(1) == "pycon") {
@@ -887,7 +988,7 @@ class Manual final : public QDialog {
                     "<td width=\"58\" style=\"border:none\"></td></tr></table>")
                     .arg(color(Ink::background), color(Ink::text), syntax,
                          color(Ink::inlay_background), ink_style(Ink::text, language).css());
-            list.append(Example{raw, runnable});
+            list.append(Example{raw, runnable ? language : QString{}});
         }
         return result + html.mid(last_end);
     }
@@ -954,7 +1055,8 @@ class Manual final : public QDialog {
             for (int j = first + 1;
                  j < sections.size() && sections.at(j).document() == reader->document(); ++j) {
                 if (j == first + 1 && page->childCount()) {
-                    outline_group = new QTreeWidgetItem(page);
+                    outline_group = new QTreeWidgetItem;
+                    page->insertChild(0, outline_group);
                     outline_group->setText(0, ui("On this page"));
                     outline_group->setData(0, Qt::UserRole, first);
                     outline_group->setData(0, Qt::UserRole + 1, true);
@@ -991,7 +1093,7 @@ class Manual final : public QDialog {
             // Zoom is local to the visible page. The other documents retain
             // their text offsets and are laid out lazily on navigation.
             auto* target = documents.at(i);
-            if (target->defaultFont().pointSize() != size) {
+            if (target->property("manualPointSize").toInt() != size) {
                 render_document(i);
                 int section_index = items.at(i)->data(0, Qt::UserRole).toInt();
                 for (auto block = target->begin(); block.isValid(); block = block.next())
@@ -1191,7 +1293,7 @@ class Manual final : public QDialog {
             if (topics.at(page).parent < 0)
                 manual = topics.at(page).file.startsWith("python")  ? "MicroPython"
                          : topics.at(page).file.startsWith("basic") ? "Casio BASIC"
-                         : topics.at(page).file.startsWith("macro") ? "e98 BASIC"
+                         : topics.at(page).file.startsWith("lua")   ? "Lua"
                                                                     : "Emu98";
             for (auto block = doc->begin(); block.isValid(); block = block.next()) {
                 if (block.blockFormat().headingLevel())
@@ -1202,11 +1304,17 @@ class Manual final : public QDialog {
                     const auto part = it.fragment();
                     if (part.charFormat().isImageFormat()) {
                         const auto name = part.charFormat().toImageFormat().name();
-                        if (!name.startsWith("key:"))
+                        if (!name.startsWith("key:") && !name.startsWith("rom:"))
                             continue;
-                        text += name.mid(4);
-                        while (map.size() < text.size())
-                            map.append(part.position());
+                        const auto alt =
+                            name.startsWith("key:")
+                                ? name.mid(4)
+                                : part.charFormat().stringProperty(QTextFormat::ImageAltText);
+                        for (int i = 0; i < part.length(); ++i) {
+                            text += alt;
+                            while (map.size() < text.size())
+                                map.append(part.position() + i);
+                        }
                     } else {
                         text += part.text();
                         for (int i = 0; i < part.length(); ++i)
@@ -1284,6 +1392,7 @@ class Manual final : public QDialog {
         examples.remove(documents.at(pageNumber));
         figures.remove(documents.at(pageNumber));
         auto* doc = documents[pageNumber];
+        doc->setProperty("manualPointSize", size);
         doc->setDocumentMargin(14);
         QFont body = font();
         body.setPointSize(size);
@@ -1291,8 +1400,11 @@ class Manual final : public QDialog {
         const bool dark = reader->palette().base().color().lightness() < 128;
         doc->setDefaultStyleSheet(
             QStringLiteral("h1 { font-size:%1pt; color:%3; margin:0px 0px 8px; }"
-                           "h2 { font-size:%2pt; color:%3; margin:22px 0px 8px; }"
-                           "p { line-height:135%; margin:22px 0px; }"
+                           "h2 { font-size:%2pt; color:%3; margin:18px 0px 6px; }"
+                           "p { line-height:130%; margin:0px 0px 12px; }"
+                           "p.item { line-height:120%; margin:2px 0px; }"
+                           "p.notes { margin:16px 0px 5px; color:%3; }"
+                           "p.footnote { margin:3px 0px 3px 18px; text-indent:-18px; }"
                            "p.toc-entry{margin:9px 0px 3px;font-weight:bold;}"
                            "p.toc-child{margin:2px 0px 2px 24px;}"
                            "td.note{background-color:%7;border-left:4px solid %4;}"
@@ -1302,7 +1414,7 @@ class Manual final : public QDialog {
                            "code { color:%5; }"
                            "a code { color:%4; text-decoration:underline; }"
                            "td.part { border:0px; }"
-                           "pre { background-color:%6; margin:8px 0px; }"
+                           "pre { background-color:%6; margin:5px 0px; }"
                            "th { background-color:%7; color:%3; }"
                            "td,th { border:1px solid %8; }")
                 .arg(size + 5)
@@ -1336,12 +1448,20 @@ class Manual final : public QDialog {
                                  .arg(h));
             }
         if (topics.at(pageNumber).file.startsWith("python")) {
-            doc->setDefaultStyleSheet(
-                doc->defaultStyleSheet() +
-                QStringLiteral("dt{margin-top:14px;font-size:105%;font-weight:bold;}"
-                               "dd{margin-left:24px;}"));
-            rich = python_examples(doc, rich);
+            doc->setDefaultStyleSheet(doc->defaultStyleSheet() +
+                                      QStringLiteral("dl{margin:8px 0px;}"
+                                                     "dt{margin:2px 0px;font-weight:bold;}"
+                                                     "dd{margin:0px 0px 4px 24px;}"
+                                                     "dd p{margin:2px 0px 6px;}"));
         }
+        const auto& file = topics.at(pageNumber).file;
+        const QString language = file.startsWith("basic") ? "casio-basic"
+                                 : file.startsWith("lua") ? "lua"
+                                                          : "casio-python";
+        if (language == "casio-basic" && glyphs.available())
+            rich = inline_basic(doc, rich, QColor(dark ? "#a1d8b9" : "#075637"));
+        if (rich.contains("class=\"highlight-"))
+            rich = code_examples(doc, rich, language);
         const auto& shots = topics.at(pageNumber).screenshots;
         for (auto it = shots.cbegin(); it != shots.cend(); ++it)
             doc->addResource(QTextDocument::ImageResource, QUrl(it.key()), it.value());
@@ -1497,6 +1617,13 @@ class Manual final : public QDialog {
     }
 };
 } // namespace
+
+ProgramFont CalculatorWindow::current_program_font() {
+    if (!observation().loaded)
+        return {};
+    return runtime_.call(
+        [](Session& session) { return ProgramFont(session.machine().flash_image()); });
+}
 
 QHash<QString, QImage> skin_key_images(QWidget* window) {
     while (window && !dynamic_cast<CalculatorWindow*>(window))

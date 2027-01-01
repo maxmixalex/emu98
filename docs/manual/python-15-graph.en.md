@@ -381,7 +381,7 @@ Delete the drawing, re-center the turtle and restore its default settings.
 
 <a id="section-4"></a>
 
-## Drawing separate paths
+## Example - Drawing separate paths
 
 A function that draws a shape can preserve the caller's position, heading and pen state. The code below returns to the saved point with the pen raised. Moving first and lifting the pen afterwards would add an unwanted closing line.
 

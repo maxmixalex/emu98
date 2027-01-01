@@ -4,10 +4,10 @@ Given the circumference of a circle, you can find its diameter by entering the c
 
 ## Running a program in PRGM
 
-Open **Tools → Program Editor**, create a Casio BASIC program named `CIRCLE` and enter the two lines below. Type `->` for the arrow and `/` for division. Select π from the character table.
+Open **Tools -> Program Editor**, create a Casio BASIC program named `CIRCLE` and enter the two lines below. Type `->` for the arrow and `/` for division. Select π from the character table.
 
 ```basic
-"C"?→C
+"C"?->C
 C÷π◢
 ```
 
@@ -22,15 +22,15 @@ The two occurrences of C on the first line play different roles. The C in quotes
 To find the area as well, keep the diameter in D. Change the program as follows.
 
 ```basic
-"C"?→C
-C÷π→D
+"C"?->C
+C÷π->D
 "DIAMETER"
 D◢
 "AREA"
 π×(D÷2)²◢
 ```
 
-The diameter appears first. Press [[key:EXE]] to see the area. Removing the first `◢` removes the pause for reading the diameter. Removing `→D` changes the calculation itself. The expression for the area would then use the previous value of D.
+The diameter appears first. Press [[key:EXE]] to see the area. Removing the first `◢` removes the pause for reading the diameter. Removing `->D` changes the calculation itself. The expression for the area would then use the previous value of D.
 
 > [!NOTE]
 > Numeric variables are shared by programs and calculation modes. These examples replace C and D. Save any values you need for other work before running them.

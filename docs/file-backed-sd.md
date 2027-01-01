@@ -134,16 +134,22 @@ References: [QEMU raw disk format](https://www.qemu.org/docs/master/system/image
 ## CLI / Agent
 
     emu98-cli --create-sd-image 4096 calculator-sd.img
-    emu98-cli ROM.bin --sd-file calculator-sd.img --replay -
-    sd-flush
-    sd-eject
-    sd-insert "calculator-sd.img"
-    sd-save "export.img"
 
-`--sd-file-ro` and `sd-insert-ro` request an exclusive read-only attachment.
-`--sd` / `--sd-rw` continue to select the previous copy-backed mode. Agent
-methods `sd.insert` (path, optional writable boolean; default false),
-`sd.eject`, `sd.flush`, and `sd.export` (path) use the same operations.
+Use the Python SDK for a persistent session. This example attaches a writable
+image, flushes it and detaches it before the session closes.
+
+```python
+from emu98_agent import Calculator
+
+with Calculator("ROM.bin", timed_nor=True,
+                sd_file="calculator-sd.img", sd_file_writable=True) as calc:
+    calc.call("sd.flush", {})
+    calc.call("sd.eject", {})
+```
+
+The default `sd_file_writable=False` opens the file read-only. The corresponding
+CLI options are `--sd-file` and `--sd-file-ro`. See the [Agent API](agent-api.md)
+for `sd.insert` and `sd.export`.
 
 ## Desktop directory inspection
 

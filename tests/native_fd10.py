@@ -22,7 +22,7 @@ def run(cli: Path, rom: Path, work: Path, programs: Path | None) -> None:
 
     def execute() -> None:
         result = subprocess.run(
-            [cli, rom, "--replay", "-"],
+            [cli, rom, "--stdio"],
             cwd=work,
             input="\n".join(commands) + "\n",
             text=True,

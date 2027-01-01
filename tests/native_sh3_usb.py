@@ -28,7 +28,7 @@ def test(executable: Path, rom: Path, variant: bool = False) -> None:
 
         def run(image: str, script: list[str]) -> list[dict[str, Any]]:
             result = subprocess.run(
-                [str(executable), image, "--strict-mmio", "--replay", "-"],
+                [str(executable), image, "--strict-mmio", "--stdio"],
                 input="\n".join(script) + "\n",
                 cwd=folder,
                 capture_output=True,

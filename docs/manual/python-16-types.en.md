@@ -13,7 +13,7 @@ def add(x: int, y: int):
 value = add(2, 3)
 ```
 
-Both parameters are integers, so the inferred result and the type of `value` are `int`. Under **Preferences → Editor** enable inline types to display both in the source view. Hints occupy no source positions and are excluded from the saved file.
+Both parameters are integers, so the inferred result and the type of `value` are `int`. Under **Preferences -> Editor** enable inline types to display both in the source view. Hints occupy no source positions and are excluded from the saved file.
 
 Annotations do not convert arguments. A static checker flags `add("2", "3")` for incompatible argument types. Executing the call on the calculator concatenates the strings and returns `"23"`. Calling `add("2", 3)` instead gives `+` two incompatible operands and raises `TypeError` at runtime.
 

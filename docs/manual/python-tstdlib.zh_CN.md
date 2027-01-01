@@ -6,7 +6,7 @@ Python 解释器带有一些可以直接调用的[内置函数](python-11-builti
 
 ## 12.1. 数学
 
-`math` 模块提供对用于浮点数学运算的下层 C 库函数的访问：
+[`math`](python-13-math.zh_CN.md) 模块提供对用于浮点数学运算的下层 C 库函数的访问：
 
 ```pycon
 >>> import math
@@ -16,7 +16,7 @@ Python 解释器带有一些可以直接调用的[内置函数](python-11-builti
 10.0
 ```
 
-`math` 的三角函数使用弧度，反三角函数的返回值也以弧度为单位。计算器其他模式中的角度设置不影响这些函数。用两个坐标分量求方向时，`atan2` 可以根据两个参数的符号确定象限。
+[`math`](python-13-math.zh_CN.md) 的三角函数使用弧度，反三角函数的返回值也以弧度为单位。计算器其他模式中的角度设置不影响这些函数。用两个坐标分量求方向时，`atan2` 可以根据两个参数的符号确定象限。
 
 ```python
 import math
@@ -34,7 +34,7 @@ print("{:.1f}".format(bearing % 360))
 
 ## 12.2. 随机选择
 
-`random` 模块提供了进行随机选择的工具：
+[`random`](python-13-random.zh_CN.md) 模块提供了进行随机选择的工具：
 
 ```pycon
 >>> import random
@@ -80,7 +80,7 @@ print(abs(z))
 
 ## 12.4. dir() 函数
 
-内置函数 [`dir`](python-11-builtins.zh_CN.md#api-dir) 可以列出模块中定义的名称。例如，用生成器表达式选取 `math` 模块中以 `si` 开头的名称，再按字母顺序显示。
+内置函数 [`dir`](python-11-builtins.zh_CN.md#api-dir) 可以列出模块中定义的名称。例如，用生成器表达式选取 [`math`](python-13-math.zh_CN.md) 模块中以 `si` 开头的名称，再按字母顺序显示。
 
 ```pycon
 >>> import math

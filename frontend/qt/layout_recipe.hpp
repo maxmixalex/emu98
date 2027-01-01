@@ -32,17 +32,27 @@ inline std::vector<LayoutRecipe> parse_layout_recipe(const QJsonArray& variants)
         check(value.isDouble() && value.toDouble() == double(n) && n >= lo && n <= hi);
         return n;
     };
-    const auto allowed = QSet<QString>{
-        QStringLiteral("storage-dock"),        QStringLiteral("registers-dock"),
-        QStringLiteral("memory-dock"),         QStringLiteral("log-dock"),
-        QStringLiteral("disassembly-dock"),    QStringLiteral("breakpoints-dock"),
-        QStringLiteral("watchpoints-dock"),    QStringLiteral("debug-control-dock"),
-        QStringLiteral("debug-timers-dock"),   QStringLiteral("debug-ports-dock"),
-        QStringLiteral("debug-freezes-dock"),  QStringLiteral("debug-variables-dock"),
-        QStringLiteral("debug-python-dock"),   QStringLiteral("debug-python-values-dock"),
-        QStringLiteral("debug-basic-dock"),    QStringLiteral("debug-symbols-dock"),
-        QStringLiteral("debug-stack-dock"),    QStringLiteral("debug-trace-dock"),
-        QStringLiteral("debug-hardware-dock"), QStringLiteral("debug-autotester-dock")};
+    const auto allowed = QSet<QString>{QStringLiteral("storage-dock"),
+                                       QStringLiteral("registers-dock"),
+                                       QStringLiteral("memory-dock"),
+                                       QStringLiteral("log-dock"),
+                                       QStringLiteral("disassembly-dock"),
+                                       QStringLiteral("breakpoints-dock"),
+                                       QStringLiteral("watchpoints-dock"),
+                                       QStringLiteral("debug-control-dock"),
+                                       QStringLiteral("debug-timers-dock"),
+                                       QStringLiteral("debug-ports-dock"),
+                                       QStringLiteral("debug-freezes-dock"),
+                                       QStringLiteral("debug-variables-dock"),
+                                       QStringLiteral("debug-python-dock"),
+                                       QStringLiteral("debug-python-values-dock"),
+                                       QStringLiteral("debug-basic-dock"),
+                                       QStringLiteral("debug-symbols-dock"),
+                                       QStringLiteral("debug-stack-dock"),
+                                       QStringLiteral("debug-trace-dock"),
+                                       QStringLiteral("debug-hardware-dock"),
+                                       QStringLiteral("script-dock"),
+                                       QStringLiteral("gif-dock")};
     check(!variants.isEmpty() && variants.size() <= 8);
     std::vector<LayoutRecipe> result;
     for (const auto& item : variants) {

@@ -5,13 +5,13 @@ To find the reading farthest from the mean, you need to inspect the readings aga
 ## Access by index
 
 ```basic
-{18,23,21,17,21}→List 1
-Dim List 1→N
-Sum List 1÷N→M
-1→K
-For 2→I To N
+{18,23,21,17,21}->List 1
+Dim List 1->N
+Sum List 1÷N->M
+1->K
+For 2->I To N
 If Abs (List 1[I]-M)>Abs (List 1[K]-M)
-Then I→K
+Then I->K
 IfEnd
 Next
 K◢
@@ -27,10 +27,10 @@ If the data are already in STAT, omit the first line. Check the active list file
 Run the following example separately. Use the observation number as the horizontal coordinate and the reading as the vertical coordinate. Each segment needs two adjacent points, so the loop begins at 2.
 
 ```basic
-{18,23,21,17,21}→List 1
+{18,23,21,17,21}->List 1
 ClrGraph
 ViewWindow 0,6,1,15,25,1
-For 2→I To Dim List 1
+For 2->I To Dim List 1
 F-Line I-1,List 1[I-1],I,List 1[I]
 Next
 F-Line 1,20,5,20

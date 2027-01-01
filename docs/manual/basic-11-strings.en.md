@@ -1,41 +1,163 @@
 # String functions
 
-## Length and substrings
+String arguments accept quoted text or Str variables. Positions start at 1 and count calculator characters. Functions return new values without changing their operands unless an explicit destination is specified.
 
-`Str 1` through `Str 20` store separate strings. `StrLen(s)` counts calculator characters. A command token counts once even if it displays several letters. `StrLeft(s,n)` and `StrRight(s,n)` take n characters from the left or right end. `StrMid(s,p)` takes the suffix starting at position p, counting from 1.
+## Str
 
-```basic
-"AB-123"→Str 1
-StrLeft(Str 1,2)◢
-StrMid(Str 1,4)◢
-```
+`Str n`　Data access　fx-9860GII / fx-9860GIII
 
-The results are `AB` and `123`. Both calls leave the original string intact.
-
-## Searching and joining
-
-`StrSrc(s,part[,start])` looks for part from start, which defaults to 1. It returns the first matching position in the original string, or 0 on failure. `StrJoin(a,b)` appends b to a.
+Read string slot n or replace it by assignment. The index is an integer from 1 to 20. The assigned value must be a string.
 
 ```basic
-"SPEED:18"→Str 1
-StrSrc(Str 1,":")→P
-If P>0 And P<StrLen(Str 1)
-Then StrMid(Str 1,P+1)→Str 2
-StrJoin(Str 2," KM/H")◢
-IfEnd
+"ABC"->Str 1:Str 1◢
 ```
 
-The colon occupies position 6. Extracting the following characters and adding the unit gives `18 KM/H`. To evaluate the numeric text as an expression use `Exp(Str 2)`. Variables take their values at the time of the call.
+## StrLen
 
-## Comparison and transformation
+`StrLen(s)`　Function or operator　fx-9860GII / fx-9860GIII
 
-`StrCmp(a,b)` compares character codes. It returns −1, 0 or 1 when a precedes, equals or follows b. `StrUpr` and `StrLwr` convert letters to upper and lower case. For example `StrCmp(StrUpr(Str 1),"YES")=0` also matches `Yes`.
+Return the character count, which can differ from the displayed width. A numeric expression alone is not a string.
 
-`StrRotate(s,n)` wraps displaced characters around to the opposite end. `StrShift(s,n)` discards them. Positive counts move left and negative counts move right. The default is one place to the left.
+```basic
+StrLen("AB-CD")◢
+```
+
+## StrLeft
+
+`StrLeft(s,n)`　Function or operator　fx-9860GII / fx-9860GIII
+
+Return n characters from the left. Require a positive integer count. The example yields AB.
+
+```basic
+StrLeft("AB123",2)◢
+```
+
+## StrRight
+
+`StrRight(s,n)`　Function or operator　fx-9860GII / fx-9860GIII
+
+Return n characters from the right in their original order. The count must be a positive integer. The example yields 123.
+
+```basic
+StrRight("AB123",3)◢
+```
+
+## StrMid
+
+`StrMid(s,start[,length])`　Function or operator　fx-9860GII / fx-9860GIII
+
+Extract text from position start. Omit the length to continue to the end. Use positive integers for position and length. The example extracts the suffix at position three.
+
+```basic
+StrMid("AB123",3)◢
+```
+
+## StrSrc
+
+`StrSrc(s,part[,start])`　Function or operator　fx-9860GII / fx-9860GIII
+
+Find part in s and return the position of the first match or zero if absent. The positive start index defaults to 1. Starting at 2 finds A at position 4.
+
+```basic
+StrSrc("ABCA","A",2)◢
+```
+
+## StrCmp
+
+`StrCmp(a,b)`　Function or operator　fx-9860GII / fx-9860GIII
+
+Compare two strings by character code. Return -1, 0 or 1 for a first string that sorts before, matches or sorts after the second. Both operands must be strings.
+
+```basic
+StrCmp("A","B")◢
+```
+
+## StrJoin
+
+`StrJoin(a,b)`　Function or operator　fx-9860GII / fx-9860GIII
+
+Append string b to string a. Supply two strings. The joined result requires enough space for both parts.
+
+```basic
+StrJoin("12"," KM")◢
+```
+
+## `+`
+
+`a+b`　Function or operator　fx-9860GII / fx-9860GIII
+
+Concatenate two string operands. A number cannot be added directly to a string.
+
+```basic
+"AB"+"CD"->Str 1:Str 1◢
+```
+
+## StrUpr
+
+`StrUpr(s)`　Function or operator　fx-9860GII / fx-9860GIII
+
+Return a string with uppercase letters. Supply one string. Digits remain unchanged.
+
+```basic
+StrUpr("Ab2")◢
+```
+
+## StrLwr
+
+`StrLwr(s)`　Function or operator　fx-9860GII / fx-9860GIII
+
+Return a string with lowercase letters. A numeric variable alone is not a valid argument.
+
+```basic
+StrLwr("Ab2")◢
+```
+
+## StrInv
+
+`StrInv(s)`　Function or operator　fx-9860GII / fx-9860GIII
+
+Reverse the character order in one required string. The example returns CBA.
+
+```basic
+StrInv("ABC")◢
+```
+
+## StrRotate
+
+`StrRotate(s[,n])`　Function or operator　fx-9860GII / fx-9860GIII
+
+Rotate left for a positive integer count or right for a negative one. The default is one position left. The example yields BCDA.
 
 ```basic
 StrRotate("ABCD",1)◢
+```
+
+## StrShift
+
+`StrShift(s[,n])`　Function or operator　fx-9860GII / fx-9860GIII
+
+Shift by an integer count and discard characters shifted out. Positive shifts left and negative shifts right. The default is one place left.
+
+```basic
 StrShift("ABCD",-1)◢
 ```
 
-The outputs are `BCDA` and `ABC`.
+## Exp
+
+`Exp(s)`　Function or operator　fx-9860GII / fx-9860GIII
+
+Evaluate an expression stored in a string using current variable values. Return the result. Invalid syntax or a calculation error such as division by zero stops evaluation.
+
+```basic
+Exp("12")◢
+```
+
+## Exp>Str
+
+`Exp>Str(formula,dest)`　Command, no return value　fx-9860GII / fx-9860GIII
+
+Convert a defined graph or recursion formula to text and replace the destination Str variable. The destination must be a string variable. Define Y1 in GRAPH first and use the native formula token. `\x{F937}` includes the opening parenthesis and `\Y ` selects the graph function.
+
+```basic
+\x{F937}\Y 1,Str 1):Str 1◢
+```

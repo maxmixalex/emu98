@@ -10,12 +10,12 @@ if_stmt ::= "If" expression sep "Then" suite
 进入 `If` 时计算一次条件。若为真，执行 `Then` 后的一组语句。若为假，执行 `Else` 后的一组语句。没有 `Else` 时，条件为假就从 `IfEnd` 之后继续。
 
 ```basic
-?→A
-?→B
+?->A
+?->B
 If A>B
-Then A→T
-B→A
-T→B
+Then A->T
+B->A
+T->B
 IfEnd
 B-A◢
 ```
@@ -27,7 +27,7 @@ B-A◢
 每条 `If` 都由自己的 `IfEnd` 结束。内层选择只在进入相应外层分支后才求值。
 
 ```basic
-?→A
+?->A
 If A=0
 Then "ZERO"
 Else If A>0
@@ -40,7 +40,7 @@ IfEnd
 把有定义域限制的表达式放在适用的分支中。例如求倒数时，先处理零输入。
 
 ```basic
-?→A
+?->A
 If A=0
 Then "UNDEFINED"
 Else 1÷A◢

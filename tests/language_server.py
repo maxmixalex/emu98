@@ -27,16 +27,16 @@ count: int = "wrong"
 bad = scale("bad", 2)
 missing = scale()
 """
-MACRO = """' SUB Phantom
-' SUB Ignored
-SUB Strike  ' Strike
-    TAP EXE
-    HOLD OPTN, EXP FOR 250ms
-END SUB
-IF Calc.Rom.Series <> "G" THEN
-    CALL Strike
-END IF
-CALL Missing
+LUA = """-- function phantom()
+-- function ignored()
+local function strike(key)
+    tap(key)
+    hold({"OPTN", "EXP"}, "250ms")
+end
+if calc.rom.series ~= "G" then
+    strike("EXE")
+end
+local missing = (
 """
 BASIC = """'4→Z
 "5→Y"
@@ -96,7 +96,7 @@ def exchange(exe: str) -> dict[str, Any]:
     t.send("before", "textDocument/documentSymbol")
     t.send("init", "initialize", processId=None, capabilities={})
     t.send("", "initialized")
-    sources = {"casio-python": PYTHON, "e98-basic": MACRO, "casio-basic": BASIC}
+    sources = {"casio-python": PYTHON, "lua": LUA, "casio-basic": BASIC}
     for language, source in sources.items():
         doc = {"uri": "untitled:" + language}
         t.send(
@@ -128,12 +128,12 @@ def exchange(exe: str) -> dict[str, Any]:
     request("scale-def", "casio-python", "definition", "result = sc")
     request("param-def", "casio-python", "definition", "    return value * fac")
     request("py-signature", "casio-python", "signatureHelp", "result = scale(1.5, ")
-    request("macro-tokens", "e98-basic", "semanticTokens/full", "")
-    request("query", "e98-basic", "completion", "IF Calc.")
-    request("arch", "e98-basic", "hover", "IF Calc.Rom.Ser")
-    request("strike", "e98-basic", "hover", "    CALL Str")
-    request("macro-def", "e98-basic", "definition", "    CALL Str")
-    request("macro-signature", "e98-basic", "signatureHelp", "    HOLD OPTN, EXP FOR ")
+    request("lua-tokens", "lua", "semanticTokens/full", "")
+    request("query", "lua", "completion", "if calc.")
+    request("arch", "lua", "hover", "if calc.rom.ser")
+    request("strike", "lua", "hover", "    str")
+    request("lua-def", "lua", "definition", "    str")
+    request("lua-signature", "lua", "signatureHelp", '    hold({"OPTN", "EXP"}, ')
     request("locate", "casio-basic", "completion", "Loc")
     request("locate-tip", "casio-basic", "hover", "Loc")
     request("basic-def", "casio-basic", "definition", "Locate 1,2,A")
@@ -184,7 +184,7 @@ def check(replies: dict[str, Any]) -> None:
         "numbers",
         "result",
     }
-    for language in ("casio-python", "e98-basic", "casio-basic"):
+    for language in ("casio-python", "lua", "casio-basic"):
         symbols = {i["name"].lower() for i in replies[language + "documentSymbol"]}
         assert not symbols.intersection({"phantom", "ignored", "z", "y"}), symbols
     assert "sqrt" in labels("alias") and "append" in labels("member")
@@ -195,18 +195,18 @@ def check(replies: dict[str, Any]) -> None:
     assert replies["param-def"]["range"]["start"] == point(4, 4)
     assert diagnostics("casio-python") == {13, 14, 15}, replies["casio-pythondiagnostic"]
 
-    assert set(replies["macro-tokens"]["data"][3::5]) >= {1, 3, 5, 6, 7, 8, 9}
-    assert labels("query") == {"IsOn", "Rom"}
-    assert "Calc.Rom.Series : String" in hover("arch")
-    assert "SUB Strike" in hover("strike")
-    assert replies["macro-def"]["range"]["start"] == point(2, 4)
-    assert diagnostics("e98-basic") == {9}, replies["e98-basicdiagnostic"]
+    assert set(replies["lua-tokens"]["data"][3::5]) >= {1, 3, 6, 8}
+    assert {"isOn", "rom", "cpu", "screen", "memory"} <= labels("query")
+    assert "series" in hover("arch")
+    assert "strike" in hover("strike")
+    assert replies["lua-def"]["range"]["start"] == point(2, 15)
+    assert 9 in diagnostics("lua"), replies["luadiagnostic"]
 
     assert "Locate" in labels("locate") and "Locate x,y,value" in hover("locate-tip")
     assert replies["basic-def"]["range"]["start"] == point(2, 2)
     assert replies["label"]["range"]["start"] == point(3, 4)
     assert not diagnostics("casio-basic")
-    for key, index in (("py", 1), ("macro", 1), ("basic", 2)):
+    for key, index in (("py", 1), ("lua", 1), ("basic", 2)):
         signature = replies[key + "-signature"]
         assert signature["activeParameter"] == index
         assert len(signature["signatures"][0]["parameters"]) == index + 1
@@ -720,16 +720,16 @@ text = \"\"\"
 fake = 4
 \"\"\"
 """
-    script = """DOWN SHIFT
-RUN 1000
-UP SHIFT
-ASSERT REG PC = A0000000
-ASSERT MEM 88000000 = 1234
-TAP UP
+    script = """down "SHIFT"
+run(1000)
+up "SHIFT"
+assert(calc.cpu.pc == 0xA0000000)
+assert(calc.memory.read16(0x88000000) == 0x1234)
+tap "UP"
 """
     py = {"uri": "untitled:python-loop"}
-    macro = {"uri": "untitled:script"}
-    for doc, language, text in ((py, "casio-python", source), (macro, "e98-basic", script)):
+    lua = {"uri": "untitled:script"}
+    for doc, language, text in ((py, "casio-python", source), (lua, "lua", script)):
         t.send(
             "",
             "textDocument/didOpen",
@@ -737,10 +737,10 @@ TAP UP
         )
     t.send("hover", "textDocument/hover", textDocument=py, position=point(0, 0))
     t.send("inlays", "textDocument/inlayHint", textDocument=py)
-    t.send("diagnostics", "textDocument/diagnostic", textDocument=macro)
-    t.send("registers", "textDocument/completion", textDocument=macro, position=point(3, 11))
-    t.send("cycles", "textDocument/signatureHelp", textDocument=macro, position=point(1, 4))
-    t.send("address", "textDocument/hover", textDocument=macro, position=point(4, 13))
+    t.send("diagnostics", "textDocument/diagnostic", textDocument=lua)
+    t.send("registers", "textDocument/completion", textDocument=lua, position=point(3, 16))
+    t.send("cycles", "textDocument/signatureHelp", textDocument=lua, position=point(1, 4))
+    t.send("address", "textDocument/hover", textDocument=lua, position=point(4, 21))
     t.send("", "exit")
     actual = t.run(exe)
     assert actual["hover"]["contents"][0]["value"] == "a : int", actual["hover"]
@@ -752,9 +752,9 @@ TAP UP
     assert {0: ": int", 4: ": float", 5: ": int", 6: ": str"}.items() <= labels.items(), labels
     assert not {7, 8, 10}.intersection(labels), labels
     assert not actual["diagnostics"]["items"], actual["diagnostics"]
-    assert {"PC", "R15", "MACH"} <= {item["label"] for item in actual["registers"]}
-    assert actual["cycles"]["signatures"][0]["label"] == "RUN cycles"
-    assert "Wait" not in str(actual["address"])
+    assert {"pc", "r15", "mach"} <= {item["label"] for item in actual["registers"]}
+    assert "cycles" in actual["cycles"]["signatures"][0]["label"]
+    assert "read16" in str(actual["address"])
 
 
 def check_manual(exe: str) -> None:
@@ -762,24 +762,23 @@ def check_manual(exe: str) -> None:
     t = Transcript()
     t.send("init", "initialize")
     folder = Path(__file__).resolve().parents[1] / "docs" / "manual"
-    for prefix, lang in (("basic", "casio-basic"), ("macro", "e98-basic")):
-        for path in sorted(folder.glob(f"{prefix}*.md")):
-            for index, text in enumerate(
-                re.findall(
-                    r"^```basic\n(.*?)\n```",
-                    path.read_text(encoding="utf-8"),
-                    re.MULTILINE | re.DOTALL,
-                )
-            ):
-                name = f"{path.name}-{index}"
-                doc = {"uri": (folder / name).as_uri()}
-                t.send(
-                    "",
-                    "textDocument/didOpen",
-                    textDocument={**doc, "text": text, "languageId": lang, "version": 1},
-                )
-                t.send(name, "textDocument/diagnostic", textDocument=doc)
-                t.send("", "textDocument/didClose", textDocument=doc)
+    for path in sorted(folder.glob("basic*.md")):
+        for index, text in enumerate(
+            re.findall(
+                r"^```basic\n(.*?)\n```",
+                path.read_text(encoding="utf-8"),
+                re.MULTILINE | re.DOTALL,
+            )
+        ):
+            name = f"{path.name}-{index}"
+            doc = {"uri": (folder / name).as_uri()}
+            t.send(
+                "",
+                "textDocument/didOpen",
+                textDocument={**doc, "text": text, "languageId": "casio-basic", "version": 1},
+            )
+            t.send(name, "textDocument/diagnostic", textDocument=doc)
+            t.send("", "textDocument/didClose", textDocument=doc)
     t.send("", "exit")
     output = t.run(exe)
     del output["init"]

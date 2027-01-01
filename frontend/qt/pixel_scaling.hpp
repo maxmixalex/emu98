@@ -1,6 +1,7 @@
 #pragma once
 #include <QImage>
 #include <QPainter>
+#include <QPixmap>
 #include <QSettings>
 #include <algorithm>
 #include <cstdint>
@@ -147,5 +148,15 @@ inline void draw(QPainter& painter, QRectF target, const QImage& src, Cache* cac
         painter.drawImage(target, src);
     }
     painter.restore();
+}
+// Fixed-size LCD previews use the same physical-pixel rasterizer as the
+// live screen. A QWidget may have a fractional device pixel ratio.
+inline QPixmap preview(const QImage& source, QSize size, qreal ratio, Filter mode = filter()) {
+    QPixmap bitmap(size * ratio);
+    bitmap.setDevicePixelRatio(ratio);
+    QPainter painter(&bitmap);
+    draw(painter, QRectF(QPointF(), size), source, nullptr, mode);
+    painter.end();
+    return bitmap;
 }
 } // namespace emu98::desktop::pixels

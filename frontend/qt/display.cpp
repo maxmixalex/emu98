@@ -295,8 +295,54 @@ QIcon lcd_swatch(const QColor& ink_color, const QColor& paper_color) {
     return QIcon(icon);
 }
 
+namespace {
+class PalettePreview final : public QLabel {
+  public:
+    PalettePreview(QWidget* parent, pixels::Filter mode) : QLabel(parent), mode_(mode) {
+        setObjectName("lcd-palette-preview");
+        setAlignment(Qt::AlignCenter);
+        setFrameShape(QFrame::StyledPanel);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    }
+    QSize sizeHint() const override {
+        return QSize(386, 194);
+    }
+    QSize minimumSizeHint() const override {
+        return QSize(130, 66);
+    }
+    void set_lcd(const QImage& image) {
+        lcd_ = image;
+        refresh();
+    }
+
+  protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QLabel::resizeEvent(event);
+        refresh();
+    }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    bool event(QEvent* event) override {
+        const bool handled = QLabel::event(event);
+        if (event->type() == QEvent::DevicePixelRatioChange)
+            refresh();
+        return handled;
+    }
+#endif
+  private:
+    void refresh() {
+        if (lcd_.isNull())
+            return;
+        const auto size = lcd_.size().scaled(contentsRect().size(), Qt::KeepAspectRatio);
+        if (!size.isEmpty())
+            setPixmap(pixels::preview(lcd_, size, devicePixelRatioF(), mode_));
+    }
+    QImage lcd_;
+    pixels::Filter mode_;
+};
+} // namespace
+
 bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
-                             const std::array<std::uint8_t, 1024>& frame) {
+                             const std::array<std::uint8_t, 1024>& frame, pixels::Filter mode) {
     auto staged = preferences;
     QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("lcd-palette-dialog"));
@@ -315,9 +361,12 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     auto* create = new QPushButton(ui("New…"), &dialog);
     create->setObjectName(QStringLiteral("lcd-palette-create"));
     auto* rename = new QPushButton(ui("Rename…"), &dialog);
+    auto* save_as = new QPushButton(ui("Save as…"), &dialog);
+    save_as->setObjectName(QStringLiteral("lcd-palette-save-as"));
     auto* remove = new QPushButton(ui("Delete"), &dialog);
     operations->addWidget(create);
     operations->addWidget(rename);
+    operations->addWidget(save_as);
     operations->addWidget(remove);
     library->addLayout(operations);
     auto* transfer = new QHBoxLayout;
@@ -330,12 +379,9 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     content->addLayout(details, 1);
     auto* preview_group = new QGroupBox(ui("Preview"), &dialog);
     auto* preview_layout = new QVBoxLayout(preview_group);
-    auto* preview = new QLabel(preview_group);
-    preview->setObjectName(QStringLiteral("lcd-palette-preview"));
-    preview->setAlignment(Qt::AlignCenter);
-    preview->setFrameShape(QFrame::StyledPanel);
+    auto* preview = new PalettePreview(preview_group, mode);
     preview_layout->addWidget(preview);
-    details->addWidget(preview_group);
+    details->addWidget(preview_group, 1);
     auto* colors = new QFormLayout;
     auto* foreground = new QPushButton(&dialog);
     auto* background = new QPushButton(&dialog);
@@ -350,7 +396,6 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     colors->addRow(ui("Backlight color"), light);
     colors->addRow(light_preview);
     details->addLayout(colors);
-    details->addStretch();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply"));
     buttons->button(QDialogButtonBox::Cancel)->setText(ui("Close"));
@@ -371,9 +416,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
                              on ? palette.foreground.rgb()
                                 : (palette.backlit ? palette.backlight : palette.background).rgb());
             }
-        // Fixed integral magnification retains the LCD's native pixel edges.
-        preview->setPixmap(QPixmap::fromImage(
-            lcd.scaled(384, 192, Qt::IgnoreAspectRatio, Qt::FastTransformation)));
+        preview->set_lcd(lcd);
         foreground->setText(palette.foreground.name().toUpper());
         foreground->setIcon(lcd_swatch(palette.foreground, palette.foreground));
         background->setText(palette.background.name().toUpper());
@@ -390,6 +433,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         rename->setEnabled(editable);
         remove->setEnabled(editable);
         create->setEnabled(staged.custom.size() < custom_limit);
+        save_as->setEnabled(create->isEnabled());
     };
     const auto rebuild = [&] {
         choices->blockSignals(true);
@@ -505,13 +549,20 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
                           })
             .trimmed();
     };
-    QObject::connect(create, &QPushButton::clicked, &dialog, [&] {
+    const auto add_scheme = [&](bool copy) {
         if (staged.custom.size() >= custom_limit)
             return;
-        const auto name = name_for({}, {});
+        auto palette = copy ? staged.current() : DisplayPreferences{}.current();
+        QString initial;
+        if (copy) {
+            QStringList names;
+            for (const auto& entry : staged.palettes())
+                names.append(entry.name);
+            initial = copy_title(palette.name, names, 64);
+        }
+        const auto name = name_for(initial, {});
         if (name.isEmpty())
             return;
-        auto palette = staged.current();
         palette.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         palette.name = name;
         palette.backlit = false;
@@ -528,7 +579,9 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         } catch (const std::exception& e) {
             QMessageBox::warning(&dialog, ui("Invalid color scheme"), localized_error(e.what()));
         }
-    });
+    };
+    QObject::connect(create, &QPushButton::clicked, &dialog, [&] { add_scheme(false); });
+    QObject::connect(save_as, &QPushButton::clicked, &dialog, [&] { add_scheme(true); });
     QObject::connect(rename, &QPushButton::clicked, &dialog, [&] {
         const auto found = custom();
         if (found == staged.custom.end())

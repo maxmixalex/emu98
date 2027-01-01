@@ -90,14 +90,6 @@ QIcon editor_icon(const QPalette& palette, ToolIcon kind) {
         p.drawPolyline(QPolygonF{{13, 9}, {16, 12}, {13, 15}});
         p.drawLine(11, 9, 9, 15);
         break;
-    case ToolIcon::macro:
-        p.drawRoundedRect(QRectF(1, 4, 18, 12), 2, 2);
-        for (int y : {7, 10})
-            for (int x : {4, 7, 10, 13, 16})
-                p.drawPoint(x, y);
-        color();
-        p.drawLine(6, 13, 14, 13);
-        break;
     case ToolIcon::create:
         p.drawPolygon(QPolygonF{{4, 2}, {12, 2}, {16, 6}, {16, 18}, {4, 18}});
         p.drawPolyline(QPolygonF{{12, 2}, {12, 6}, {16, 6}});

@@ -84,6 +84,13 @@ const Dictionary& dictionary() {
                 continue;
             add(code, word);
         }
+        // Operator aliases participate in longest-match selection: *Row
+        // and *Row+ must win over * just as != must win over !.
+        add(0x89, "+");
+        add(0xa9, "*");
+        add(0xb9, "/");
+        add(0xa8, "^");
+        add(0xab, "!");
         add(0x0e, "->");
         add(0x10, "<=");
         add(0x11, "!=");
@@ -120,35 +127,15 @@ Match lex(std::string_view text, Context state) {
         return {13, text.starts_with("\r\n") ? 2u : 1u};
     if (c == '\t')
         return {' ', 1};
-    if (!state.comment && !state.literal) {
-        switch (c) {
-        case '[':
-            if (state.subscript)
-                return {'[', 1};
-            break;
-        case '+':
-            return {0x89, 1};
-        case '*':
-            return {0xa9, 1};
-        case '/':
-            return {0xb9, 1};
-        case '^':
-            return {0xa8, 1};
-        case '!':
-            if (!text.starts_with("!="))
-                return {0xab, 1};
-            break;
-        case '-':
-            if (!text.starts_with("->"))
-                return {u16(state.unary ? 0x87 : 0x99), 1};
-            break;
-        default:
-            break;
-        }
-    }
-    for (const auto& [token, word] : dictionary()[c])
-        if ((c >= 128 || (!state.comment && !state.literal)) && text.starts_with(word))
-            return {token, word.size()};
+    const bool expression = !state.comment && !state.literal;
+    if (expression && c == '[' && state.subscript)
+        return {'[', 1};
+    if (expression || c >= 128)
+        for (const auto& [token, word] : dictionary()[c])
+            if (text.starts_with(word))
+                return {token, word.size()};
+    if (expression && c == '-')
+        return {u16(state.unary ? 0x87 : 0x99), 1};
     if (c >= 32 && c < 127)
         return {c, 1};
     return {};
@@ -262,21 +249,27 @@ std::string basic_source(std::span<const u8> code) {
     return text;
 }
 std::vector<BasicSource> open_basic_archive(std::span<const u8> archive) {
-    const auto programs = inspect_g1m_programs(archive);
+    const auto records = detail::editor_records(archive);
     std::vector<BasicSource> result;
     std::size_t cursor = 32;
     u32 remaining = 0;
-    for (const auto& p : programs) {
+    for (const auto& p : records) {
         if (!remaining) {
             for (auto b : archive.subspan(cursor + 16, 4))
                 remaining = (remaining << 8) | b;
             cursor += 20;
         }
-        result.push_back(
-            {p.name, basic_source(archive.subspan(cursor + 34, p.size - 10)), cursor, p.size + 24});
+        // Other records stay in the original buffer. Advance over them even
+        // when the following program belongs to a different PROGRAM group.
+        if (p.type == 1)
+            result.push_back({p.name, basic_source(archive.subspan(cursor + 34, p.size - 10)),
+                              cursor, p.size + 24});
         cursor += p.size + 24;
         --remaining;
     }
+    if (result.empty())
+        throw Fault(
+            "This archive contains non-program data. Import it into storage memory instead.");
     return result;
 }
 StorageFile make_basic_program(std::string_view name, std::string_view source) {
@@ -309,7 +302,7 @@ StorageFile edit_basic_archive(const StorageFile& archive, std::size_t index,
             auto field = b.begin() + std::ptrdiff_t(p.record + 8);
             std::fill_n(field, 8, u8{});
             std::ranges::copy(native, field);
-            (void)inspect_g1m_programs(b);
+            (void)detail::editor_records(b);
         }
         return result;
     }
@@ -324,7 +317,7 @@ StorageFile edit_basic_archive(const StorageFile& archive, std::size_t index,
     for (unsigned j = 0; j < 4; ++j)
         b[16 + j] = u8(~size >> (24 - 8 * j));
     b[20] = u8(~(size + 0xb8u));
-    (void)inspect_g1m_programs(b);
+    (void)detail::editor_records(b);
     return result;
 }
 } // namespace emu98

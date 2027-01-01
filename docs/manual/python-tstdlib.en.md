@@ -6,7 +6,7 @@ The interpreter provides a number of [built-in functions](python-11-builtins.en.
 
 ## 12.1. Mathematics
 
-The `math` module gives access to the underlying C library functions for floating point mathematics.
+The [`math`](python-13-math.en.md) module gives access to the underlying C library functions for floating point mathematics.
 
 ```pycon
 >>> import math
@@ -16,7 +16,7 @@ The `math` module gives access to the underlying C library functions for floatin
 10.0
 ```
 
-The trigonometric functions of `math` take radians, and the inverse trigonometric functions return radians. Angle settings in other calculator modes have no effect. When calculating a direction from two components, `atan2` uses both signs to determine the quadrant.
+The trigonometric functions of [`math`](python-13-math.en.md) take radians, and the inverse trigonometric functions return radians. Angle settings in other calculator modes have no effect. When calculating a direction from two components, `atan2` uses both signs to determine the quadrant.
 
 ```python
 import math
@@ -34,7 +34,7 @@ Normally `atan2(y, x)` measures an angle anticlockwise from the positive `x` axi
 
 ## 12.2. Random Choices
 
-The `random` module provides tools for making random selections.
+The [`random`](python-13-random.en.md) module provides tools for making random selections.
 
 ```pycon
 >>> import random
@@ -80,7 +80,7 @@ The points are `(3, 4)`, `(-4, 3)`, `(-3, -4)` and `(4, -3)`. Four rotations ret
 
 ## 12.4. The dir() Function
 
-The built-in function [`dir`](python-11-builtins.en.md#api-dir) lists names defined by a module. This generator expression selects names in `math` beginning with `si` and the call to [`sorted`](python-11-builtins.en.md#api-sorted) displays them alphabetically.
+The built-in function [`dir`](python-11-builtins.en.md#api-dir) lists names defined by a module. This generator expression selects names in [`math`](python-13-math.en.md) beginning with `si` and the call to [`sorted`](python-11-builtins.en.md#api-sorted) displays them alphabetically.
 
 ```pycon
 >>> import math

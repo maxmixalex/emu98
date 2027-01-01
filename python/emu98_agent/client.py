@@ -214,7 +214,7 @@ class Calculator:
                     180.0
                     if (
                         (self._giii_storage and command.startswith("storage-"))
-                        or command.startswith("main-")
+                        or command.startswith(("main-", "lua "))
                     )
                     else 30.0
                 )
@@ -276,6 +276,51 @@ class Calculator:
                 break
             status = self.run(MAX_CYCLES)
         return status
+
+    def execute_lua(self, source: str, *, isolated: bool) -> dict[str, object]:
+        """Execute Lua 5.4 in the current session or a disposable fork.
+
+        Return success, line, output and error. Guest changes made before a
+        failure are preserved in current mode. A fork never commits changes.
+        """
+        if not isinstance(source, str) or type(isolated) is not bool:
+            raise AgentError("Expected Lua source and an explicit session choice")
+        payload = source.encode("utf-8")
+        if len(payload) > 1024 * 1024:
+            raise AgentError("Script exceeds 1 MiB")
+        path = self._work / "script.lua"
+        try:
+            path.write_bytes(payload)
+            return object_record(self._request("lua isolated" if isolated else "lua current"))
+        finally:
+            path.unlink(missing_ok=True)
+
+    def register(self, name: str) -> int:
+        return uint(self._request(f"register {token(name)}"), 0xFFFFFFFF)
+
+    def read_memory(self, address: int, width: int = 1) -> int:
+        """Read a big-endian value. Width is in bytes."""
+        return uint(
+            self._request(f"read {uint(address, 0xFFFFFFFF)} {uint(width, 4, 1)}"), 0xFFFFFFFF
+        )
+
+    def write_memory(self, address: int, value: int, width: int = 1) -> None:
+        """Write mapped RAM only, using the debugger's cache-coherent edit."""
+        self._request(
+            f"write {uint(address, 0xFFFFFFFF)} {uint(width, 4, 1)} {uint(value, 0xFFFFFFFF)}"
+        )
+
+    def screen_hash(self) -> str:
+        return str(self._request("screen-hash"))
+
+    def pixel(self, x: int, y: int) -> bool:
+        return bool(self._request(f"pixel {uint(x, 127)} {uint(y, 63)}"))
+
+    def down(self, key: str) -> None:
+        self._request(f"down {token(key)}")
+
+    def up(self, key: str) -> None:
+        self._request(f"up {token(key)}")
 
     def tap(self, key: str) -> None:
         self._request(f"tap {token(key)}")
@@ -361,6 +406,11 @@ class Calculator:
         if method == "machine.status":
             fields(set())
             return self.status()
+        if method == "script.execute":
+            fields({"source", "isolated"})
+            if not isinstance(params["source"], str) or type(params["isolated"]) is not bool:
+                raise AgentError("Expected Lua source and an explicit session choice")
+            return self.execute_lua(params["source"], isolated=params["isolated"])
         if method == "machine.run":
             fields({"cycles"})
             return self.run(uint(params["cycles"], MAX_CYCLES))
@@ -611,6 +661,7 @@ METHODS = [
     "machine.info",
     "machine.status",
     "machine.run",
+    "script.execute",
     "machine.step",
     "machine.restart",
     "keyboard.tap",

@@ -3,25 +3,21 @@
 #include <optional>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QProcess>
+#include "language_process.hpp"
 #include <QTemporaryDir>
 namespace emu98::desktop {
 // One persistent Astral ty workspace for the open Python documents.
-class PythonLanguage {
+class PythonLanguage : private LanguageProcess {
   public:
     PythonLanguage(const QString& uri, bool graph_modules);
-    ~PythonLanguage();
     void sync(const QString& uri, const QString& text, int version);
     void close(const QString& uri);
     QJsonValue request(const QString& method, const QString& uri, const QJsonObject& pos);
 
   private:
     bool graph_modules_;
+    int file_number_ = 0;
     QTemporaryDir scratch_;
-    QProcess server_;
-    QByteArray input_;
-    int sequence_ = 0;
-    bool ready_ = false;
     QHash<QString, QString> paths_, sources_;
     QHash<QString, qint64> timestamps_;
     QStringList legend_;
@@ -42,8 +38,6 @@ class PythonLanguage {
     QHash<QString, Results> inferred_;
     const Results& returns(const QString& file);
     QString return_at(const QJsonObject& params);
-    void write(const QJsonObject& envelope);
-    QJsonValue rpc(const QString& method, const QJsonObject& params, bool notification = false);
     void refresh_files(const QString& uri);
 };
 } // namespace emu98::desktop

@@ -110,8 +110,10 @@ const char* dock_description(const QString& name) {
         return "Review recorded instructions and execution events.";
     if (name == QStringLiteral("debug-hardware-dock"))
         return "Inspect hardware and interrupt state.";
-    if (name == QStringLiteral("debug-autotester-dock"))
-        return "Run automated calculator tests.";
+    if (name == QStringLiteral("script-dock"))
+        return "Run, pause or stop a Lua script.";
+    if (name == QStringLiteral("gif-dock"))
+        return "Record the LCD as a GIF.";
     if (name.startsWith(QStringLiteral("debug-extra-memory-")))
         return "Inspect or visualize an additional memory range.";
     return "Calculator screen and keypad.";
@@ -198,7 +200,7 @@ QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& fra
     face.setStyleSheet(skin.stylesheet);
     auto* body = new QVBoxLayout(&face);
     auto* display = new QLabel(&face);
-    display->setPixmap(QPixmap::fromImage(lcd.scaled(256, 128)));
+    display->setPixmap(pixels::preview(lcd, QSize(256, 128), display->devicePixelRatioF()));
     body->addWidget(display, 0, Qt::AlignHCenter);
     for (const auto& group : skin.groups) {
         auto* grid = new QGridLayout;
@@ -919,7 +921,7 @@ void CalculatorWindow::import_dropped_resources(const QStringList& paths) {
                     select_hotkeys(ref, true);
             } else if (extension == QStringLiteral("e98editor")) {
                 (void)import_profile(path, true);
-            } else if (extension == QStringLiteral("e98bas")) {
+            } else if (extension == QStringLiteral("lua")) {
                 edit_script(path, {}, 1, false);
                 continue;
             } else if (extension == QStringLiteral("e98lcd")) {
@@ -1005,8 +1007,11 @@ bool CalculatorWindow::manage_skins(QString* pending) {
     left->addWidget(choices, 1);
     auto* operations = new QHBoxLayout;
     auto* rename_button = new QPushButton(ui("Rename…"), &dialog);
+    auto* save_as = new QPushButton(ui("Save as…"), &dialog);
+    save_as->setObjectName("skin-manager-save-as");
     auto* remove_button = new QPushButton(ui("Delete"), &dialog);
     operations->addWidget(rename_button);
+    operations->addWidget(save_as);
     operations->addWidget(remove_button);
     left->addLayout(operations);
     auto* transfer = new QHBoxLayout;
@@ -1054,6 +1059,7 @@ bool CalculatorWindow::manage_skins(QString* pending) {
             library.contains(path) && path.startsWith(QStringLiteral("data:user/skins/"));
         remove_button->setEnabled(managed);
         rename_button->setEnabled(managed);
+        save_as->setEnabled(false);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
         if (auto* old = preview_layout->takeAt(0)) {
             delete old->widget();
@@ -1068,6 +1074,7 @@ bool CalculatorWindow::manage_skins(QString* pending) {
             }
             const auto skin = load_skin(path);
             title->setText(skin_title(skin.name));
+            save_as->setEnabled(true);
             std::size_t key_count = 0;
             for (const auto& group : skin.groups)
                 key_count += group.keys.size();
@@ -1210,31 +1217,65 @@ bool CalculatorWindow::manage_skins(QString* pending) {
             update_skin_checks();
         }
     };
-    connect(rename_button, &QPushButton::clicked, &dialog, [&] {
+    const auto name_skin = [&](bool copy) {
         const auto selected = selected_id(*choices);
-        if (!selected.startsWith(QStringLiteral("data:user/skins/")) || !choices->currentItem())
+        if (!choices->currentItem() || selected.isEmpty() ||
+            (!copy && !selected.startsWith(QStringLiteral("data:user/skins/"))))
             return;
-        bool accepted = false;
-        const auto name = input_name(&dialog, ui("Rename…"), ui("Name"),
-                                     choices->currentItem()->text(0), &accepted,
-                                     [](const QString& value) {
-                                         return resource_filename_allowed(QStringLiteral("skins"),
-                                                                          value.trimmed())
-                                                    ? QString{}
-                                                    : ui("Invalid name");
-                                     })
-                              .trimmed();
-        if (!accepted || name.isEmpty())
+        auto initial = choices->currentItem()->text(0);
+        if (copy) {
+            QStringList names;
+            for (const auto& path : library)
+                names.append(QFileInfo(path).completeBaseName());
+            initial = copy_title(initial, names, 112);
+        }
+        const auto name =
+            input_name(
+                &dialog, copy ? ui("Save as…") : ui("Rename…"), ui("Name"), initial, nullptr,
+                [&](const QString& value) {
+                    const auto stem = value.trimmed();
+                    if (stem.size() > 112)
+                        return ui("Use a skin name of at most 112 characters.");
+                    if (stem.startsWith('.'))
+                        return ui("Remove the dot at the start of the name.");
+                    for (const auto c : stem)
+                        if (QStringLiteral("<>:\"/\\|?*").contains(c))
+                            return ui("Remove the following character from the name: %1.").arg(c);
+                    if (!resource_filename_allowed(QStringLiteral("skins"), stem))
+                        return ui("Choose a different name. This name is reserved or contains a "
+                                  "control character.");
+                    const auto ref =
+                        QStringLiteral("data:user/skins/") + stem + QStringLiteral(".e98skin");
+                    if ((copy || ref != selected) && library.contains(ref, Qt::CaseInsensitive))
+                        return ui("A skin with this name already exists. Enter a different name.");
+                    return QString{};
+                })
+                .trimmed();
+        if (name.isEmpty())
             return;
         try {
-            const auto target = rename_resource_file(selected, name);
-            library[library.indexOf(selected)] = target;
-            replace_selection(selected, target);
-            rebuild(target);
+            if (copy) {
+                const auto target =
+                    QStringLiteral("data:user/skins/") + name + QStringLiteral(".e98skin");
+                if (QFileInfo::exists(resource_path(target)))
+                    throw Fault("A resource with this filename already exists");
+                const auto bytes = read_resource(selected, skin_limit);
+                (void)parse_skin(bytes);
+                write_resource(target, bytes);
+                library.append(target);
+                rebuild(target);
+            } else {
+                const auto target = rename_resource_file(selected, name);
+                library[library.indexOf(selected)] = target;
+                replace_selection(selected, target);
+                rebuild(target);
+            }
         } catch (const std::exception& error) {
             QMessageBox::warning(&dialog, ui("Skin refused"), localized_error(error.what()));
         }
-    });
+    };
+    connect(rename_button, &QPushButton::clicked, &dialog, [&] { name_skin(false); });
+    connect(save_as, &QPushButton::clicked, &dialog, [&] { name_skin(true); });
     connect(remove_button, &QPushButton::clicked, &dialog, [&] {
         const auto selected = selected_id(*choices);
         if (!selected.startsWith(QStringLiteral("data:user/skins/")) || !choices->currentItem() ||
@@ -1346,6 +1387,7 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
     DockLayoutTransaction dock_transaction(*layout());
     set_split_display(false, true);
     storage_dock_->hide();
+    gif_dock_->hide();
     if (debug_workspace_)
         debug_workspace_->hide_all();
     for (const auto& area : recipe.areas)
@@ -1515,10 +1557,13 @@ void CalculatorWindow::manage_layouts(QString* pending) {
     auto* save = new QPushButton(ui("Save current layout…"), &dialog);
     save->setObjectName(QStringLiteral("layout-manager-save"));
     auto* rename = new QPushButton(ui("Rename…"), &dialog);
+    auto* save_as = new QPushButton(ui("Save as…"), &dialog);
+    save_as->setObjectName("layout-manager-save-as");
     auto* remove = new QPushButton(ui("Delete"), &dialog);
     auto* actions = new QHBoxLayout;
     actions->addWidget(save);
     actions->addWidget(rename);
+    actions->addWidget(save_as);
     actions->addWidget(remove);
     left->addLayout(actions);
     auto* transfer = new QHBoxLayout;
@@ -1564,6 +1609,7 @@ void CalculatorWindow::manage_layouts(QString* pending) {
         const bool user = selected >= preset_count && selected < preset_count + int(library.size());
         const bool builtin = selected >= 0 && selected < preset_count;
         rename->setEnabled(user);
+        save_as->setEnabled(!selected_id(*choices).isEmpty() && (user || builtin));
         remove->setEnabled(user);
         buttons->button(QDialogButtonBox::Ok)
             ->setEnabled(!selected_id(*choices).isEmpty() && (user || builtin));
@@ -1634,20 +1680,34 @@ void CalculatorWindow::manage_layouts(QString* pending) {
             .trimmed();
     };
     connect(choices, &QListWidget::currentItemChanged, &dialog, update_preview);
-    connect(save, &QPushButton::clicked, &dialog, [&] {
-        const auto name = ask_name({}, -1);
+    const auto save_layout = [&](LayoutEntry item, const QString& initial) {
+        const auto name = ask_name(initial, -1);
         if (name.isEmpty())
             return;
         try {
             const auto reference = new_resource_path(QStringLiteral("layouts"), name);
-            current.name = name;
-            current.resource = reference;
-            write_resource(current.resource, layout_bytes(current));
-            library.push_back(current);
+            item.name = name;
+            item.resource = reference;
+            write_resource(item.resource, layout_bytes(item));
+            library.push_back(std::move(item));
             rebuild(int(library.size()) + preset_count - 1);
         } catch (const std::exception& e) {
             QMessageBox::warning(&dialog, ui("Layouts"), localized_error(e.what()));
         }
+    };
+    connect(save, &QPushButton::clicked, &dialog, [&] { save_layout(current, {}); });
+    connect(save_as, &QPushButton::clicked, &dialog, [&] {
+        const auto i = index();
+        if (i < 0 || i >= preset_count + int(library.size()))
+            return;
+        // Save the selected preset's complete responsive recipe, including
+        // variants for other monitor sizes, not this window's rendered state.
+        QStringList names;
+        for (const auto& entry : library)
+            names.append(entry.name);
+        save_layout(i < preset_count ? presets[std::size_t(i)]
+                                     : library[std::size_t(i - preset_count)],
+                    copy_title(choices->currentItem()->text(), names, 64));
     });
     connect(rename, &QPushButton::clicked, &dialog, [&] {
         const int i = index() - preset_count;

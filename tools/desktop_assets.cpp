@@ -200,14 +200,12 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             html += table_html(*table);
             block = table->lastCursorPosition().block();
         } else if (block.blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
-            if (python) {
-                const auto lang =
-                    block.blockFormat().stringProperty(QTextFormat::BlockCodeLanguage);
-                const bool shell = lang == "pycon" || block.text().startsWith(">>> ");
-                html += lang == "python" ? "<div class=\"highlight-python\">"
-                        : shell          ? "<div class=\"highlight-pycon\">"
-                                         : "<div class=\"highlight-text\">";
-            }
+            const auto lang = block.blockFormat().stringProperty(QTextFormat::BlockCodeLanguage);
+            const bool shell = lang == "pycon" || block.text().startsWith(">>> ");
+            const auto tag = lang == "python" || lang == "lua" || lang == "basic" ? lang
+                             : shell ? QStringLiteral("pycon")
+                                     : QStringLiteral("text");
+            html += QStringLiteral("<div class=\"highlight-%1\">").arg(tag);
             html += QStringLiteral("<pre>") + block.text().toHtmlEscaped();
             while (block.next().isValid() &&
                    block.next().blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
@@ -215,8 +213,7 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
                 html += QLatin1Char('\n') + block.text().toHtmlEscaped();
             }
             html += QStringLiteral("</pre>\n");
-            if (python)
-                html += "</div>\n";
+            html += "</div>\n";
         } else if (paragraph.startsWith(note_start)) {
             const auto kind = paragraph.section(note_end, 0, 0).mid(1);
             const auto label = paragraph.section(note_end, 1, 1);
@@ -234,7 +231,7 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
                                    ? QString{}
                                    : block.begin().fragment().charFormat().anchorHref();
             if (child.startsWith("python-") || child.startsWith("basic-") ||
-                child.startsWith("macro-")) {
+                child.startsWith("lua-")) {
                 if (pending && indent == 1 && child.endsWith(".md"))
                     children.append(child);
                 if (home) {
@@ -265,10 +262,11 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
                 const auto marker = list->format().style() == QTextListFormat::ListDecimal
                                         ? list->itemText(block)
                                         : QString(QChar(0x2022));
-                html += QStringLiteral(
-                            "<p style=\"margin-left:%1px;text-indent:-16px\">%2 &nbsp;%3</p>\n")
-                            .arg(18 * indent)
-                            .arg(marker, paragraph);
+                html +=
+                    QStringLiteral("<p class=\"item\" "
+                                   "style=\"margin-left:%1px;text-indent:-16px\">%2 &nbsp;%3</p>\n")
+                        .arg(18 * indent)
+                        .arg(marker, paragraph);
             }
         } else if (signature) {
             const auto symbol = block.text().section('(', 0, 0);
@@ -280,7 +278,11 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
             html += "<dl class=\"py function\"><dt class=\"sig sig-object py\">" + anchor +
                     paragraph + "</dt><dd>\n";
             definition = true;
-        } else if (!block.text().isEmpty())
+        } else if (paragraph.startsWith("<a name=\"fn-"))
+            html += QStringLiteral("<p class=\"footnote\">%1</p>\n").arg(paragraph);
+        else if (block.next().text().startsWith(foot_start))
+            html += QStringLiteral("<p class=\"notes\">%1</p>\n").arg(paragraph);
+        else if (!block.text().isEmpty())
             html += QStringLiteral("<p>%1</p>\n").arg(paragraph);
     }
     if (definition)
@@ -307,7 +309,7 @@ void manual(const QDir& source, const QDir& out) {
         const auto suffix = language + QStringLiteral(".md");
         sections += topic(source, out, suffix, files);
         for (const QString& category :
-             {QStringLiteral("macro"), QStringLiteral("basic"), QStringLiteral("python")}) {
+             {QStringLiteral("lua"), QStringLiteral("basic"), QStringLiteral("python")}) {
             const auto children = source.entryList({category + "-*." + suffix}, QDir::Files);
             QSet<QString> pending(children.begin(), children.end());
             sections += topic(source, out, category + "." + suffix, files, &pending);

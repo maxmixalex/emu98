@@ -1,6 +1,6 @@
 #include "language_server.hpp"
 #include "basic_language.hpp"
-#include "macro_language.hpp"
+#include "lua_language.hpp"
 #include "python_language.hpp"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -24,13 +24,13 @@ struct SourceModel {
     QString language;
     int version = 0;
     std::unique_ptr<basic::LanguageModel> basic;
-    std::unique_ptr<macros::LanguageModel> macro;
+    std::shared_ptr<LuaLanguage> lua;
     std::shared_ptr<PythonLanguage> python;
     QJsonValue request(const QString& method, const QString& uri, const Obj& where) const {
         if (basic)
             return basic->request(method, uri, where);
-        if (macro)
-            return macro->request(method, uri, where);
+        if (lua)
+            return lua->request(method, uri, where);
         if (python)
             return python->request(method, uri, where);
         return QJsonValue(QJsonValue::Undefined);
@@ -89,7 +89,10 @@ Obj LanguageServer::dispatch(const Obj& message) {
     if (uri.isEmpty())
         return error(-32602, "Missing URI");
     if (method == "textDocument/didClose") {
-        if (auto previous = files_.take(uri); previous && previous->python) {
+        auto previous = files_.take(uri);
+        if (previous && previous->lua)
+            previous->lua->close(uri);
+        if (previous && previous->python) {
             previous->python->close(uri);
             previous.reset();
             if (python_.use_count() == 1)
@@ -117,9 +120,12 @@ Obj LanguageServer::dispatch(const Obj& message) {
         model->version = doc["version"].toInt();
         if (lang == "casio-basic")
             model->basic = std::make_unique<basic::LanguageModel>(text);
-        else if (lang == "e98-basic")
-            model->macro = std::make_unique<macros::LanguageModel>(text);
-        else if (lang == "casio-python" || lang == "python") {
+        else if (lang == "lua") {
+            if (!lua_)
+                lua_ = std::make_shared<LuaLanguage>();
+            model->lua = lua_;
+            lua_->sync(uri, text, model->version);
+        } else if (lang == "casio-python" || lang == "python") {
             if (!python_)
                 python_ = std::make_shared<PythonLanguage>(uri, doc["graphModules"].toBool(true));
             model->python = python_;

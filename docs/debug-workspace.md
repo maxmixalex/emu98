@@ -42,31 +42,23 @@ native interpreter debugger described below.
 Memory editing is intentionally restricted to mapped writable RAM;
 flash and MMIO are never written by the array editor.
 
-## Isolated autotester
+## Automated checks with Lua
 
-Choose New or Open in Autotester to edit an e98 BASIC file (`.e98bas`) in
-the program editor. Run starts a private copy of the current session. RAM,
-flash, CPU, LCD and in-memory SD changes stay in that copy. Disconnect
-USB or serial devices and eject file-backed SD media before starting.
+Use the **Lua scripts** panel to run assertions against a live session or
+an isolated copy. The caller chooses the target. The following example
+validates the target before advancing the guest.
 
-For example, the following test runs 100000 cycles and compares R0 and four
-bytes of RAM with hexadecimal values chosen for the program under test.
-
-```basic
-RUN 100000
-ASSERT REG R0 = 0000002A
-ASSERT MEM 88001000 = 0000002A
+```lua
+assert(emu.isolated, "choose an isolated session")
+local start = emu.cycles
+run(1000)
+assert(emu.cycles - start >= 1000)
+print(calc.cpu.pc, calc.screen.hash())
 ```
 
-Use `DOWN SHIFT` and `UP SHIFT` to hold a key across instructions, or use
-`TAP`, `HOLD` and `WAIT` as in a keyboard macro. `ASSERT LCD = digest`
-compares the frame with a 64-digit hexadecimal SHA-256 value. A test needs
-at least one assertion. Cancellation is checked between 100000-cycle batches.
-CLI replay files remain separate from e98 BASIC programs.
-
-Regression tests cover actual CPU instruction and MMIO tracing, bounded trace
-buffers, side-effect-free observation, search and RAM editing, isolated test
-success/failure/cancellation, and real Qt docks and memory-image pixels.
+Pause and stop controls share the panel with script output and errors.
+For examples comparing memory widths and screen regions, see the
+[automation guides](manual/lua-howto.en.md).
 
 ## Timer editing and symbol import
 
@@ -107,13 +99,10 @@ rejection, and subsequent original OS arithmetic.
 
 ## Headless and agent access
 
-Replay supports `call-stack-capture on|off`, `call-stack-list`,
-`call-stack-clear`, `basic-scalars`, `basic-scalar-edit A -2.5` and
-`basic-complex-edit B 4.25 -1.5`.
 The Python SDK exposes `debug.callstack.capture` (boolean `enabled`),
 `debug.callstack.list`, `debug.callstack.clear`, `debug.basic.scalars` and
 `debug.basic.edit` (string `name` and `value`), and `debug.basic.complex.edit`
-(string `name`, `real` and `imaginary`). Complex entries in `basic-scalars`
+(string `name`, `real` and `imaginary`). Complex entries in `debug.basic.scalars`
 include a `complex` object containing both exact decimal strings. Lists are structured JSON;
 unrecognized BASIC layouts return an empty variable list. Call history is
 ordered oldest to newest. Faulted guest sessions allow observation but not
@@ -179,11 +168,9 @@ registers or directly edits the device's cached state. Arbitrary or unknown
 MMIO, DMA triggers and communication FIFOs remain non-editable. Pause and
 disconnect links before editing. Existing timer controls remain available.
 
-Replay: `freeze-set R0 0x2a`, `freeze-set M16@0x88001000 0x1234`,
-`freeze-list`, `freeze-remove 0`, `freeze-clear`, `port-list`, and
-`port-write 0xa405013a 1 0x3e`. Replay/Agent values are numeric; freeze memory
-addresses accept decimal or `0x` hexadecimal. Agent methods mirror these
-operations (`debug.freeze.*`, `debug.port.*`).
+Use `debug.freeze.set` with a target such as `R0` or `M16@0x88001000`
+and a numeric value. Query `debug.port.list` before writing a modeled port
+with `debug.port.write`. The [Agent API](agent-api.md) lists the parameters.
 
 ## Native BASIC statement debugger (experimental)
 
@@ -234,12 +221,11 @@ invalidates the old digest; explicitly rebind a breakpoint to the new source.
 No ROM patches, firmware fingerprint allowlists or guessed fallback addresses
 are used. Unrecognized layouts refuse debugging.
 
-Replay commands: `basic-programs`, `basic-debug-state`, `basic-debug-enable`,
-`basic-debug-disable`, `basic-break-add "D" 8`, `basic-break-remove "D" 8`,
-`basic-break-clear`, `basic-next`, `basic-step-over`, `basic-step-out`,
-`basic-resume`. `basic-next` arms the next native entry and `basic-resume`
-continues past the current entry; follow a stepping/resume command
-with a bounded `wait CYCLES`. Inspect `basic-debug-state` to determine whether
+Use `debug.basic.programs` to obtain program names and offsets. Call
+`debug.basic.enable` and set breakpoints with `debug.basic.breakpoint.add`.
+Use `debug.basic.next` to arm a stop at the next statement or
+`debug.basic.resume` to continue. Follow the command with a bounded
+`machine.run`. Inspect `debug.basic.state` to determine whether
 an actual statement was reached. Its `step` and `frames` fields report the
 armed stepping mode and live validated native frames. The last source offset can identify program
 end, which is not an independently selectable source breakpoint. Other

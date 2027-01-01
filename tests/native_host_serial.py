@@ -134,7 +134,7 @@ class Peer:
 
 def run(executable: Path, folder: Path, args: list[str], script: list[str]) -> None:
     result = subprocess.run(
-        [str(executable), *args, "--replay", "-"],
+        [str(executable), *args, "--stdio"],
         cwd=folder,
         input="\n".join(script) + "\n",
         capture_output=True,
@@ -152,7 +152,7 @@ def serial_round_trip(executable: Path, folder: Path, rom: Path, sh3: bool) -> N
     peer = Peer(master)
     try:
         with subprocess.Popen(
-            [str(executable), "--serial-host", str(rom), "--replay", "-", "--nor-compat"],
+            [str(executable), "--serial-host", str(rom), "--stdio", "--nor-compat"],
             cwd=folder,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

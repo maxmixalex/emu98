@@ -51,7 +51,7 @@ def transfer(cli: Path, folder: Path, rom: Path, info: bytes = b"") -> bytes:
     peer = Peer(master)
     try:
         with subprocess.Popen(
-            [cli, "--serial-host", rom, "--replay", "-"],
+            [cli, "--serial-host", rom, "--stdio"],
             cwd=folder,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

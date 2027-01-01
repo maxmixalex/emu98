@@ -7,11 +7,13 @@ descriptors. See [GIII setup](giii-development.md) for the supported 3.50 and
 
 ## Desktop
 
-- **Tools → Program editor** opens BASIC programs and Python scripts,
+- **Tools > Program editor** opens Casio BASIC, MicroPython and Lua in tabs,
   including files opened from storage. The Python workspace follows the
   calculator interpreter through calls, line stops and exceptions.
-- Macro playback shows the active step and a stop button. Calculator input
-  is locked during playback by default. Change this in keyboard settings.
+- [Lua 5.4 scripts](manual/lua.en.md) support key input, emulated time,
+  CPU and memory inspection, display checks and assertions. Choose the
+  current calculator or an isolated copy for each run. The Lua scripts
+  panel shows progress, output, pause and stop controls.
 - Copy, paste and import share conflict choices for files and folders.
   Storage verification after a VHD edit checks the modified sectors and
   compares files against the calculator's post-ejection storage.
@@ -21,8 +23,8 @@ descriptors. See [GIII setup](giii-development.md) for the supported 3.50 and
   geometry for pointer input and highlighting.
 - The screen follows the native contrast control. Palette blending approximates
   the LCD response. Raw VRAM, frame hashes and monochrome dumps stay unchanged.
-- Use **Tools → Keyboard macros** to preview the five built-in macros,
-  record a new one or replay a recent entry. **Emulation → Exit examination
+- Use **Tools > Lua scripts** to record input or execute a saved script.
+  **Emulation > Exit examination
   mode** restores pre-exam data on SH4A GII and GIII. See [the workbench guide](desktop-workbench.md).
 - Drop native files including G1M onto a running calculator to open the
   import preview. GII storage management can also export live main-memory

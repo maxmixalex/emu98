@@ -27,7 +27,7 @@ exhaustive SuperH ISA validation or a cycle-accurate CPU model.
 
 ## Local regression evidence
 
-The reference 2.05 replay checks seven LCD frames over 544 million cycles in
+The reference 2.05 SDK regression checks seven LCD frames over 544 million cycles in
 both compatibility and timed NOR modes. The first sample captures the menu
 at 40 million cycles with a full battery. The owned-ROM snapshot test
 retains the one-bar frame as a separate assertion at ADC code 470. The other
@@ -79,7 +79,7 @@ must still pass.
 | SD | SH3 GII FAT16/DMA; SH4A 2.05 compatibility-NOR FAT32 read/write up to 32 GiB | Strict-NOR SH4A initialization, physical timing, other board/OS combinations |
 | Storage | Bounded native virtual P7 import/browse/export and file management | General OS ABI, arbitrary guest file formats |
 | Desktop | 35 built-in skins, synthetic Qt and selected native BASIC/ROM tests | Full interactive native-ROM GUI verification on every host; e98skin v5 deferred |
-| Agent | Local JSON Lines, SDK and deterministic replay | Public network server, stable C ABI or MCP server |
+| Agent | Local JSON Lines, SDK and Lua 5.4 scripts | Public network server, stable C ABI or MCP server |
 
 ROM-dependent tests remain local; public CI runs only synthetic fixtures. No
 firmware, guest file content or user snapshots are distributed. See

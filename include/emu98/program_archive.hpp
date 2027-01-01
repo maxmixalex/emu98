@@ -34,6 +34,8 @@ inline bool fixed_msc_record(std::string_view path, std::size_t bytes) {
            (path == "@MainMem/ALPHAMEM.g1m" && bytes == 772);
 }
 namespace detail {
+// Enforce password and program-mode checks even when the bundle has data records.
+std::vector<G1mRecord> editor_records(std::span<const u8> data);
 std::string native_program_name(std::string_view text);
-}
+} // namespace detail
 } // namespace emu98

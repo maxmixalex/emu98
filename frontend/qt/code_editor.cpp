@@ -1,4 +1,6 @@
 #include "code_editor.hpp"
+#include "manual.hpp"
+#include <QDir>
 #include "program_language.hpp"
 #include <QMimeData>
 #include <QToolBar>
@@ -336,8 +338,7 @@ int CodeEditor::hint_width(const QString& label) const {
     return QFontMetrics(hint_font(), this).horizontalAdvance(label) + 10;
 }
 void CodeEditor::analyze_tokens() {
-    // Macro lexemes already use their language model directly in the highlighter.
-    if (language_.preview_color || (language_.id != "casio-python" && !token_editor()))
+    if (language_.preview_color || language_.id.isEmpty())
         return;
     constexpr std::array roles{Ink::variable, Ink::function, Ink::parameter, Ink::property,
                                Ink::type,     Ink::module,   Ink::keyword,   Ink::number,
@@ -427,6 +428,11 @@ void CodeEditor::zoom_to(int points) {
     // Keep the C/O in AC/ON from shaping into a percent-sign ligature.
     face.setStyleStrategy(QFont::PreferNoShaping);
     setFont(face);
+    // A new tab can attach a document with the application's proportional
+    // font while the editor already uses the requested face. In that case
+    // QWidget sends no FontChange, so synchronize the document explicitly.
+    if (document()->defaultFont() != font())
+        document()->setDefaultFont(font());
     completion_.popup()->setFont(face);
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
     for (auto* highlighter : document()->findChildren<QSyntaxHighlighter*>())
@@ -617,7 +623,7 @@ bool CodeEditor::event(QEvent* event) {
         if (!completion_.popup()->isVisible())
             close_signature();
     }
-    if (event->type() == QEvent::KeyPress && language_.id == "casio-python" && !isReadOnly()) {
+    if (event->type() == QEvent::KeyPress && language_.opens_block && !isReadOnly()) {
         const auto* key = static_cast<QKeyEvent*>(event);
         const auto mods = key->modifiers();
         const bool tab = key->key() == Qt::Key_Tab;
@@ -1261,6 +1267,13 @@ void CodeEditor::set_breakpoints(const EditorBreakpoints& points, int active) {
     mark_line();
 }
 
+CodeEditor* CodeEditor::insertion_target() {
+    // The strip and the command picker may take focus while an expression
+    // is being edited. Never send a symbol to the underlying program then.
+    auto* field = dynamic_cast<CodeEditor*>(findChild<QPlainTextEdit*>("breakpoint-condition"));
+    return field && field->isVisibleTo(this) ? field : this;
+}
+
 void CodeEditor::edit_breakpoint(int line) {
     const auto block = document()->findBlockByNumber(line - 1);
     if (!language_.edit_breakpoint || !block.isValid())
@@ -1459,13 +1472,14 @@ void CodeEditor::complete(bool manual) {
         if (only_choices && candidate["kind"].toInt() != 12)
             continue;
         const auto key = candidate["label"].toString();
-        if (python && !key.isEmpty())
+        if ((python || language_.id == "lua") && !key.isEmpty())
             completion_items_.insert(key, candidate.toObject());
-        if (!key.isEmpty() &&
-            (language_.id != "e98-basic" || list.contains(key, Qt::CaseInsensitive))) {
+        if (!key.isEmpty()) {
             if (!list.contains(key))
                 list.append(key);
             auto detail = candidate["detail"].toString();
+            if (language_.id == "lua" && detail.isEmpty())
+                detail = candidate["labelDetails"]["description"].toString();
             if (language_.id == "casio-python")
                 detail = hints::completion(key, detail, candidate["kind"].toInt());
             completion_hints_[key] = {detail, hints::description(candidate["documentation"]), {}};
@@ -1593,6 +1607,51 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
                 signature = true;
             } else
                 info.example = part["value"].toString();
+        }
+    }
+    if (language_.id == "lua") {
+        // EmmyLua returns MarkupContent. Split the fenced signature from
+        // the prose so the same card renderer can style both languages.
+        if (!values.isEmpty() && values.first()["kind"].toString() == "markdown") {
+            auto markdown = info.signature.trimmed();
+            info.signature.clear();
+            if (markdown.startsWith("```lua\n")) {
+                const auto end = markdown.indexOf("\n```", 7);
+                if (end >= 0) {
+                    info.signature = markdown.mid(7, end - 7).trimmed();
+                    markdown = markdown.mid(end + 4).trimmed();
+                    if (markdown.startsWith("---"))
+                        markdown = markdown.mid(3).trimmed();
+                }
+            }
+            info.description = markdown;
+        }
+        static const QRegularExpression key(R"lua((["'])([^"'\\\s]+)\1)lua");
+        const auto text = cursor.block().text();
+        auto match = key.globalMatch(text);
+        while (match.hasNext()) {
+            const auto item = match.next();
+            if (cursor.positionInBlock() < item.capturedStart() ||
+                cursor.positionInBlock() >= item.capturedEnd())
+                continue;
+            const auto label = item.captured(2);
+            if (key_body_.isNull()) {
+                auto* owner = parentWidget();
+                while (owner && owner->parentWidget())
+                    owner = owner->parentWidget();
+                if (owner)
+                    key_body_ = owner->findChild<QWidget*>("calculator-body");
+                key_images_ = skin_key_images(parentWidget());
+            }
+            const auto keycap = key_images_.value(label);
+            if (!keycap.isNull()) {
+                // A literal hover already contains its value. Show the key
+                // only once, preserving any diagnostics appended below.
+                info = {};
+                info.key_image = keycap;
+                info.signature = label;
+            }
+            break;
         }
     }
     if (token_editor()) {
@@ -1736,10 +1795,19 @@ void CodeEditor::display(QTextBrowser* view, const CodeHint& info, const QPoint&
                  hints::markup(visible, language_.id, sample));
     };
     QStringList pieces;
-    if (!info.signature.isEmpty())
+    if (!info.key_image.isNull()) {
+        const auto size = info.key_image.size().scaled(92, 44, Qt::KeepAspectRatio);
+        view->document()->addResource(QTextDocument::ImageResource, QUrl("emu98:key"),
+                                      info.key_image);
+        pieces << QStringLiteral("<img src='emu98:key' width='%1' height='%2' valign='middle'> %3")
+                      .arg(size.width())
+                      .arg(size.height())
+                      .arg(info.signature.toHtmlEscaped());
+    } else if (!info.signature.isEmpty())
         pieces << code(false);
     if (!info.description.trimmed().isEmpty()) {
-        if (language_.id == "casio-python" && info.description.contains('\x60')) {
+        if ((language_.id == "casio-python" || language_.id == "lua") &&
+            info.description.contains('\x60')) {
             QTextDocument detail;
             detail.setMarkdown(info.description.trimmed(), QTextDocument::MarkdownNoHTML);
             auto html = QTextDocumentFragment(&detail).toHtml();
@@ -1807,6 +1875,18 @@ void CodeEditor::show_completion_hint(const QString& keyword) {
     show_hint(hint, anchor, false);
 }
 
+CodeEditor::WorkingCopy CodeEditor::suspend_external() {
+    WorkingCopy copy{std::move(directory_), std::move(external_path_), std::move(external_saved_)};
+    detach_external();
+    return copy;
+}
+void CodeEditor::resume_external(WorkingCopy copy) {
+    directory_ = std::move(copy.folder);
+    if (!copy.path.isEmpty()) {
+        watch_external(copy.path, copy.saved);
+        read_external();
+    }
+}
 void CodeEditor::detach_external() {
     external_.stop();
     failed_reads_ = 0;
@@ -1815,6 +1895,74 @@ void CodeEditor::detach_external() {
     directory_.reset();
     external_path_.clear();
     external_saved_.clear();
+}
+
+// Split the command line first. Substitutions are literal fragments of one
+// argument, including when a filename contains whitespace or percent signs.
+QStringList external_editor_arguments(const QString& pattern, const QString& path, int line,
+                                      int column) {
+    auto args = QProcess::splitCommand(pattern);
+    const auto file = QDir::toNativeSeparators(path);
+    bool named = false;
+    for (auto& arg : args) {
+        QString out;
+        for (qsizetype i = 0; i < arg.size(); ++i) {
+            if (arg.at(i) == '%' && i + 1 < arg.size()) {
+                const auto code = arg.at(i + 1);
+                if (code == 'f') {
+                    named = true;
+                    out += file;
+                } else if (code == 'l')
+                    out += QString::number(std::max(1, line));
+                else if (code == 'c')
+                    out += QString::number(std::max(1, column));
+                else if (code == '%')
+                    out += '%';
+                else {
+                    out += '%';
+                    continue;
+                }
+                ++i;
+            } else
+                out += arg.at(i);
+        }
+        arg = out;
+    }
+    if (!named)
+        args.append(file);
+    return args;
+}
+static QString external_program() {
+    auto program = QSettings().value("editor/externalExecutable").toString().trimmed();
+    if (!program.isEmpty())
+        return program;
+#if defined(Q_OS_WIN)
+    program = QStandardPaths::findExecutable(QStringLiteral("notepad.exe"));
+#elif defined(Q_OS_MACOS)
+    program = QStringLiteral("/usr/bin/open");
+#else
+    for (const auto& editor :
+         {QStringLiteral("code"), QStringLiteral("kate"), QStringLiteral("gedit"),
+          QStringLiteral("gnome-text-editor"), QStringLiteral("mousepad"), QStringLiteral("xed")}) {
+        program = QStandardPaths::findExecutable(editor);
+        if (!program.isEmpty())
+            break;
+    }
+#endif
+    return program;
+}
+bool open_external_editor(const QString& path, int line, int column) {
+    const auto program = external_program();
+    if (program.isEmpty())
+        return path.endsWith(".txt", Qt::CaseInsensitive) &&
+               QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    auto args = external_editor_arguments(QSettings().value("editor/externalArguments").toString(),
+                                          path, line, column);
+#ifdef Q_OS_MACOS
+    if (QSettings().value("editor/externalExecutable").toString().trimmed().isEmpty())
+        args.prepend("-t");
+#endif
+    return QProcess::startDetached(program, args);
 }
 
 // Always edit a private text copy. Never dispatch a .py through its shell
@@ -1849,25 +1997,9 @@ void CodeEditor::open_external(const QString& suffix, const QString& name) {
     while (file.toUtf8().size() > 235)
         file.chop(1);
     if (suffix == QStringLiteral(".py") || suffix == QStringLiteral(".bas") ||
-        suffix == QStringLiteral(".e98bas"))
+        suffix == QStringLiteral(".lua"))
         file += suffix;
-    QString program;
-    QStringList args;
-#if defined(Q_OS_WIN)
-    program = QStandardPaths::findExecutable(QStringLiteral("notepad.exe"));
-#elif defined(Q_OS_MACOS)
-    program = QStringLiteral("/usr/bin/open");
-    args << QStringLiteral("-t");
-#else
-    for (const auto& editor :
-         {QStringLiteral("code"), QStringLiteral("kate"), QStringLiteral("gedit"),
-          QStringLiteral("gnome-text-editor"), QStringLiteral("mousepad"), QStringLiteral("xed")}) {
-        program = QStandardPaths::findExecutable(editor);
-        if (!program.isEmpty())
-            break;
-    }
-#endif
-    if (program.isEmpty())
+    if (external_program().isEmpty())
         file += QStringLiteral(".txt");
     const auto path = external_path_.isEmpty() ? directory_->filePath(file) : external_path_;
     QSaveFile copy(path);
@@ -1877,8 +2009,9 @@ void CodeEditor::open_external(const QString& suffix, const QString& name) {
         failed();
         return;
     }
-    const bool ok = program.isEmpty() ? QDesktopServices::openUrl(QUrl::fromLocalFile(path))
-                                      : QProcess::startDetached(program, args << path);
+    const auto cursor = textCursor();
+    const bool ok =
+        open_external_editor(path, cursor.blockNumber() + 1, cursor.positionInBlock() + 1);
     if (!ok) {
         failed();
         return;

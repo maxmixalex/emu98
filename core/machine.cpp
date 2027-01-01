@@ -650,6 +650,11 @@ void Machine::key(std::string_view name, std::string_view action) {
         key_release_at_.erase(code);
         key_down_at_.try_emplace(code, cpu.cycles);
         key_matrix(7 - (code & 15), code >> 4, true);
+    } else if (action == "script-up") {
+        key_down_at_.erase(code);
+        key_release_at_.erase(code);
+        if (code != tap_active_)
+            key_matrix(7 - (code & 15), code >> 4, false);
     } else if (action == "up") {
         auto j = key_down_at_.find(code);
         if (j != key_down_at_.end() && cpu.cycles < j->second + 3 * scan_period(profile))

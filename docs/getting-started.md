@@ -33,7 +33,7 @@ Read the [desktop workbench guide](desktop-workbench.md) for key mappings, layou
 emu98-cli flash.bin --cycles 25000000 --frame menu.raw
 ```
 
-The CLI reports the modeled state as JSON. The [complete reference](cli-reference.md#run) covers deterministic replay, virtual USB, SD, import and error boundaries.
+The CLI reports the modeled state as JSON. The [complete reference](cli-reference.md#run) covers Lua scripts, virtual USB, SD, import and error boundaries.
 
 ## 简体中文
 

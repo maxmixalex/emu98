@@ -1,35 +1,153 @@
-# 绘图命令
+# 绘图和像素
 
-## 视窗
+数学坐标由 ViewWindow 映射到绘图区。像素命令直接使用行号和列号，左上角为第 1 行、第 1 列。图形屏幕上的绘图操作会保留到清除或重绘为止。
 
-`ViewWindow xmin,xmax,xscale,ymin,ymax,yscale` 依次设置两轴的下限、上限和刻度间隔。间隔只决定相邻刻度间的数值差。`ClrGraph` 清除图形。在 127 列、63 行的绘图区中，两端像素的中心相隔 126 列间距和 62 行间距。
+## ViewWindow
+
+`ViewWindow xmin,xmax,xscale,ymin,ymax,yscale`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+设置横纵轴的两端和刻度间距。每轴的最大、最小值不能相同。刻度间距不决定像素大小。
 
 ```basic
-ClrGraph
-ViewWindow -63,63,10,-31,31,10
-Circle 0,0,20
-F-Line 0,0,12,16
-PlotOn 12,16
+ViewWindow -6,6,1,-3,3,1
 ```
 
-两个方向上相邻像素均相差 1 个单位，因此半径 20 的圆保持圆形。线段终点在圆上，因为 `12²+16²=20²`。
+## ClrGraph
 
-## 数学坐标
+`ClrGraph`　命令，无返回值　fx-9860GII / fx-9860GIII
 
-`PlotOn x,y`、`PlotOff x,y` 和 `PlotChg x,y` 分别点亮、清除和反转点。`F-Line x1,y1,x2,y2` 连接两端点。`Circle x,y,r` 画圆，前两个参数给出圆心。横坐标向右增大，纵坐标向上增大。
-
-## 屏幕坐标
-
-`PxlOn`、`PxlOff`、`PxlChg` 和 `PxlTest` 先给行号，再给列号。行号向下增加。`Text row,column,item` 按像素放置文字，和按字符格定位的 [Locate](basic-09-console.zh_CN.md#section-2) 参数顺序正好相反。
+擦除图形屏幕，不接受范围参数。文字屏幕由 ClrText 单独清除。
 
 ```basic
 ClrGraph
+```
+
+## F-Line
+
+`F-Line x1,y1,x2,y2`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+按数学坐标连接两个端点。四个坐标均需提供数值，线段完全在视窗外时没有可见部分。
+
+```basic
+ViewWindow -5,5,1,-3,3,1:F-Line -4,-2,4,2
+```
+
+## Circle
+
+`Circle x,y,r`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+以给定点为圆心按半径 r 作圆。半径取正值。两轴单位长度不同时，屏幕上的圆会显得扁长。
+
+```basic
+ViewWindow -63,63,10,-31,31,10:Circle 0,0,20
+```
+
+## Horizontal
+
+`Horizontal y`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+在数值纵坐标 y 处画水平线。超出视窗的线不可见。
+
+```basic
+Horizontal 0
+```
+
+## Vertical
+
+`Vertical x`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+在数值横坐标 x 处画垂直线。超出视窗的线不可见。
+
+```basic
+Vertical 0
+```
+
+## Text
+
+`Text row,column,item`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+把文字或数值放在图形屏幕的指定像素位置。先写行号再写列号，起点须在绘图区内。
+
+```basic
+Text 8,12,"SPEED"
+```
+
+## PxlTest
+
+`PxlTest(row,column)`　函数或运算符　fx-9860GII / fx-9860GIII
+
+读取屏幕像素，点亮时返回 1，否则返回 0。行号 1 到 63，列号 1 到 127。不会改变该点。
+
+```basic
+PxlOn 10,40:PxlTest(10,40)◢
+```
+
+## RclCapt
+
+`RclCapt n`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+显示指定捕获存储区中的画面。选择已有图像的编号，范围为 1 到 20。例中先把一幅画面存入第 1 号位置。
+
+```basic
+RclCapt 1
+```
+
+## PlotOn
+
+`PlotOn x,y`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+点亮数学坐标 (x,y) 对应的像素。需要两个数值，视窗外的坐标无法显示。
+
+```basic
+PlotOn 0,0
+```
+
+## PlotOff
+
+`PlotOff x,y`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+熄灭数学坐标 (x,y) 对应的像素。需要两个数值，视窗外的坐标无法显示。
+
+```basic
+PlotOff 0,0
+```
+
+## PlotChg
+
+`PlotChg x,y`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+反转数学坐标 (x,y) 对应的像素。需要两个数值，视窗外的坐标无法显示。
+
+```basic
+PlotChg 0,0
+```
+
+## PxlOn
+
+`PxlOn row,column`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+点亮指定行列的像素。行号须为 1 到 63，列号须为 1 到 127。
+
+```basic
 PxlOn 10,40
-PxlTest(10,40)→A
-PxlChg 10,40
-PxlTest(10,40)→B
-Text 20,10,A
-Text 30,10,B
 ```
 
-两次读取同一个像素，第一次为 1，反转后为 0。
+## PxlOff
+
+`PxlOff row,column`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+熄灭指定行列的像素。行号须为 1 到 63，列号须为 1 到 127。
+
+```basic
+PxlOff 10,40
+```
+
+## PxlChg
+
+`PxlChg row,column`　命令，无返回值　fx-9860GII / fx-9860GIII
+
+反转指定行列的像素。行号须为 1 到 63，列号须为 1 到 127。
+
+```basic
+PxlChg 10,40
+```

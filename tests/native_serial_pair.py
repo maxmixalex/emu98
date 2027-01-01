@@ -30,7 +30,7 @@ def test(executable: str, rom: Path, size: int, timed: bool = True) -> None:
             assert result.returncode == 0, "Native serial pair guest execution failed"
             return [json.loads(line) for line in result.stdout.splitlines()]
 
-        run([str(rom), "--import", "E98LINK.G1L", "--replay", "-"], ["flash-save sender.bin"])
+        run([str(rom), "--import", "E98LINK.G1L", "--stdio"], ["flash-save sender.bin"])
         script = ["disconnect", "wait 40000000"]
         for key in ("DOWN", "DOWN", "DOWN", "RIGHT", "EXE", "F4", "F2"):
             script.extend((f"left tap {key}", f"right tap {key}", "wait 12000000"))
@@ -51,7 +51,7 @@ def test(executable: str, rom: Path, size: int, timed: bool = True) -> None:
                 "left storage-export E98LINK.G1L source.bin",
             )
         )
-        args = ["--serial-pair", "sender.bin", str(rom), "--replay", "-"]
+        args = ["--serial-pair", "sender.bin", str(rom), "--stdio"]
         if not timed:
             args.append("--nor-compat")
         records = run(args, script)

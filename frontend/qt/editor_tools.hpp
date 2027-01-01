@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <QIcon>
 #include <QPalette>
+#include <QStringList>
 #include <array>
 #include <functional>
 #include "emu98/program_font.hpp"
@@ -19,7 +20,6 @@ enum class ToolIcon : std::uint8_t {
     settings,
     help,
     program,
-    macro,
     create,
     open,
     find,
@@ -31,6 +31,9 @@ enum class ToolIcon : std::uint8_t {
     into,
     out
 };
+QStringList external_editor_arguments(const QString& pattern, const QString& path, int line,
+                                      int column);
+bool open_external_editor(const QString& path, int line = 1, int column = 1);
 QIcon editor_icon(const QPalette& palette, ToolIcon kind);
 enum class Ink : std::uint8_t {
     background,
