@@ -115,6 +115,26 @@ void CalculatorWindow::update_activity() {
         setWindowTitle(title);
 }
 
+struct CalculatorWindow::ScriptPanel {
+    QDockWidget* dock = nullptr;
+    CodeEditor* source = nullptr;
+    QPlainTextEdit* output = nullptr;
+    QComboBox* mode = nullptr;
+    QPushButton *run = nullptr, *pause = nullptr, *stop = nullptr;
+    QLabel *status = nullptr, *line = nullptr;
+    std::shared_ptr<ScriptControl> control;
+    std::future<ScriptResult> future;
+    bool resume = false, isolated = false;
+    unsigned current_line = 0;
+    QString path;
+    void controls(bool busy) {
+        mode->setEnabled(!busy);
+        run->setEnabled(!busy && !source->document()->isEmpty());
+        pause->setEnabled(busy);
+        stop->setEnabled(busy);
+        pause->setText(ui("Pause"));
+    }
+};
 void CalculatorWindow::build_script_menu(QMenu* menu) {
     auto* toolbar = findChild<QToolBar*>(QStringLiteral("emulation-toolbar"));
     auto* space = new QWidget(toolbar);
@@ -177,8 +197,9 @@ void CalculatorWindow::build_script_menu(QMenu* menu) {
                 auto* recent = new QAction(
                     icon, script_title(path).replace(QLatin1Char('&'), QStringLiteral("&&")), menu);
                 recent->setEnabled(available && !recording_keys_ && !script_running());
-                connect(recent, &QAction::triggered, this,
-                        [this, path] { execute_script(path, {}, false); });
+                connect(recent, &QAction::triggered, this, [this, path] {
+                    execute_script(path, {}, scripts_->mode->currentIndex() == 1);
+                });
                 menu->insertAction(divider, recent);
             } catch (const std::exception&) {
                 continue;
@@ -434,26 +455,6 @@ QString load_script_source(const QString& path) {
     return QString::fromUtf8(bytes);
 }
 } // namespace
-struct CalculatorWindow::ScriptPanel {
-    QDockWidget* dock = nullptr;
-    CodeEditor* source = nullptr;
-    QPlainTextEdit* output = nullptr;
-    QComboBox* mode = nullptr;
-    QPushButton *run = nullptr, *pause = nullptr, *stop = nullptr;
-    QLabel *status = nullptr, *line = nullptr;
-    std::shared_ptr<ScriptControl> control;
-    std::future<ScriptResult> future;
-    bool resume = false, isolated = false;
-    unsigned current_line = 0;
-    QString path;
-    void controls(bool busy) {
-        mode->setEnabled(!busy);
-        run->setEnabled(!busy && !source->document()->isEmpty());
-        pause->setEnabled(busy);
-        stop->setEnabled(busy);
-        pause->setText(ui("Pause"));
-    }
-};
 bool CalculatorWindow::script_running() const {
     return scripts_ && scripts_->control;
 }
@@ -729,6 +730,7 @@ void CalculatorWindow::manage_scripts() {
     bottom->addWidget(edit);
     bottom->addStretch();
     auto* mode = session_choice(&dialog);
+    mode->setCurrentIndex(scripts_->mode->currentIndex());
     bottom->addWidget(mode);
     auto* run = button(bottom, ui("Execute"));
     run->setIcon(editor_icon(palette(), ToolIcon::run));

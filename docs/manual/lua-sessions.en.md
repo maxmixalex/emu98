@@ -6,6 +6,8 @@ A live run operates directly on the calculator in the window. Instructions, key 
 
 An isolated session takes a copy of the starting state, runs the same host functions on the copy and discards the copy at the end. Use it to compare input sequences or investigate part of a program's execution. The caller still receives output and errors.
 
+The script manager and recent scripts use the session selected in the Lua scripts pane. A script in the program editor has its own run target. Eject an external SD image before starting an isolated session. A writable external image would be shared with the original calculator.
+
 The caller selects the session. On the command line, `--lua file.lua` selects the file and `--isolated` requests a copy. In the Python SDK, `execute_lua(source, isolated=True)` takes a source string. Assertions in a script do not change its target.
 
 ## Two counters

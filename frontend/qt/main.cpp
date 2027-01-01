@@ -914,6 +914,9 @@ void auto_skin_test() {
         require(script == "tap \"7\"\n", "Short contacts generate a Lua tap");
         auto* manage = keys.findChild<QAction*>("manage-scripts");
         require(manage, "Script library");
+        auto* target = keys.findChild<QComboBox*>("script-session");
+        require(target, "Lua target selector");
+        target->setCurrentIndex(1);
         bool inspected = false;
         QTimer::singleShot(0, &keys, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -933,8 +936,9 @@ void auto_skin_test() {
                 const bool builtin =
                     preview->isReadOnly() && !preview->toPlainText().isEmpty() && edit->isHidden();
                 list->setCurrentRow(7);
-                inspected = builtin && !edit->isHidden() && edit->menu() &&
-                            preview->toPlainText().contains("tap") &&
+                auto* mode = dialog->findChild<QComboBox*>("script-session");
+                inspected = mode && mode->currentIndex() == 1 && builtin && !edit->isHidden() &&
+                            edit->menu() && preview->toPlainText().contains("tap") &&
                             dialog->findChild<QPushButton*>("script-save-as");
             }
             dialog->reject();

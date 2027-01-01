@@ -726,6 +726,9 @@ up "SHIFT"
 assert(calc.cpu.pc == 0xA0000000)
 assert(calc.memory.read16(0x88000000) == 0x1234)
 tap "UP"
+local before = emu.cycles
+run(1000)
+assert(emu.cycles == before + 1000)
 """
     py = {"uri": "untitled:python-loop"}
     lua = {"uri": "untitled:script"}

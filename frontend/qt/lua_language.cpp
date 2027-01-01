@@ -53,7 +53,10 @@ LuaLanguage::LuaLanguage() {
     if (exe.isEmpty() || !stub.copy(scratch_.filePath("emu98.lua")) ||
         !config.open(QIODevice::WriteOnly))
         return;
-    config.write(R"({"runtime":{"version":"Lua5.4"}})");
+    // Host fields such as emu.cycles and calc.cpu.r0 are live observations.
+    // Replacing a second read with a saved local changes the result after run().
+    config.write(
+        R"({"runtime":{"version":"Lua5.4"},"diagnostics":{"disable":["preferred-local-alias"]}})");
     config.close();
     server_.setWorkingDirectory(scratch_.path());
     server_.setStandardErrorFile(QProcess::nullDevice());
