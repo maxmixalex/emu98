@@ -1194,9 +1194,15 @@ class ProgramEditor final : public QMainWindow {
             const auto& doc = *documents_.at(i);
             if (!same_file(doc, place, path, owner_.source_) || (record && *record != doc.record))
                 continue;
-            tabs_->setCurrentIndex(i);
+            // The tab may already be selected, in which case currentChanged
+            // is not emitted. Activate the matching document before a jump.
+            {
+                const QSignalBlocker block(tabs_);
+                tabs_->setCurrentIndex(i);
+            }
+            activate(i);
             if (line > 0) {
-                if (!active_->script && !dirty())
+                if (!doc.script && !dirty())
                     sync(true);
                 editor_->jump(line);
             }

@@ -174,7 +174,7 @@ void CalculatorWindow::build_script_menu(QMenu* menu) {
     record_keys_->setObjectName(QStringLiteral("record-script"));
     auto* manage = menu->addAction(ui("Manage Lua scripts…"), this, [this] { manage_scripts(); });
     manage->setObjectName(QStringLiteral("manage-scripts"));
-    connect(menu, &QMenu::aboutToShow, this, [this, menu, divider, manage] {
+    connect(menu, &QMenu::aboutToShow, this, [this, menu, divider] {
         const bool available = observation().loaded && !storage_dialog_active_ && !import_future_ &&
                                !serial_connected();
         for (auto* old : menu->actions()) {
