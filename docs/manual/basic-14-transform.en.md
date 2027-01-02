@@ -56,20 +56,20 @@ Augment([[1][2]],[[3][4]])◢
 
 `List->Mat(List n,List m,...)`　Function　fx-9860GII / fx-9860GIII
 
-Return a matrix with equal-length lists as columns in argument order. The `\x{7F4A}` token in the example includes the opening parenthesis.
+Return a matrix with equal-length lists as columns in argument order. The first row in the example is 1,3 and the second is 2,4.
 
 ```basic
-{1,2}->List 1:{3,4}->List 2:\x{7F4A}List 1,List 2)◢
+{1,2}->List 1:{3,4}->List 2:List->Mat(List 1,List 2)◢
 ```
 
 ## Mat->List
 
 `Mat->List(matrix,column)`　Function　fx-9860GII / fx-9860GIII
 
-Return one column as a list in row order. The column must exist. The `\x{7F4B}` token includes the opening parenthesis.
+Return one column as a list in row order. The column must exist. The second column here gives {2,4}.
 
 ```basic
-[[1,2][3,4]]->Mat A:\x{7F4B}Mat A,2)◢
+[[1,2][3,4]]->Mat A:Mat->List(Mat A,2)◢
 ```
 
 ## Ref

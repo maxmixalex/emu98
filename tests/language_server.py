@@ -31,7 +31,7 @@ LUA = """-- function phantom()
 -- function ignored()
 local function strike(key)
     tap(key)
-    hold({"OPTN", "EXP"}, "250ms")
+    hold({"OPTN", "EXP"}, duration.ms(250))
 end
 if calc.rom.series ~= "G" then
     strike("EXE")
@@ -196,7 +196,7 @@ def check(replies: dict[str, Any]) -> None:
     assert diagnostics("casio-python") == {13, 14, 15}, replies["casio-pythondiagnostic"]
 
     assert set(replies["lua-tokens"]["data"][3::5]) >= {1, 3, 6, 8}
-    assert {"isOn", "rom", "cpu", "screen", "memory"} <= labels("query")
+    assert {"isOn", "model", "rom", "cpu", "screen", "memory", "keyboard"} <= labels("query")
     assert "series" in hover("arch")
     assert "strike" in hover("strike")
     assert replies["lua-def"]["range"]["start"] == point(2, 15)
@@ -720,9 +720,9 @@ text = \"\"\"
 fake = 4
 \"\"\"
 """
-    script = """down "SHIFT"
+    script = """press "SHIFT"
 run(1000)
-up "SHIFT"
+release "SHIFT"
 assert(calc.cpu.pc == 0xA0000000)
 assert(calc.memory.read16(0x88000000) == 0x1234)
 tap "UP"
@@ -758,6 +758,112 @@ assert(emu.cycles == before + 1000)
     assert {"pc", "r15", "mach"} <= {item["label"] for item in actual["registers"]}
     assert "cycles" in actual["cycles"]["signatures"][0]["label"]
     assert "read16" in str(actual["address"])
+
+
+def check_lua_api(exe: str) -> None:
+    """Check the actual EmmyLua index, including operators and translated field prose."""
+    root = Path(__file__).resolve().parents[1]
+    api = root / "frontend" / "qt"
+    catalog = json.loads((api / "lua_api.json").read_text(encoding="utf-8"))
+    annotations = (api / "emu98.lua").read_text(encoding="utf-8")
+    comments = set(
+        re.findall(r"^---(?:@field [^ ]+ [^ ]+ )?([^@\n].+)$", annotations, re.MULTILINE)
+    )
+    assert comments == set(catalog), comments ^ set(catalog)
+    languages = ["en", "zh-CN", "de", "fr", "es-MX", "ja", "pt-BR"]
+    assert all(
+        set(entry) == {locale[:2] for locale in languages[1:]} and all(entry.values())
+        for entry in catalog.values()
+    )
+    source = """local ms, s = duration.ms, duration.s
+local delay = s(1) + ms(250)
+local scaled = delay * 2
+local half = delay / 2
+local reversed = 2 * delay
+local rest = delay - ms(1)
+if calc.rom.series == "G" then
+    tap "SHIFT"
+end
+wait(scaled)
+wait(half)
+wait(reversed)
+hold({"OPTN", "EXP"}, rest)
+local frame = calc.screen.capture()
+print(frame.pixel(1, 2), frame.hash(), frame.format, frame.data, frame.stride)
+print(calc.cpu.registers(), calc.cpu.register("pc"), calc.cpu.architecture)
+print(calc.keyboard.keys(), calc.keyboard.hasKey("F1"), calc.keyboard.tapCycles("EXE"))
+print(calc.memory.byteOrder, calc.memory.read(0x88001000, 10))
+print(delay.nanoseconds, delay < rest, delay <= rest, delay == rest)
+if confirm("Continue?") then message(calc.model) end
+"""
+    for locale in languages:
+        t = Transcript()
+        t.send("init", "initialize", locale=locale)
+        doc = {"uri": "untitled:script"}
+        t.send(
+            "",
+            "textDocument/didOpen",
+            textDocument={**doc, "version": 1, "languageId": "lua", "text": source},
+        )
+        t.send("valid", "textDocument/diagnostic", textDocument=doc)
+        for name, prefix in [
+            ("series", "if calc.rom.ser"),
+            ("unit", "local ms, s = duration.m"),
+            ("sum", "local del"),
+            ("product", "local sca"),
+            ("quotient", "local hal"),
+            ("reverse", "local rev"),
+            ("difference", "local res"),
+        ]:
+            t.send(
+                name, "textDocument/hover", textDocument=doc, position=lsp_position(source, prefix)
+            )
+        if locale == "en":
+            invalid = """wait(1)
+wait("1ms")
+hold("SHIFT", 1)
+wait(duration.ms("1"))
+calc.cpu.r0 = 0
+"""
+            t.send(
+                "",
+                "textDocument/didChange",
+                textDocument={**doc, "version": 2},
+                contentChanges=[{"text": invalid}],
+            )
+            t.send("invalid", "textDocument/diagnostic", textDocument=doc)
+            for path in sorted((root / "data" / "script").glob("*.lua")):
+                script = {"uri": path.as_uri()}
+                t.send(
+                    "",
+                    "textDocument/didOpen",
+                    textDocument={
+                        **script,
+                        "version": 1,
+                        "languageId": "lua",
+                        "text": path.read_text(encoding="utf-8"),
+                    },
+                )
+                t.send(path.name, "textDocument/diagnostic", textDocument=script)
+                t.send("", "textDocument/didClose", textDocument=script)
+        t.send("", "exit")
+        result = t.run(exe)
+        assert not result["valid"]["items"], (locale, result["valid"])
+        for name in ("sum", "product", "quotient", "reverse", "difference"):
+            assert ": Duration" in str(result[name]), (locale, name, result[name])
+        for name, key in [
+            ("unit", "Create a duration from milliseconds."),
+            ("series", "Hardware family."),
+        ]:
+            expected = catalog[key].get(locale[:2], key)
+            assert expected in str(result[name]), (locale, name, result[name])
+        assert all(f'"{series}"' in str(result["series"]) for series in ("G", "GII", "GIII"))
+        if locale == "en":
+            issues = {item["range"]["start"]["line"] for item in result["invalid"]["items"]}
+            assert issues == set(range(5)), result["invalid"]
+            for key, item in result.items():
+                if key.endswith(".lua"):
+                    assert not item["items"], (key, item)
 
 
 def check_manual(exe: str) -> None:
@@ -800,4 +906,5 @@ if __name__ == "__main__":
     check_builtin_members(sys.argv[1])
     check_builtin_context(sys.argv[1])
     check_editor_bindings(sys.argv[1])
+    check_lua_api(sys.argv[1])
     check_manual(sys.argv[1])

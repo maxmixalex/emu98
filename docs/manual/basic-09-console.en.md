@@ -36,10 +36,10 @@ Separate statements on a line without waiting for input. Inside quotes it is ord
 
 `'comment`　Comment delimiter　fx-9860GII / fx-9860GIII
 
-Ignore the rest of this line and resume on the next line. A colon in the comment does not resume execution. Comment text is limited to 255 bytes.
+An apostrophe begins a comment up to the next colon, carriage return or display separator. The statement after a colon still runs. Here AC is ignored and the program stores and displays 2.
 
 ```basic
-'AREA
+'AC:2->A:A◢
 ```
 
 ## `->`

@@ -8,7 +8,9 @@
 #include <QHelpEvent>
 #include <QTextFrame>
 #include <QToolButton>
+#ifndef Q_MOC_RUN
 #include "signature_help.hpp"
+#endif
 #include <QClipboard>
 #include <QToolTip>
 #include "faceplate.hpp"
@@ -20,6 +22,9 @@
 #include <QEvent>
 #include <QHeaderView>
 #include <QHelpEngineCore>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -106,62 +111,96 @@ QIcon topic_icon(bool book) {
     return icon;
 }
 
-// Keep the writable Qt Help index out of the read-only installation directory.
+QIcon navigation_icon(const QPalette& palette, bool home, bool show = false) {
+    QPixmap image(66, 66);
+    image.setDevicePixelRatio(3);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(palette.windowText(), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    if (home) {
+        p.drawPolyline(QPolygonF{{2, 10}, {11, 2}, {20, 10}});
+        p.drawPolyline(QPolygonF{
+            {4.5, 8}, {4.5, 19}, {9, 19}, {9, 13}, {13, 13}, {13, 19}, {17.5, 19}, {17.5, 8}});
+    } else {
+        p.drawRoundedRect(QRectF(2, 3, 18, 16), 2, 2);
+        p.fillRect(QRectF(3, 4, 5, 14), palette.highlight());
+        p.drawLine(8, 3, 8, 19);
+        p.drawPolyline(
+            QPolygonF{{show ? 12.5 : 15.5, 8}, {show ? 15.5 : 12.5, 11}, {show ? 12.5 : 15.5, 14}});
+    }
+    p.end();
+    return QIcon(image);
+}
+
 struct Topic {
     QString file, html;
     int parent;
+    QJsonArray metadata;
     QHash<QString, QImage> screenshots;
 };
-QList<Topic> pages(const QString& language) {
+
+// Keep one read-only book and a private writable collection for this viewer.
+// Only the outline and the searchable text are needed to open a book.
+class Book {
     QTemporaryDir scratch;
-    if (!scratch.isValid())
-        return {};
-    QHelpEngineCore help(scratch.filePath(QStringLiteral("manual.qhc")));
-    help.setReadOnly(false);
-    const auto path =
-        QCoreApplication::applicationDirPath() + QStringLiteral("/resources/manual.qch");
-    if (!help.setupData() || !help.registerDocumentation(path))
-        return {};
-    const auto name =
-        language == QStringLiteral("zh_CN") ? QStringLiteral("zh_CN") : QStringLiteral("en");
-    const auto read = [&](const QString& file) {
+    QHelpEngineCore help{scratch.filePath(QStringLiteral("manual.qhc"))};
+    bool ready = false;
+
+    QByteArray read(const QString& file) {
         return help.fileData(QUrl(QStringLiteral("qthelp://org.emu98.manual/guide/%1").arg(file)));
-    };
-    QXmlStreamReader toc(read(QStringLiteral("manual.toc")));
-    QList<Topic> result;
-    QList<int> parents;
-    while (!toc.atEnd()) {
-        toc.readNext();
-        if (toc.name() != QLatin1String("section"))
-            continue;
-        if (toc.isStartElement()) {
-            const auto file = toc.attributes().value("ref").toString();
-            if (parents.isEmpty() && file != name + ".html") {
-                toc.skipCurrentElement();
-                continue;
-            }
-            const auto html = QString::fromUtf8(read(file));
-            if (html.isEmpty())
-                return {};
-            // The home page and the three manuals are peers in the sidebar.
-            const int parent = parents.size() < 2 ? -1 : parents.last();
-            parents.append(int(result.size()));
-            Topic topic{file, html, parent, {}};
-            static const QRegularExpression screenshot(
-                R"re(<img src="(images/[-a-zA-Z0-9_.]+\.png)")re");
-            auto illustrations = screenshot.globalMatch(html);
-            while (illustrations.hasNext()) {
-                const auto path_in_book = illustrations.next().captured(1);
-                const auto image = QImage::fromData(read(path_in_book), "PNG");
-                if (!image.isNull())
-                    topic.screenshots.insert(path_in_book, image);
-            }
-            result.append(std::move(topic));
-        } else if (toc.isEndElement() && !parents.isEmpty())
-            parents.removeLast();
     }
-    return toc.hasError() ? QList<Topic>{} : result;
-}
+
+  public:
+    Book() {
+        help.setReadOnly(false);
+        const auto path =
+            QCoreApplication::applicationDirPath() + QStringLiteral("/resources/manual.qch");
+        ready = scratch.isValid() && help.setupData() && help.registerDocumentation(path);
+    }
+    QList<Topic> pages(const QString& language) {
+        if (!ready)
+            return {};
+        const auto catalog = QJsonDocument::fromJson(read("manual." + language + ".json")).object();
+        QXmlStreamReader toc(read(QStringLiteral("manual.toc")));
+        QList<Topic> result;
+        QList<int> parents;
+        while (!toc.atEnd()) {
+            toc.readNext();
+            if (toc.name() != QLatin1String("section"))
+                continue;
+            if (toc.isStartElement()) {
+                const auto file = toc.attributes().value("ref").toString();
+                if (parents.isEmpty() && file != language + ".html") {
+                    toc.skipCurrentElement();
+                    continue;
+                }
+                const auto data = catalog.value(file).toArray();
+                if (data.isEmpty())
+                    return {};
+                const int parent = parents.size() < 2 ? -1 : parents.last();
+                parents.append(int(result.size()));
+                result.append(Topic{file, {}, parent, data, {}});
+            } else if (toc.isEndElement() && !parents.isEmpty())
+                parents.removeLast();
+        }
+        return toc.hasError() ? QList<Topic>{} : result;
+    }
+    void load(Topic& topic) {
+        if (!topic.html.isEmpty())
+            return;
+        topic.html = QString::fromUtf8(read(topic.file));
+        static const QRegularExpression screenshot(
+            R"re(<img src="(images/[-a-zA-Z0-9_.]+\.png)")re");
+        auto illustrations = screenshot.globalMatch(topic.html);
+        while (illustrations.hasNext()) {
+            const auto path = illustrations.next().captured(1);
+            const auto image = QImage::fromData(read(path), "PNG");
+            if (!image.isNull())
+                topic.screenshots.insert(path, image);
+        }
+    }
+};
 
 // Render a clean copy at print resolution. A live screenshot could show held keys,
 // a rotated or detached keyboard, or private information on the display.
@@ -303,8 +342,27 @@ class SearchRow final : public QStyledItemDelegate {
     }
 };
 
-class ManualReader final : public QTextBrowser {
+class ManualReader final : public QTextBrowser, public QTextObjectInterface {
+    Q_OBJECT
+    Q_INTERFACES(QTextObjectInterface)
   public:
+    QSizeF intrinsicSize(QTextDocument*, int, const QTextFormat& format) override {
+        const auto image = format.toImageFormat();
+        return {image.width(), image.height()};
+    }
+
+    void drawObject(QPainter* painter, const QRectF& rect, QTextDocument* doc, int,
+                    const QTextFormat& format) override {
+        const auto name = format.toImageFormat().name();
+        const auto image = doc->resource(QTextDocument::ImageResource, QUrl(name)).value<QImage>();
+        // Qt's image handler rescales an already sampled bitmap at fractional
+        // locations. Draw the original 8-dot cells at their final device edges.
+        if (name.startsWith("rom:"))
+            pixels::draw(*painter, rect, image);
+        else
+            painter->drawImage(rect, image);
+    }
+
     using QTextBrowser::QTextBrowser;
 
   protected:
@@ -366,11 +424,13 @@ class Manual final : public QDialog {
             entry->setObjectName(QString::fromLatin1(name));
             return entry;
         };
-        toggle = tool(QStyle::SP_FileDialogListView, "manual-toggle");
+        toggle = tools->addAction(QString{});
+        toggle->setObjectName("manual-toggle");
         tools->addSeparator();
         back = tool(QStyle::SP_ArrowBack, "manual-back");
         forward = tool(QStyle::SP_ArrowForward, "manual-forward");
-        home = tool(QStyle::SP_DirHomeIcon, "manual-home");
+        home = tools->addAction(QString{});
+        home->setObjectName("manual-home");
         tools->addSeparator();
         options = tool(QStyle::SP_FileDialogDetailedView, "manual-options");
         auto* menu = new QMenu(tools);
@@ -497,8 +557,8 @@ class Manual final : public QDialog {
                     int section = items.at(i)->data(0, Qt::UserRole).toInt();
                     for (auto block = documents.at(i)->begin(); block.isValid();
                          block = block.next()) {
-                        if (block.blockFormat().headingLevel())
-                            section = int(sections.indexOf(block));
+                        if (block.blockFormat().headingLevel() && block != documents.at(i)->begin())
+                            ++section;
                         for (auto it = block.begin(); !it.atEnd(); ++it) {
                             const auto fragment = it.fragment();
                             if (fragment.charFormat().anchorNames().contains(url.fragment())) {
@@ -520,11 +580,13 @@ class Manual final : public QDialog {
                     const int first = items.at(i)->data(0, Qt::UserRole).toInt();
                     if (url.fragment().startsWith("api-")) {
                         const auto symbol = url.fragment().mid(4);
+                        prepare_page(i);
                         int section = first;
                         for (auto block = documents.at(i)->begin(); block.isValid();
                              block = block.next()) {
-                            if (block.blockFormat().headingLevel())
-                                section = int(sections.indexOf(block));
+                            if (block.blockFormat().headingLevel() &&
+                                block != documents.at(i)->begin())
+                                ++section;
                             if ((block.text() == symbol || block.text().startsWith(symbol + '(')) &&
                                 !QTextCursor(block).currentTable()) {
                                 visit(section, block.position(),
@@ -533,11 +595,10 @@ class Manual final : public QDialog {
                             }
                         }
                     } else if (url.hasFragment()) {
-                        for (int j = first + 1;
-                             j < sections.size() && sections.at(j).document() == documents.at(i);
+                        for (int j = first + 1; j < sections.size() && sections.at(j).page == i;
                              ++j)
                             if (url.fragment() == QStringLiteral("section-%1").arg(j - first) ||
-                                sections.at(j).text().toLower().replace(' ', '-') ==
+                                sections.at(j).title.toLower().replace(' ', '-') ==
                                     url.fragment()) {
                                 visit(j);
                                 return;
@@ -581,8 +642,7 @@ class Manual final : public QDialog {
         const auto visit_term = [this](QListWidgetItem* item) {
             if (!item)
                 return;
-            visit(item->data(Qt::UserRole).toInt(), item->data(Qt::UserRole + 1).toInt(),
-                  item->data(Qt::UserRole + 2).toInt());
+            visit_index(item);
         };
         connect(keyword, &QLineEdit::returnPressed, this,
                 [this, visit_term] { visit_term(index->currentItem()); });
@@ -629,8 +689,7 @@ class Manual final : public QDialog {
                             continue;
                         const int section = entry->data(Qt::UserRole).toInt();
                         if (section >= first && section < end) {
-                            visit(section, entry->data(Qt::UserRole + 1).toInt(),
-                                  entry->data(Qt::UserRole + 2).toInt());
+                            visit_index(entry);
                             return;
                         }
                     }
@@ -647,11 +706,19 @@ class Manual final : public QDialog {
                 if (button->objectName().startsWith("key-"))
                     tips.insert(button->objectName().mid(4), button->toolTip());
         }
-        render_page(preserve);
+        if (preserve && !sections.isEmpty())
+            refresh_colors();
+        else
+            render_page();
     }
 
     void refresh_colors() {
-        render_page();
+        if (sections.isEmpty())
+            return;
+        remember_location();
+        for (auto* document : std::as_const(documents))
+            document->setProperty("manualPointSize", 0);
+        restore_location();
     }
 
   private:
@@ -877,14 +944,7 @@ class Manual final : public QDialog {
                     for (int y = 0; y < dots.height(); ++y)
                         if (columns[x] & (1u << y))
                             dots.setPixelColor(x, y, ink_color);
-                QImage bitmap(QSize(width, height) * devicePixelRatioF(),
-                              QImage::Format_ARGB32_Premultiplied);
-                bitmap.setDevicePixelRatio(devicePixelRatioF());
-                bitmap.fill(Qt::transparent);
-                QPainter painter(&bitmap);
-                pixels::draw(painter, QRectF(0, 0, width, height), dots);
-                painter.end();
-                doc->addResource(QTextDocument::ImageResource, QUrl(name), bitmap);
+                doc->addResource(QTextDocument::ImageResource, QUrl(name), dots);
             }
             result += QStringLiteral("<img src=\"%1\" alt=\"%2\" width=\"%3\" height=\"%4\" "
                                      "style=\"vertical-align:middle\" />")
@@ -1002,13 +1062,22 @@ class Manual final : public QDialog {
     QLabel* count;
     QAction *toggle, *back, *forward, *home, *options, *find_on_page, *copy, *larger, *smaller;
     QToolButton *previous, *next;
-    QTextBrowser* reader;
+    ManualReader* reader;
     int size = 10;
     QList<Topic> topics;
     QList<QTreeWidgetItem*> items;
     QList<QTextDocument*> documents;
     KeyImages keys;
-    QList<QTextBlock> sections;
+    struct Section {
+        int page;
+        QString title;
+        QJsonArray blocks;
+        QJsonObject terms;
+        QTextBlock heading;
+    };
+    QList<Section> sections;
+    Book book;
+    QString book_language;
     int current_section = 0;
     // The book tree owns page items. Only the page being read gets an outline.
     QTreeWidgetItem* active_page = nullptr;
@@ -1027,11 +1096,12 @@ class Manual final : public QDialog {
     void show_sidebar(bool visible) {
         tabs->setVisible(visible);
         toggle->setText(visible ? ui("Hide") : ui("Show"));
+        toggle->setIcon(navigation_icon(palette(), false, !visible));
     }
     int top(int section) const {
         return qRound(reader->document()
                           ->documentLayout()
-                          ->blockBoundingRect(sections.at(section))
+                          ->blockBoundingRect(sections.at(section).heading)
                           .top()) -
                14;
     }
@@ -1055,8 +1125,8 @@ class Manual final : public QDialog {
             active_page = page;
             const int first = page->data(0, Qt::UserRole).toInt();
             for (int j = first + 1;
-                 j < sections.size() && sections.at(j).document() == reader->document(); ++j) {
-                if (j == first + 1 && page->childCount()) {
+                 j < sections.size() && sections.at(j).page == sections.at(first).page; ++j) {
+                if (j == first + 1) {
                     outline_group = new QTreeWidgetItem;
                     page->insertChild(0, outline_group);
                     outline_group->setText(0, ui("On this page"));
@@ -1068,10 +1138,10 @@ class Manual final : public QDialog {
                     outline_group->setFont(0, label);
                     outline_group->setExpanded(true);
                 }
-                auto* item = new QTreeWidgetItem(outline_group ? outline_group : page);
+                auto* item = new QTreeWidgetItem(outline_group);
                 item->setData(0, Qt::UserRole, j);
                 item->setData(0, Qt::UserRole + 1, true);
-                item->setText(0, sections.at(j).text());
+                item->setText(0, sections.at(j).title);
                 item->setToolTip(0, item->text(0));
                 outline.append(item);
             }
@@ -1087,27 +1157,16 @@ class Manual final : public QDialog {
         current_section = section;
         // Keep the chosen heading identifiable when there is too little text
         // below it for the viewer to scroll it all the way to the top.
-        const auto& heading = sections.at(section);
-        for (int i = 0; i < documents.size(); ++i) {
-            if (documents[i] != heading.document())
-                continue;
-            snippet_actions->hide();
-            // Zoom is local to the visible page. The other documents retain
-            // their text offsets and are laid out lazily on navigation.
-            auto* target = documents.at(i);
-            if (target->property("manualPointSize").toInt() != size) {
-                render_document(i);
-                int section_index = items.at(i)->data(0, Qt::UserRole).toInt();
-                for (auto block = target->begin(); block.isValid(); block = block.next())
-                    if (block.blockFormat().headingLevel())
-                        sections[section_index++] = block;
-            }
-            if (reader->document() != documents[i])
-                reader->setDocument(documents[i]);
-            fit_screenshots();
-            show_outline(items.at(i));
-            break;
-        }
+        const int page = sections.at(section).page;
+        snippet_actions->hide();
+        prepare_page(page);
+        const auto& heading = sections.at(section).heading;
+        if (!heading.isValid())
+            return;
+        if (reader->document() != documents[page])
+            reader->setDocument(documents[page]);
+        fit_screenshots();
+        show_outline(items.at(page));
         auto* scroll = reader->verticalScrollBar();
         if (section && top(section) > scroll->maximum())
             select_text(heading.position(), heading.position() + heading.length() - 1);
@@ -1162,16 +1221,12 @@ class Manual final : public QDialog {
         }
     }
     void follow() {
-        if (sections.isEmpty() || contents->signalsBlocked())
+        if (!active_page || sections.isEmpty() || contents->signalsBlocked())
             return;
         auto* bar = reader->verticalScrollBar();
-        int section = 0;
-        while (section < sections.size() && sections[section].document() != reader->document())
-            ++section;
-        if (section >= sections.size())
-            return;
+        int section = active_page->data(0, Qt::UserRole).toInt();
         while (section + 1 < sections.size() &&
-               sections[section + 1].document() == reader->document() &&
+               sections[section + 1].page == sections[section].page &&
                (top(section + 1) <= bar->value() ||
                 (bar->value() > 0 && bar->value() == bar->maximum())))
             ++section;
@@ -1206,139 +1261,128 @@ class Manual final : public QDialog {
     void build_index() {
         index->clear();
         QHash<QString, QList<QListWidgetItem*>> entries;
-        int topic = 0;
-        for (auto* doc : documents)
-            for (auto block = doc->begin(); block.isValid(); block = block.next()) {
-                // Table headers are visually bold but carry no index terms.
-                if (auto* table = QTextCursor(block).currentTable();
-                    table && table->cellAt(block.position()).row() == 0)
-                    continue;
-                const bool heading = block.blockFormat().headingLevel() > 0;
-                if (heading)
-                    topic = int(sections.indexOf(block));
-                const auto add_term = [&](const QString& term, int from, int to, bool api = false) {
-                    const auto text = term.trimmed();
-                    if (text.isEmpty())
-                        return;
-                    auto& group = entries[text];
-                    const bool repeat =
-                        !group.isEmpty() && group.back()->data(Qt::UserRole).toInt() == topic;
-                    if (repeat && !api)
-                        return;
-                    if (!repeat)
-                        group.append(new IndexEntry(text, index));
-                    auto* entry = group.back();
-                    entry->setData(Qt::UserRole + 4, api);
-                    entry->setData(Qt::UserRole, topic);
-                    entry->setData(Qt::UserRole + 1, from);
-                    entry->setData(Qt::UserRole + 2, to);
-                    entry->setToolTip(text);
-                };
-                // Fragments are formatting runs, including those introduced by font
-                // fallback or anchors. None of those boundaries splits a term.
-                if (heading) {
-                    add_term(block.text(), block.position(), block.position() + block.length() - 1);
-                    continue;
-                }
-                static const QRegularExpression signature(R"(^([A-Za-z_][\w.]*)\()");
-                const auto match = signature.match(block.text());
-                if (match.hasMatch() && !QTextCursor(block).currentTable() &&
-                    block.begin().fragment().charFormat().fontWeight() >= QFont::Bold) {
-                    add_term(match.captured(1), block.position(),
-                             block.position() + int(match.capturedLength(1)), true);
-                    continue;
-                }
-                QString bold;
-                int start = 0;
-                for (auto it = block.begin(); !it.atEnd(); ++it) {
-                    const auto part = it.fragment();
-                    const auto fmt = part.charFormat();
-                    if (!fmt.isImageFormat() && fmt.fontWeight() >= QFont::Bold) {
-                        if (bold.isEmpty())
-                            start = part.position();
-                        bold += part.text();
-                        continue;
-                    }
-                    add_term(bold, start, part.position());
-                    bold.clear();
-                    if (fmt.isImageFormat() && fmt.toImageFormat().name().startsWith("key:"))
-                        add_term(fmt.toImageFormat().name().mid(4), part.position(),
-                                 part.position() + 1);
-                }
-                add_term(bold, start, block.position() + block.length() - 1);
-            }
+        for (int i = 0; i < sections.size(); ++i) {
+            const auto& section = sections.at(i);
+            const auto add = [&](const QString& term, const QString& kind) {
+                auto* entry = new IndexEntry(term, index);
+                entries[term].append(entry);
+                entry->setData(Qt::UserRole, i);
+                entry->setData(Qt::UserRole + 1, kind);
+                entry->setData(Qt::UserRole + 4, kind == "api");
+                entry->setToolTip(term);
+            };
+            add(section.title, "heading");
+            for (auto it = section.terms.begin(); it != section.terms.end(); ++it)
+                if (it.key() != section.title)
+                    add(it.key(), it.value().toString());
+        }
         for (const auto& group : std::as_const(entries)) {
             if (group.size() < 2)
                 continue;
             for (auto* entry : group) {
                 const auto& section = sections.at(entry->data(Qt::UserRole).toInt());
-                const auto title = section.document()->begin().text();
+                const auto title = items.at(section.page)->text(0);
                 entry->setData(Qt::UserRole + 3, title);
-                entry->setToolTip(title + QStringLiteral(" / ") + section.text());
+                entry->setToolTip(title + QStringLiteral(" / ") + section.title);
             }
         }
         index->sortItems();
         filter_index();
     }
 
-    // Image labels participate in search. Keep actual cursor positions for
-    // highlighting a key as one object, even when its name spans several letters.
+    void visit_index(QListWidgetItem* entry) {
+        visit_match(entry->data(Qt::UserRole).toInt(), entry->text(), 0,
+                    entry->data(Qt::UserRole + 1).toString());
+    }
+
+    // Resolve one occurrence on demand. A ROM token or a physical key can
+    // represent several searchable characters but occupies one cursor position.
+    void visit_match(int topic, const QString& needle, int ordinal, const QString& kind = {}) {
+        if (topic < 0 || topic >= sections.size() || needle.isEmpty())
+            return;
+        prepare_page(sections.at(topic).page);
+        const auto first = sections.at(topic).heading;
+        for (auto block = first; block.isValid(); block = block.next()) {
+            if (block != first && block.blockFormat().headingLevel())
+                break;
+            if (kind == "api" &&
+                (QTextCursor(block).currentTable() || !block.text().startsWith(needle + '(')))
+                continue;
+            QString text;
+            QList<int> map;
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto part = it.fragment();
+                if (part.charFormat().isImageFormat()) {
+                    const auto name = part.charFormat().toImageFormat().name();
+                    if (!name.startsWith("key:") && !name.startsWith("rom:"))
+                        continue;
+                    const auto alt =
+                        name.startsWith("key:")
+                            ? name.mid(4)
+                            : part.charFormat().stringProperty(QTextFormat::ImageAltText);
+                    for (int i = 0; i < part.length(); ++i) {
+                        if (kind == "key" && alt == needle) {
+                            visit(topic, part.position() + i, part.position() + i + 1);
+                            return;
+                        }
+                        text += alt;
+                        while (map.size() < text.size())
+                            map.append(part.position() + i);
+                    }
+                } else {
+                    text += part.text();
+                    for (int i = 0; i < part.length(); ++i)
+                        map.append(part.position() + i);
+                }
+            }
+            if (kind == "key")
+                continue;
+            text.replace(QChar::Nbsp, QLatin1Char(' '));
+            qsizetype start = 0;
+            while ((start = text.indexOf(needle, start, Qt::CaseInsensitive)) >= 0) {
+                if (kind == "bold") {
+                    QTextCursor cursor(block);
+                    cursor.setPosition(map.at(start) + 1);
+                    if (cursor.charFormat().fontWeight() < QFont::Bold) {
+                        start += needle.size();
+                        continue;
+                    }
+                }
+                if (ordinal-- == 0) {
+                    visit(topic, map.at(start), map.at(start + needle.size() - 1) + 1);
+                    return;
+                }
+                start += needle.size();
+            }
+        }
+        visit(topic);
+    }
+
     void search_page() {
         const QSignalBlocker block_hits(hits);
         hits->clear();
         const auto needle = search->text().trimmed();
-        int topic = 0;
-        QString manual;
-        for (int page = 0; page < documents.size() && !sections.isEmpty() && !needle.isEmpty();
-             ++page) {
-            const auto* doc = documents.at(page);
-            if (topics.at(page).parent < 0)
-                manual = topics.at(page).file.startsWith("python")  ? "MicroPython"
-                         : topics.at(page).file.startsWith("basic") ? "Casio BASIC"
-                         : topics.at(page).file.startsWith("lua")   ? "Lua"
-                                                                    : "Emu98";
-            for (auto block = doc->begin(); block.isValid(); block = block.next()) {
-                if (block.blockFormat().headingLevel())
-                    topic = int(sections.indexOf(block));
-                QString text;
-                QList<int> map;
-                for (auto it = block.begin(); !it.atEnd(); ++it) {
-                    const auto part = it.fragment();
-                    if (part.charFormat().isImageFormat()) {
-                        const auto name = part.charFormat().toImageFormat().name();
-                        if (!name.startsWith("key:") && !name.startsWith("rom:"))
-                            continue;
-                        const auto alt =
-                            name.startsWith("key:")
-                                ? name.mid(4)
-                                : part.charFormat().stringProperty(QTextFormat::ImageAltText);
-                        for (int i = 0; i < part.length(); ++i) {
-                            text += alt;
-                            while (map.size() < text.size())
-                                map.append(part.position() + i);
-                        }
-                    } else {
-                        text += part.text();
-                        for (int i = 0; i < part.length(); ++i)
-                            map.append(part.position() + i);
-                    }
-                }
+        for (int topic = 0; topic < sections.size() && !needle.isEmpty(); ++topic) {
+            const auto& section = sections.at(topic);
+            const auto& file = topics.at(section.page).file;
+            const QString manual = file.startsWith("python")  ? "MicroPython"
+                                   : file.startsWith("basic") ? "Casio BASIC"
+                                   : file.startsWith("lua")   ? "Lua"
+                                                              : "Emu98";
+            int ordinal = 0;
+            for (const auto& value : section.blocks) {
+                const auto text = value.toString();
                 qsizetype start = 0;
                 while ((start = text.indexOf(needle, start, Qt::CaseInsensitive)) >= 0) {
-                    const auto title = sections.at(topic).text();
-                    const auto label = manual + " - " + title;
+                    const auto label = manual + " - " + section.title;
                     auto* result = new QListWidgetItem(label, hits);
-                    result->setData(Qt::UserRole, map.at(start));
-                    result->setData(Qt::UserRole + 1, map.at(start + needle.size() - 1) + 1);
+                    result->setData(Qt::UserRole, ordinal++);
                     result->setData(Qt::UserRole + 2, topic);
                     result->setData(Qt::UserRole + 3, int(start));
                     result->setData(Qt::UserRole + 4, int(needle.size()));
                     result->setData(Qt::AccessibleTextRole, label + "  " + text);
                     result->setToolTip(text);
                     start += needle.size();
-                    // The letters of a key label all select one inline image.
-                    while (start < map.size() && map.at(start) == map.at(start - 1))
-                        ++start;
                 }
             }
         }
@@ -1359,8 +1403,8 @@ class Manual final : public QDialog {
         auto* entry = hits->item(row);
         if (!entry)
             return;
-        visit(entry->data(Qt::UserRole + 2).toInt(), entry->data(Qt::UserRole).toInt(),
-              entry->data(Qt::UserRole + 1).toInt());
+        visit_match(entry->data(Qt::UserRole + 2).toInt(), search->text().trimmed(),
+                    entry->data(Qt::UserRole).toInt());
         count->setText(QStringLiteral("%1 / %2").arg(row + 1).arg(hits->count()));
     }
     void find(bool reverse) {
@@ -1390,42 +1434,59 @@ class Manual final : public QDialog {
         if (to > from && visible)
             select_text(from, to);
     }
+    void prepare_page(int pageNumber) {
+        if (documents.at(pageNumber)->property("manualPointSize").toInt() == size)
+            return;
+        book.load(topics[pageNumber]);
+        render_document(pageNumber);
+        auto* doc = documents.at(pageNumber);
+        int section = items.at(pageNumber)->data(0, Qt::UserRole).toInt();
+        for (auto block = doc->begin(); block.isValid(); block = block.next())
+            if (block.blockFormat().headingLevel() && section < sections.size() &&
+                sections.at(section).page == pageNumber)
+                sections[section++].heading = block;
+    }
+
     void render_document(int pageNumber) {
         rendered_cells.clear();
         examples.remove(documents.at(pageNumber));
         figures.remove(documents.at(pageNumber));
         auto* doc = documents[pageNumber];
         doc->setProperty("manualPointSize", size);
+        doc->setUndoRedoEnabled(false);
         doc->setDocumentMargin(14);
         QFont body = font();
         body.setPointSize(size);
         doc->setDefaultFont(body);
         const bool dark = reader->palette().base().color().lightness() < 128;
         doc->setDefaultStyleSheet(
-            QStringLiteral("h1 { font-size:%1pt; color:%3; margin:0px 0px 8px; }"
-                           "h2 { font-size:%2pt; color:%3; margin:18px 0px 6px; }"
-                           "p { line-height:130%; margin:0px 0px 12px; }"
-                           "p.item { line-height:120%; margin:2px 0px; }"
-                           "p.notes { margin:16px 0px 5px; color:%3; }"
-                           "p.footnote { margin:3px 0px 3px 18px; text-indent:-18px; }"
-                           "p.toc-entry{margin:9px 0px 3px;font-weight:bold;}"
-                           "p.toc-child{margin:2px 0px 2px 24px;}"
+            QStringLiteral("h1 { font-size:%1pt; color:%3; margin:5px 0px 14px 0px; }"
+                           "h2 { font-size:%2pt; color:%3; margin:22px 0px 12px 0px; }"
+                           "p { line-height:123%; margin:10px 0px; }"
+                           "p.item { line-height:120%; margin:3px 0px; }"
+                           "p.notes { font-size:%10pt; margin:22px 0px 8px 0px; color:%3; }"
+                           "p.footnote { font-size:%10pt; line-height:130%;"
+                           "margin:4px 0px 4px 18px; text-indent:-18px; }"
+                           "p.toc-entry{margin:12px 0px 5px 0px;font-weight:bold;}"
+                           "p.toc-child{margin:3px 0px 3px 24px;}"
                            "td.note{background-color:%7;border-left:4px solid %4;}"
                            "td.warning{background-color:%9;border-left:4px solid #c87700;}"
                            "p.figure { line-height:100%; }"
                            "a { color:%4; text-decoration:underline; }"
                            "code { color:%5; }"
                            "a code { color:%4; text-decoration:underline; }"
+                           "table { margin:10px 0px 10px 0px; }"
                            "td.part { border:0px; }"
                            "pre { background-color:%6; margin:5px 0px; }"
                            "th { background-color:%7; color:%3; }"
                            "td,th { border:1px solid %8; }")
-                .arg(size + 5)
-                .arg(size + 2)
+                .arg(qRound(size * 1.35))
+                .arg(qRound(size * 1.15))
                 .arg(dark ? "#c8def7" : "#203c5a", dark ? "#83c9ff" : "#0058a3",
                      dark ? "#a1d8b9" : "#075637", dark ? "#262e36" : "#f1f4f7",
                      dark ? "#303f50" : "#e3ebf4", dark ? "#526070" : "#c9d2db",
-                     dark ? "#493520" : "#fff1d8"));
+                     dark ? "#493520" : "#fff1d8")
+                .arg(size));
         auto rich = topics.at(pageNumber).html;
         if (rich.contains(QStringLiteral("class=\"model\"")))
             insert_models(doc, rich);
@@ -1433,6 +1494,11 @@ class Manual final : public QDialog {
             rich.replace(QStringLiteral("<code>EXE</code>"), QStringLiteral("<kbd>EXE</kbd>"));
         if (pageNumber == 0 || rich.contains("<kbd>"))
             for (auto it = keys.cbegin(); it != keys.cend(); ++it) {
+                const auto tag = (pageNumber == 0 ? QStringLiteral("<code>%1</code>")
+                                                  : QStringLiteral("<kbd>%1</kbd>"))
+                                     .arg(it.key());
+                if (!rich.contains(tag))
+                    continue;
                 const auto url = QStringLiteral("key:") + it.key();
                 const auto& image = it.value();
                 const int h = qRound(2.1 * size);
@@ -1441,9 +1507,7 @@ class Manual final : public QDialog {
                                         Qt::SmoothTransformation);
                 key.setDevicePixelRatio(devicePixelRatioF());
                 doc->addResource(QTextDocument::ImageResource, QUrl(url), key);
-                rich.replace((pageNumber == 0 ? QStringLiteral("<code>%1</code>")
-                                              : QStringLiteral("<kbd>%1</kbd>"))
-                                 .arg(it.key()),
+                rich.replace(tag,
                              QStringLiteral("<img alt=\"%1\" src=\"%2\" width=\"%3\" height=\"%4\" "
                                             "style=\"vertical-align:middle\" />")
                                  .arg(it.key(), url)
@@ -1468,7 +1532,27 @@ class Manual final : public QDialog {
         const auto& shots = topics.at(pageNumber).screenshots;
         for (auto it = shots.cbegin(); it != shots.cend(); ++it)
             doc->addResource(QTextDocument::ImageResource, QUrl(it.key()), it.value());
+        if (language == "casio-basic")
+            doc->documentLayout()->registerHandler(QTextFormat::ImageObject, reader);
         doc->setHtml(rich);
+        // The HTML importer applies its relative h1/h2 scale even with explicit
+        // CSS point sizes. Clear it on each run so anchors survive unchanged.
+        QTextCursor formatCursor(doc);
+        formatCursor.beginEditBlock();
+        for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+            if (!block.blockFormat().headingLevel())
+                continue;
+            for (auto it = block.begin(); !it.atEnd();) {
+                const auto run = it.fragment();
+                ++it;
+                auto format = run.charFormat();
+                format.clearProperty(QTextFormat::FontSizeAdjustment);
+                formatCursor.setPosition(run.position());
+                formatCursor.setPosition(run.position() + run.length(), QTextCursor::KeepAnchor);
+                formatCursor.setCharFormat(format);
+            }
+        }
+        formatCursor.endEditBlock();
         if (!shots.isEmpty()) {
             for (auto block = doc->begin(); block.isValid(); block = block.next()) {
                 for (auto it = block.begin(); !it.atEnd(); ++it) {
@@ -1490,14 +1574,8 @@ class Manual final : public QDialog {
             }
         }
     }
-    void render_page(bool preserve = true) {
+    void render_page() {
         const int selected = current_section;
-        const int prior_row = preserve ? hits->currentRow() : -1;
-        const bool restoring = preserve && !sections.isEmpty();
-        const bool has_selection = reader->textCursor().hasSelection();
-        const bool visible = reader->viewport()->rect().intersects(reader->cursorRect());
-        if (restoring)
-            remember_location();
         const QSignalBlocker blocker(contents);
         QSet<int> expanded;
         for (int i = 0; i < items.size(); ++i)
@@ -1516,29 +1594,28 @@ class Manual final : public QDialog {
         while (documents.size() < topics.size())
             documents.append(new QTextDocument(this));
         for (int pageNumber = 0; pageNumber < topics.size(); ++pageNumber) {
-            render_document(pageNumber);
             auto* doc = documents.at(pageNumber);
-            for (auto block = doc->begin(); block.isValid(); block = block.next()) {
-                const int level = block.blockFormat().headingLevel();
-                if (!level)
-                    continue;
-                // Persistent entries come from the TOC. show_outline() creates
-                // child entries for the current page's headings on demand.
-                if (level == 1) {
-                    const int parent = topics.at(pageNumber).parent;
-                    auto* page = parent < 0 ? new QTreeWidgetItem(contents)
-                                            : new QTreeWidgetItem(items.at(parent));
-                    items.append(page);
-                    const bool category = pageNumber + 1 < topics.size() &&
-                                          topics.at(pageNumber + 1).parent == pageNumber;
-                    static const auto chapterIcon = topic_icon(true), pageIcon = topic_icon(false);
-                    page->setIcon(0, category ? chapterIcon : pageIcon);
-                    page->setExpanded(expanded.contains(pageNumber));
-                    page->setText(0, block.text());
-                    page->setToolTip(0, block.text());
-                    page->setData(0, Qt::UserRole, int(sections.size()));
+            doc->setProperty("manualPointSize", 0);
+            const auto& topic = topics.at(pageNumber);
+            auto* page = topic.parent < 0 ? new QTreeWidgetItem(contents)
+                                          : new QTreeWidgetItem(items.at(topic.parent));
+            items.append(page);
+            const bool category =
+                pageNumber + 1 < topics.size() && topics.at(pageNumber + 1).parent == pageNumber;
+            static const auto chapterIcon = topic_icon(true), pageIcon = topic_icon(false);
+            page->setIcon(0, category ? chapterIcon : pageIcon);
+            page->setExpanded(expanded.contains(pageNumber));
+            page->setData(0, Qt::UserRole, int(sections.size()));
+            for (const auto& entry : topic.metadata) {
+                const auto metadata = entry.toObject();
+                const auto blocks = metadata.value("blocks").toArray();
+                const auto title = blocks.first().toString();
+                if (page->text(0).isEmpty()) {
+                    page->setText(0, title);
+                    page->setToolTip(0, title);
                 }
-                sections.append(block);
+                sections.append(
+                    {pageNumber, title, blocks, metadata.value("terms").toObject(), {}});
             }
         }
         if (sections.isEmpty()) {
@@ -1552,19 +1629,7 @@ class Manual final : public QDialog {
         contents->setRootIsDecorated(true);
         build_index();
         search_page();
-        if (restoring) {
-            restore_location();
-            if (auto* hit = hits->item(prior_row)) {
-                const QSignalBlocker block_hits(hits);
-                hits->setCurrentRow(prior_row);
-                count->setText(QStringLiteral("%1 / %2").arg(prior_row + 1).arg(hits->count()));
-                if (visible && has_selection &&
-                    history.at(position).section == hit->data(Qt::UserRole + 2).toInt() &&
-                    history.at(position).from == hit->data(Qt::UserRole).toInt())
-                    reader->ensureCursorVisible();
-            }
-        } else
-            jump(qMin(selected, int(sections.size()) - 1));
+        jump(qMin(selected, int(sections.size()) - 1));
     }
     void reload() {
         auto f = QApplication::font();
@@ -1578,6 +1643,7 @@ class Manual final : public QDialog {
         back->setText(ui("Go back"));
         forward->setText(ui("Go forward"));
         home->setText(ui("Home"));
+        home->setIcon(navigation_icon(palette(), true));
         options->setText(ui("Options"));
         find_on_page->setText(ui("Search"));
         copy->setText(ui("Copy"));
@@ -1599,19 +1665,24 @@ class Manual final : public QDialog {
         next->setToolTip(ui("Next match"));
         previous->setAccessibleName(previous->toolTip());
         next->setAccessibleName(next->toolTip());
-        const auto loaded = pages(active_language());
-        if (loaded.size() != topics.size()) {
-            history = {Location{}};
-            position = 0;
-            current_section = 0;
-        }
-        const bool preserve = !topics.isEmpty() && loaded.size() == topics.size() &&
-                              topics.first().file == loaded.first().file;
-        if (!preserve)
+        const QString language = active_language() == "zh_CN" ? "zh_CN" : "en";
+        if (book_language != language || topics.isEmpty()) {
+            book_language = language;
+            auto loaded = book.pages(language);
+            if (loaded.size() != topics.size()) {
+                history = {Location{}};
+                position = 0;
+                current_section = 0;
+            }
             for (auto& location : history)
-                location = Location{location.section}; // Only section numbers survive translation.
-        topics = loaded;
-        refresh_skin(preserve);
+                location = Location{location.section};
+            topics = std::move(loaded);
+            if (keys.isEmpty())
+                refresh_skin(false);
+            else
+                render_page();
+        } else
+            refresh_colors();
     }
     void changeEvent(QEvent* event) override {
         QDialog::changeEvent(event);
@@ -1656,3 +1727,5 @@ void show_manual(QWidget* parent, const QString& topic, const QString& symbol) {
     dialog->activateWindow();
 }
 } // namespace emu98::desktop
+
+#include "manual.moc"

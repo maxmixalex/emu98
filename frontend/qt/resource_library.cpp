@@ -4,6 +4,10 @@
 #include "emu98/types.hpp"
 
 #include <QCoreApplication>
+#include <QApplication>
+#include <QStyle>
+#include <QStyleFactory>
+#include <QTemporaryFile>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
@@ -16,7 +20,7 @@
 #include <QLockFile>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -42,11 +46,11 @@ QString suffix(const QString& category) {
         return QStringLiteral(".e98editor");
     if (category == QStringLiteral("script"))
         return QStringLiteral(".lua");
-    if (category == QStringLiteral("lcds"))
+    if (category == QStringLiteral("lcd"))
         return QStringLiteral(".e98lcd");
-    if (category == QStringLiteral("skins"))
+    if (category == QStringLiteral("skin"))
         return QStringLiteral(".e98skin");
-    if (category == QStringLiteral("layouts"))
+    if (category == QStringLiteral("layout"))
         return QStringLiteral(".e98layout");
     throw Fault("Unknown personalization resource category");
 }
@@ -234,7 +238,7 @@ Personalization parse_archive(const QByteArray& bytes) {
     return result;
 }
 QVariantMap current_settings() {
-    QSettings settings;
+    AppSettings settings;
     settings.setFallbacksEnabled(false);
     QVariantMap values;
     for (const auto& key : settings.allKeys())
@@ -242,17 +246,17 @@ QVariantMap current_settings() {
     return values;
 }
 bool replace_settings(const QVariantMap& values) {
-    QSettings settings;
+    AppSettings settings;
     settings.setFallbacksEnabled(false);
     settings.clear();
     for (auto it = values.cbegin(); it != values.cend(); ++it)
         settings.setValue(it.key(), it.value());
     settings.sync();
-    return settings.status() == QSettings::NoError;
+    return settings.status() == AppSettings::NoError;
 }
 } // namespace
 QString file_dialog_directory() {
-    const auto recent = QSettings().value(QStringLiteral("recentBackups")).toStringList();
+    const auto recent = AppSettings().value(QStringLiteral("recentBackups")).toStringList();
     for (const auto& path : recent) {
         const QFileInfo file(path);
         if (file.isAbsolute() && file.dir().exists())
@@ -262,15 +266,80 @@ QString file_dialog_directory() {
     return !docs.isEmpty() && QDir(docs).exists() ? docs : QDir::homePath();
 }
 
-QString personalization_root() {
-    const QSettings settings;
-    if (settings.format() == QSettings::IniFormat)
-        return QFileInfo(settings.fileName()).absolutePath();
-#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
-    return QFileInfo(settings.fileName()).absolutePath();
+namespace {
+QString active_path;
+QString system_style;
+QString default_path() {
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
+        .filePath(QStringLiteral("Emu98.ini"));
 #else
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    return QSettings(QSettings::IniFormat, QSettings::UserScope,
+                     QCoreApplication::organizationName(), QCoreApplication::applicationName())
+        .fileName();
 #endif
+}
+QString portable_root() {
+    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("user"));
+}
+QString portable_marker() {
+    return QDir(portable_root()).filePath(QStringLiteral(".portable"));
+}
+} // namespace
+
+void initialize_preferences() {
+    active_path = portable_after_restart()
+                      ? QDir(portable_root()).filePath(QStringLiteral("Emu98.ini"))
+                      : default_path();
+    system_style = QApplication::style()->objectName();
+}
+QString preferences_path() {
+    if (!active_path.isEmpty())
+        return active_path;
+    // The self tests redirect Qt to a private INI tree before creating a window.
+    if (QSettings::defaultFormat() == QSettings::IniFormat)
+        return QSettings().fileName();
+    return default_path();
+}
+QString personalization_root() {
+    return QFileInfo(preferences_path()).absolutePath();
+}
+bool portable_preferences() {
+    return personalization_root() == portable_root();
+}
+bool portable_after_restart() {
+    return QFileInfo(portable_marker()).isFile();
+}
+void switch_preferences_on_restart(bool portable, bool copy) {
+    const auto target = portable ? portable_root() : QFileInfo(default_path()).absolutePath();
+    const auto archive = QDir(target).filePath(QStringLiteral("restore.e98data"));
+    check(!QFileInfo(target).isSymLink() && QDir().mkpath(target),
+          "Cannot create the destination user folder");
+    QTemporaryFile probe(QDir(target).filePath(QStringLiteral(".write-XXXXXX")));
+    check(probe.open(), "Cannot write to the destination user folder");
+    // Reuse the transactional import. It preserves the destination in a
+    // recovery archive before replacing anything, including when switching back.
+    if (copy) {
+        check(!QFileInfo::exists(archive), "A settings import is already pending");
+        write_resource(archive, export_personalization());
+    }
+    try {
+        if (portable)
+            write_resource(portable_marker(), QByteArrayLiteral("Emu98\n"));
+        else
+            check(QFile::remove(portable_marker()), "Cannot disable portable settings");
+    } catch (...) {
+        if (copy)
+            (void)QFile::remove(archive);
+        throw;
+    }
+}
+void apply_saved_theme() {
+    auto name = AppSettings().value("ui/theme").toString();
+    if (name.isEmpty() || !QStyleFactory::keys().contains(name, Qt::CaseInsensitive))
+        name = system_style;
+    if (!name.isEmpty() && QApplication::style()->objectName().compare(name, Qt::CaseInsensitive))
+        QApplication::setStyle(name);
 }
 QString resource_directory(const QString& category, bool builtin) {
     (void)suffix(category);
@@ -292,15 +361,15 @@ QStringList resource_files(const QString& category, bool builtin) {
 }
 QString resource_path(const QString& reference) {
     if (reference == QStringLiteral("builtin:variant/giis-sh3") ||
-        reference == QStringLiteral("data:built-in/skins/giis-sh3.e98skin"))
+        reference == QStringLiteral("data:built-in/skin/giis-sh3.e98skin"))
         return resource_path(QStringLiteral("builtin:variant/gii-sh3"));
     // Pre-v5 selection IDs remain readable after the external resource migration.
     if (reference.startsWith(QStringLiteral("builtin:variant/")))
-        return resource_path(QStringLiteral("data:built-in/skins/") + reference.mid(16) +
+        return resource_path(QStringLiteral("data:built-in/skin/") + reference.mid(16) +
                              QStringLiteral(".e98skin"));
     if (reference == QStringLiteral(":/emu98/skins/fx9860gii.e98skin") ||
         reference == QStringLiteral(":/emu98/skins/fx9860gii-sd.e98skin"))
-        return resource_path(QStringLiteral("data:built-in/skins/") +
+        return resource_path(QStringLiteral("data:built-in/skin/") +
                              QFileInfo(reference).fileName());
     const bool builtin = reference.startsWith(QStringLiteral("data:built-in/"));
     if (!builtin && !reference.startsWith(QStringLiteral("data:user/")))

@@ -17,6 +17,7 @@ class LanguageServer {
     bool exiting = false;
 
   private:
+    QString locale_;
     bool initialized_ = false;
     bool shutdown_ = false;
     QHash<QString, std::shared_ptr<SourceModel>> files_;
@@ -36,7 +37,8 @@ class LanguageClient {
   private:
     LanguageServer server_;
     bool graph_modules_ = true;
-    QString language_, uri_;
+    QString language_, uri_, locale_;
+    void initialize();
     int id_ = 0, version_ = 0, revision_ = -1;
     QJsonObject send(const QString& method, const QJsonObject& params, bool notify = false);
 };

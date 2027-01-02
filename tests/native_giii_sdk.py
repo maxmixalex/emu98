@@ -27,21 +27,21 @@ def run(cli: Path, rom: Path, folder: Path) -> None:
         assert board in ("835A", "837A", "838A")
         assert calc.boot()["cycles"] == 200_000_000
         diagnostic = calc.capture("raw")
-        calc.tap("EXIT")
+        calc.queue_tap("EXIT")
         for cycles in (50_000_000, 50_000_000, 20_000_000):
             calc.run(cycles)
         initial = calc.capture("raw")
         assert initial != diagnostic
         calc.save_state(menu)
         for key in ("1", "2", "+", "3", "EXE"):
-            calc.tap(key)
+            calc.queue_tap(key)
             calc.run(30_000_000)
         status = calc.run(30_000_000)
         assert status["cycles"] == 500_000_000
         assert status["exceptions"] == status["illegal"] == 0 and status["unknown_mmio"] == {}
         assert hashlib.sha256(calc.capture("pbm")).hexdigest() == expected
         calc.save_state(result)
-        calc.tap("MENU")
+        calc.queue_tap("MENU")
         calc.run(30_000_000)
         assert calc.capture("raw") == initial
     args = [str(cli), "--research-giii", str(rom), "--load-state", str(menu)]

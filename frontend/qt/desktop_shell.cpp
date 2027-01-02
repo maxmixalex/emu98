@@ -10,7 +10,7 @@
 #include <QGuiApplication>
 #include <QPainter>
 #include <QIcon>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QScreen>
 #include <QWidget>
 #include <QtMath>
@@ -294,7 +294,7 @@ void publish_recent_roms(const QStringList& paths, const QString& opened) {
     // this process. Keep recent ROMs attached to the running executable.
     if (!destinations)
         return;
-    QSettings settings;
+    AppSettings settings;
     const auto excluded_key = QStringLiteral("shell/removedRecentRoms");
     UINT destination_slots = 0;
     IObjectArray* removed_raw = nullptr;

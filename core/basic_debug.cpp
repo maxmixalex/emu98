@@ -414,7 +414,7 @@ std::vector<BasicStatement> statements(std::span<const u8> code) {
     std::vector<BasicStatement> result;
     std::string text;
     u32 offset = 0, line = 1;
-    bool quoted = false, comment = false;
+    bool quoted = false, comment = false, escaped = false;
     const auto add = [&] {
         // Then is a structural token consumed by the native If handler,
         // not a separate statement-entry event.
@@ -426,6 +426,8 @@ std::vector<BasicStatement> statements(std::span<const u8> code) {
     };
     for (std::size_t i = 0; i + 1 < code.size(); ++i) {
         const auto c = code[i];
+        const bool escape = escaped;
+        escaped = quoted && c == '\\' && !escaped;
         if (extended(c) && i + 2 < code.size()) {
             if (c == 0xf7 && code[i + 1] <= 0x0e) {
                 constexpr std::array<std::string_view, 15> controls{
@@ -461,20 +463,19 @@ std::vector<BasicStatement> statements(std::span<const u8> code) {
             }
             continue;
         }
-        if (c == '"' && !comment)
+        if (c == '"' && !comment && !escape)
             quoted = !quoted;
         if (c == '\'' && !quoted)
             comment = true;
-        if (c == 0x0d || (!quoted && !comment && (c == ':' || c == 0x0c))) {
+        if (c == 0x0d || (!quoted && (c == ':' || c == 0x0c))) {
             if (c == 0x0c)
                 append_token(text, c);
             add();
             offset = u32(i + 1);
-            if (c == 0x0d) {
+            comment = false;
+            quoted = false;
+            if (c == 0x0d)
                 ++line;
-                quoted = false;
-                comment = false;
-            }
         } else
             append_token(text, c);
     }

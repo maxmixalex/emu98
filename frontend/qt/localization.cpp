@@ -1,10 +1,12 @@
+#include <QDialog>
+#include <QPlainTextEdit>
 #include "localization.hpp"
 
 #include <QCoreApplication>
 #include <QFile>
 #include <QJsonDocument>
 #include <QLocale>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QVariant>
 #include <QAction>
 #include <QAbstractButton>
@@ -69,7 +71,7 @@ QString localized_error(const char* message) {
 }
 
 QString preferred_language() {
-    const QSettings settings;
+    const AppSettings settings;
     auto saved = settings.value(QStringLiteral("ui/language")).toString();
     if (known_language(saved))
         return saved;
@@ -96,7 +98,7 @@ QString active_language() {
 void save_language(const QString& code) {
     if (!known_language(code))
         return;
-    QSettings settings;
+    AppSettings settings;
     settings.setValue(QStringLiteral("ui/language"), code);
 }
 
@@ -143,6 +145,8 @@ void translate_object(QObject* object) {
             label->setText(text);
         else if (auto* dock = qobject_cast<QDockWidget*>(object))
             dock->setWindowTitle(text);
+        else if (auto* dialog = qobject_cast<QDialog*>(object))
+            dialog->setWindowTitle(text + " - Emu98");
         else if (auto* toolbar = qobject_cast<QToolBar*>(object))
             toolbar->setWindowTitle(text);
     }
@@ -152,9 +156,13 @@ void translate_object(QObject* object) {
         else if (auto* widget = qobject_cast<QWidget*>(object))
             widget->setToolTip(text);
     }
-    if (const auto text = translated("emu98-placeholder"); !text.isEmpty())
-        if (auto* edit = qobject_cast<QLineEdit*>(object))
+    if (const auto text = translated("emu98-placeholder"); !text.isEmpty()) {
+        if (auto* edit = qobject_cast<QLineEdit*>(object)) {
             edit->setPlaceholderText(text);
+        } else if (auto* plain = qobject_cast<QPlainTextEdit*>(object)) {
+            plain->setPlaceholderText(text);
+        }
+    }
 }
 
 void retranslate_children(QObject* root) {

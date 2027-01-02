@@ -46,3 +46,18 @@ Then "UNDEFINED"
 Else 1÷A◢
 IfEnd
 ```
+
+## Extent and timing of a condition
+
+```basic
+?->X
+If X≠0
+Then 1÷X->Y
+Y²◢
+Else "ZERO"◢
+IfEnd
+```
+
+The two statements between `Then` and `Else` run in sequence or are both skipped. A single comparison ensures that the reciprocal is evaluated only for a nonzero X and that Y is read only after receiving a new value. Replacing the block by `X≠0=>1÷X->Y` followed by `Y²◢` would use the previous Y when the input was zero.
+
+A further `If` inside `Else` provides another alternative. Save the original input before changing it if later tests must use the same reading. Two independent `If` statements execute in sequence, so the second sees changes made by the first.

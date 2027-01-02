@@ -17,5 +17,3 @@
 - [术语对照表](python-glossary.zh_CN.md)　术语的解释和中英文对照
 
 在 PYTHON 文件列表中按 [[key:F4]] (SHELL) 打开解释器。输入表达式后按 [[key:EXE]] 求值。提示符 `>>>` 由解释器显示。
-
-[关于本文档](python-versions.zh_CN.md#section-4)

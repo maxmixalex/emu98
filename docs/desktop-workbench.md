@@ -11,7 +11,7 @@ Emu98 opens to a welcome page. Open an owned complete 4 MiB SH4A flash backup,
 or start with its path on the command line. New window opens an independent
 calculator; Duplicate flash starts a separate cold-boot copy, not a state
 snapshot. The host image remains read-only. Recent paths and window preferences
-are stored locally using QSettings.
+are stored in `Emu98.ini` in your personal data directory.
 
 The calculator groups function, directional, scientific and numeric keys.
 Mouse and host keyboard input support press/release and combinations. F1–F6
@@ -24,7 +24,7 @@ indicator shows remaining charge where the board has an analog battery input.
 Hover for the ADC channel and raw reading. A manual ADC override shows the
 reading directly because a voltage alone cannot determine remaining charge.
 
-**Emulation → Battery** defaults to **Off (always full)**. This fixes the active
+**Emulation > Battery** defaults to **Off (always full)**. This fixes the active
 board’s analog input at its full-charge value. The firmware
 chooses when to sample the voltage, how to display the level and when to
 switch off. **Manual ADC input** keeps a constant ten-bit reading. On a
@@ -49,9 +49,9 @@ this model.
 The ROM dialog and automatic skin selection use the boot descriptor for the
 physical SD slot when the installed OS reports a different configuration.
 
-View → Layouts → Developer workspace arranges disassembly above the register and memory tools,
+View > Layouts > Developer workspace arranges disassembly above the register and memory tools,
 keeping the complete calculator keypad accessible at the default window size.
-View → Layouts → Calculator only restores a compact calculator window. Layout
+View > Layouts > Calculator only restores a compact calculator window. Layout
 changes preserve fullscreen or maximized state. On wider developer layouts,
 split LCD and keypad occupy the middle column between Storage and the debugger.
 Layout previews use native Qt docks and tabs. Panels are dockable. Up to 256 aligned instruction breakpoints can be added, selected and removed
@@ -73,7 +73,7 @@ restriction on independent debugger stops applies to data breakpoints too.
 For headless use, [SDK watchpoints](agent-api.md) expose
 `debug.watchpoint.add`, `.list`, `.remove`, `.clear` and `.resume`.
 
-**Storage and connectivity → Import files** opens a preview for the selected files. On GII SH4A, selecting storage memory transfers files over the
+**Storage and connectivity > Import files** opens a preview for the selected files. On GII SH4A, selecting storage memory transfers files over the
 guest's USB Protocol 7 connection. The guest must be idle, with no active
 debugger stops or attached cable. Save unfinished editor work before
 importing. LINK can take over the screen. Press MENU to return.
@@ -92,43 +92,61 @@ regressions run locally.
 
 ## Lua scripts and recording
 
-Open **Tools > Lua scripts** to record keystrokes or execute a script.
-Record from a known input screen, stop and save the result as UTF-8 Lua.
-The [recording guide](manual/lua-record.en.md) shows how to replace timing
-gaps and add assertions. User files live under `data/script`.
+Choose **Tools > Lua scripts > Record keyboard macro as script**. Start
+on a familiar calculator screen, enter a short key sequence, then choose
+**Stop and save script**. The **Lua scripts** panel on the right shows the
+keys as you record them. Save the recording as a UTF-8 `.lua` file in
+`data/script/` under your personal data directory.
 
-**Manage Lua scripts** shows the selected source in a read-only editor.
-Use **Save as** to make an editable copy of a built-in. For personal
-scripts choose **Edit** or open the adjacent menu to use an external editor.
-Settings for the external command are in **Preferences > Editor**.
+The recorder writes short, separate keystrokes as `tap`, longer ones as
+`hold`, and overlapping keys as pairs of `press` and `release` calls.
+A delay such as `wait(duration.ms(600))` advances the virtual clock.
+The [recording guide](manual/lua-record.en.md) explains how to replace
+recorded delays with checks on the calculator.
 
-Choose a live session for input on the calculator you can see. Use an
-isolated session to run the same code against a disposable copy of its state.
-Check the selected target before starting a script that changes guest data.
-Lua `assert` reports a failing condition and stops execution. It does not
-change the selected session or undo earlier changes.
+Open **Manage Lua scripts** to read the selected source. Choose **Save as**
+to make an editable copy of a built-in script. For your own scripts,
+**Edit** opens the program editor while the attached menu also offers the
+external editor configured under **Preferences > Editor**. The manager
+stays open while you edit.
+
+In the manager or the **Lua scripts** panel, use the arrow next to
+**Execute** to choose how to run a script. Selecting an entry starts it
+immediately. Clicking the main button repeats the selected mode.
+
+- **Run in current session** applies every action to the open calculator.
+  A failed assertion ends the script and leaves earlier changes in place.
+- **Run in isolated session** starts with a copy of the calculator's current
+  state. Changes to the copy disappear when execution ends.
+
+For a first run, open a ROM and try this script in an isolated session.
+It advances the calculator by a quarter of a second, checks that simulated
+time advanced, then prints the model and the captured screen dimensions.
 
 ```lua
 local before = emu.cycles
-run(1000)
+wait(duration.ms(250))
 assert(emu.cycles > before)
-print(calc.rom.series, calc.cpu.pc)
+local image = calc.screen.capture()
+print(calc.model, image.width, image.height)
 ```
 
-The **Lua scripts** panel shows the current run and its console. If the panel
-is closed, execution opens it in a floating window. Drag it into the main
-window to dock it. Pause to inspect the current step or stop to end execution.
-The script's held keys are released on exit. The input setting in
-**Preferences > Emulation** controls manual input while a script is running.
-For available keys, timing and state access, see the [Lua manual](manual/lua.en.md).
+The **Lua scripts** panel shows the source, current line and console output.
+Execution opens a hidden panel on the right. Pause to inspect progress,
+resume to continue or stop to end the run. Emu98 releases keys held by the
+script on exit. Under **Preferences > Emulation > Lua scripts**, choose
+whether to disable manual input during execution. **Execution limits**
+sets the per-run budgets for CPU cycles, Lua instructions, memory and
+console output. See the [Lua manual](manual/lua.en.md) for the available
+libraries and host API.
 
-**Save screenshot** and **Copy screenshot** capture the LCD. The **GIF
-recording** panel tracks an active recording. GIF settings are under
-**Preferences > General**.
+**Save screenshot** and **Copy screenshot** capture the current LCD.
+For an animation use **Tools > Record LCD GIF**. The **GIF recording**
+panel opens on the right and displays recording progress.
 
 ## Leaving examination mode
 
-On SH4A GII and GIII, return to the main menu and choose **Emulation → Exit
+On SH4A GII and GIII, return to the main menu and choose **Emulation > Exit
 examination mode**. Disconnect any active serial session first. GII uses the
 native USB Protocol 7 connection and disconnect. GIII opens its native LINK receiver. Emu98 acts as the sending peer,
 waits for the receiver to initialize, opens a Protocol 7 session at the
@@ -143,11 +161,12 @@ is independent of the French exam LED.
 ## Program editor
 
 Open **Tools > Program editor** or double-click a program in Storage.
-Create a Casio BASIC, MicroPython or Lua document, or drop a supported file
+Use the **New** menu to choose Lua, Casio BASIC or MicroPython, or drop a supported file
 onto the editor. Local editing works without a ROM. Running MicroPython on
 the calculator requires firmware with a MicroPython interpreter.
 The editor accepts G1M and G2M archives plus text files (`.bas`, `.py`
-and `.lua`). Each open document has a tab. The left-hand archive tree
+and `.lua`). Tabs show the file name and a language icon. Hover over a tab
+for its full path. The left-hand archive tree
 lists the programs in a bundle. Choose a name to open it in a separate
 tab. Saving a program in the archive keeps the other programs in place. **Save as…** can also export the selected BASIC program
 as text. The BASIC symbol strip inserts native operators such as `→` and
@@ -202,8 +221,8 @@ the end of the program. Breakpoints in subprograms remain active.
 
 ### Editor preferences and language services
 
-The gear on either editor toolbar opens **Preferences → Editor**.
-Select a separate theme for Casio BASIC, Lua and MicroPython.
+The gear on either editor toolbar opens **Preferences > Editor**.
+Select a separate theme for Lua, Casio BASIC and MicroPython.
 **OK** applies the choices to open editors. **Cancel** leaves the selections
 unchanged.
 
@@ -347,7 +366,7 @@ context menu to copy, paste or delete programs. Copy saves the selected
 programs so you can restore them even after deletion.
 
 - On GII SH4A you can copy, delete and restore native application files such as
-  **SYSTEM → REPLAY** and **@RDSTAR → RD.CFG**. Paste into the same category or
+  **SYSTEM > REPLAY** and **@RDSTAR > RD.CFG**. Paste into the same category or
   the main memory root. Replacing SETUP or ALPHAMEM updates the corresponding
   fixed RAM area. Emu98 checks its location and reads back the result before
   resuming the calculator.
@@ -419,8 +438,10 @@ owner queue. Owner callbacks cannot recursively submit commands to any runtime;
 this avoids self-deadlock and cross-owner wait cycles. Speed is a wall-clock pacing target.
 The independent runtime retains at most 50 ms of overdue work across short execution
 slices, so late host timer wakeups do not silently slow the guest. Physical serial
-pacing is unchanged; excessive catch-up debt is dropped. Single-machine Lua execution runs deterministically without this runtime;
-the serial pair uses the shared linked runtime with manual cycle advances.
+pacing is unchanged; excessive catch-up debt is dropped. A script advances a single
+machine explicitly through its host API. The desktop runs Lua on a worker
+and queues calculator operations on the session owner. Isolated runs take
+their initial state from that owner and execute against a private copy.
 
 The Storage panel lists persisted virtual Flash files and free capacity. Browse and
 export use native Protocol 7 on a separate, disposable machine; neither the
@@ -447,8 +468,8 @@ descriptor, falling back to the boot descriptor when necessary. A missing
 descriptor is shown as unknown. The filename can then suggest an SD skin
 for firmware shared by two models. A card need not be inserted.
 
-View → Skin selects the standard fx-9860GII or navy fx-9860GII SD faceplate,
-or a local `.e98skin` definition through Manage skins. The skin library previews the current LCD and physical faceplate, imports validated packs into the user `data/skins/` directory. Removing a managed pack deletes that copy only; external originals are left untouched. The two built-in grid skins have been retired;
+View > Skin selects the standard fx-9860GII or navy fx-9860GII SD faceplate,
+or a local `.e98skin` definition through Manage skins. The skin library previews the current LCD and physical faceplate, imports validated packs into the user `data/skin/` directory. Removing a managed pack deletes that copy only; external originals are left untouched. The two built-in grid skins have been retired;
 old saved grid selections fall back to the physical skin. See
 [skin format](skins.md). The faceplate preserves the physical GII key positions,
 colored secondary legends, circular REPLAY pad and LCD proportions at different
@@ -464,16 +485,47 @@ Open **File > Preferences** or use the gear on the main toolbar.
 
 | Page | Controls |
 | --- | --- |
-| General | Language, startup, storage refresh, file size units, filename encoding, personal data and GIF output |
-| Emulation | Clock speed, transfer acceleration, battery, input during Lua scripts, follow PC and log level |
-| Appearance | Skin, LCD colors, backlight and scaling |
-| Workspace | Layout, rotation, keyboard shortcuts and status bar |
+| General | Language, startup, automatic snapshots, GIF recording and personal data |
+| Emulation | Speed, pause on inactivity, battery, storage, Lua execution limits and debugging |
+| View | Qt theme, layout, calculator, scaling, keyboard shortcuts and status bar |
 | Editor | Word wrap, color schemes, inline Python type hints and external editor |
 
-In **Workspace > Main window**, separate the LCD and keypad to set their
-rotations independently. **Emulation > Battery** changes the battery of
-the loaded calculator. The gear beside a skin, layout, shortcut set or
-color scheme opens its library.
+In **View > Calculator**, separate the LCD and keypad to rotate them
+independently. The gear beside a skin, layout, shortcut set or color
+scheme opens its manager. **View > Main window > Theme** selects a Qt
+widget style. **System** restores the style in use at startup.
+
+In **Emulation**, the speed control uses the same multipliers as the
+toolbar. Pausing when the window is inactive is optional. Switching to
+another calculator pauses this one, while its own dialogs and floating
+panels keep it active. Returning resumes only a calculator paused by this
+option. Linked sessions and scripts manage their own execution.
+
+**Emulation > Storage** controls refresh, size units and filename display.
+Automatic decoding uses UTF-8 and retains escaped bytes if decoding fails.
+If you know the encoding of an older file, choose GB18030, Shift-JIS,
+Windows-1252, Windows-1251, Big5 or EUC-KR. The choice affects the displayed
+name. File operations still use the original bytes.
+
+**Emulation > Debug** lets you follow the program counter, reveal disassembly
+on a breakpoint, set the debugger panel refresh interval and filter the
+session log by severity.
+
+#### Automatic snapshots
+
+Enable **General > Autosave > Automatically save snapshots**, then set the
+interval in minutes and the number of snapshots to keep for each ROM.
+The default is five snapshots at five-minute intervals once enabled.
+Emu98 saves each state in `autosave/<ROM SHA-256>/` beside the personal
+`data/` folder. Two copies of the same ROM share this history. Open a
+`.e98state` file with the original ROM to restore it. A state that refers to
+an external SD image still needs the matching image.
+
+Linked sessions, examination mode and active script or storage operations
+skip that save interval. Each successful save removes the oldest automatic
+copies above the limit. A failed save leaves the previous copies intact.
+
+#### External editor
 
 In **Editor > External editor**, choose an executable or enter a command
 available on PATH. Put arguments in the separate field. Use `%f` for the
@@ -483,14 +535,16 @@ file path if `%f` is absent. For example, VS Code accepts
 
 ### LCD colors and scaling
 
-Under **Appearance > Scaling**, compare the LCD and Casio BASIC glyphs at
+Under **View > Scaling**, compare the LCD and Casio BASIC glyphs at
 1x, 1.5x and 2x. Changing the filter updates all three previews. A sample
 graph appears when the LCD is blank. If the ROM font is unavailable,
 the preview uses a built-in set of digits.
 Sharp pixels is the default. Nearest neighbor samples a single source
 pixel. Pixel coverage, Sharp pixels and Smoothstep vary how a pixel boundary
 blends at fractional scales. Scale2x and Scale3x reconstruct diagonals.
-All six choices fit the same LCD rectangle. Screenshots and recordings use
+Sharp Bilinear scales each pixel by the largest whole factor that fits,
+then interpolates the remaining fractional step. All seven choices fit the
+same LCD rectangle. Screenshots and recordings use
 the original pixel data.
 
 Choose **View > LCD colors** to select Classic green, Paper white, Skin colors
@@ -505,42 +559,46 @@ Creating, renaming and deleting files takes effect immediately.
 **SHIFT then OPTN** (host F7 then F9), or **View > Backlight**, toggles the
 selected scheme’s backlight color. The original keys still reach the calculator.
 Raw LCD data remains unchanged. You can also set the LCD colors and backlight
-in **Preferences > Appearance > Calculator**.
+in **Preferences > View > Calculator**.
 
-### Personalization resource libraries (0.2.1 migration)
+### Personal data and portable settings
 
 The executable's `data/` directory supplies distributed resources. The user
 configuration directory has a separate `data/` tree. The two locations use the
-same categories and formats. They include `lcds/*.e98lcd`, `skins/*.e98skin`,
-`layouts/*.e98layout`, `script/*.lua`, `editor/*.e98editor` and
+same categories and formats. They include `lcd/*.e98lcd`, `skin/*.e98skin`,
+`layout/*.e98layout`, `script/*.lua`, `editor/*.e98editor` and
 `hotkey/*.e98hotkey`. Each resource reference identifies its origin and
 filename. Saved layouts and imported skins are individual user resources. The
 v5 skin format uses standard SVG faceplates with live Qt input and optional
-CSS color variables; legacy template packages remain supported.
+CSS color variables.
 
-Native QSettings remains the preferences/history store. On Linux, the personal
-`data/` tree is beside the native configuration file; on Windows and macOS it
-is under Qt's application configuration directory, since their native settings
-need not be a file in that directory. **Preferences > General > Personal data directory** shows
-the actual location and opens it. Existing valid LCD and layout entries migrate
-out of QSettings. Previously imported skin files are copied, not deleted;
-saved selections are updated to the managed copy when migration succeeds.
+Open **Preferences > General > Personal data directory** to see the active
+folder and its disk usage. The folder contains `Emu98.ini`, your `data/`
+library and, when enabled, the `autosave/` history.
 
-Export personal data writes a versioned `.e98data` archive of native application
-settings and regular files in the entire user `data/` tree, including future
-resource categories. The archive preserves typed settings and file bytes, not
-filesystem metadata or empty directories. ROMs and save states located outside
-that tree are not copied; history contains their paths. The archive is not
-encrypted. Import validates paths, sizes and SHA-256 file hashes, then stages
-replacement for the next application startup. Close all Emu98 instances before
-restarting. A recovery archive and the previous data directory are retained.
-Symlinks, unsafe paths and oversized files cause export/import to fail rather
-than silently omitting data. The byte limits are 8 MiB per file and
-64 MiB total resource bytes. This is a replacement restore, not a merge.
+To keep settings with an unpacked copy of Emu98, select **Use portable
+settings**. Choose **Yes** to copy preferences, history and the resource
+library to `user/` next to the executable. Choose **No** to use the
+destination as it is. Click **OK**, close all Emu98 windows and restart.
+The portable copy reads `user/Emu98.ini` and `user/data/`. Clear the same
+option to return to the system user directory. Neither operation moves
+ROM files or automatic snapshots.
+
+In **Personal data directory**, **Export** writes settings and the files in `data/` to a
+versioned `.e98data` archive. The archive includes paths from recent history
+and is unencrypted. Keep ROMs and snapshots separately. **Import** validates paths, sizes and SHA-256 hashes, then stages replacement
+for the next start. The copy option for portable settings uses the same
+process. The destination's previous settings and resources are retained in
+`before-restore.e98data` and its previous data folder is preserved.
+
+An import replaces the destination library in full. The archive contains
+file contents and typed preferences. It omits empty directories and file
+metadata. Symlinks and unsafe paths fail validation. Resource files may
+occupy up to 8 MiB each and 64 MiB in total.
 
 ### Declarative workspace presets
 
-The nine shipped `data/layouts/*.e98layout` files use version 2, with a `name`
+The nine shipped `data/layout/*.e98layout` files use version 2, with a `name`
 and a `variants` array. Each variant declares minimum usable screen width and
 height (`min_width`, `min_height`), a preferred `window` size, and an `areas`
 array. The first variant must have minimum size 0×0. The last matching variant
@@ -550,14 +608,14 @@ names) and `size`; multiple groups split the area, and multiple docks in one
 group are tabs. The first dock is selected. `reserve` allows a compact preset
 to leave room for the calculator. See `04-developer.e98layout` for an example.
 
-Users may copy a version 2 preset to their own `data/layouts/` folder and
+Users may copy a version 2 preset to their own `data/layout/` folder and
 change its name, grouping and sizing. The same menu, preview and apply path
 loads both origins. Version 1 layout files captured by Manage layouts still
 restore their original Qt dock state, geometry and extra memory views.
 
 ### Interface language
 
-Use **Preferences → General → Language** to choose English, Español, Deutsch, Français,
+Use **Preferences > General > Language** to choose English, Español, Deutsch, Français,
 Português, 简体中文, or 日本語. Existing main windows update immediately without resetting their sessions.
 New dialogs use the active language. Existing diagnostic log messages and host-native dialogs are not translated retroactively. The initial language
 follows a supported host locale, otherwise English. This localizes Emu98's own
@@ -589,7 +647,7 @@ serial number on the case.
 Unknown OS versions can be opened; internal compatibility gates for native
 storage and Bfile remain separate. The CLI retains detailed ROM identification
 for research. The most recently closed valid ROM is reopened on startup by
-default. Clear **Reopen last ROM on startup** in **Preferences → General**
+default. Clear **Reopen last ROM on startup** in **Preferences > General**
 to disable it. This is a cold boot, not automatic
 save-state recovery. A missing file falls back to the welcome page.
 
@@ -602,14 +660,14 @@ These are design references, not imported source code.
 
 ### Keyboard shortcuts
 
-**View → Keyboard shortcuts** lists the shortcut sets for the active skin's
+**View > Keyboard shortcuts** lists the shortcut sets for the active skin's
 keyboard layout. Switching to another skin with the same key set preserves
 your choice. The horizontal fx-9860G Slim and the fx-FD10 Pro with three
 side keys each have their own layout.
 
 The skin manager shows the keyboard layout, key count and canvas size below
 each preview. Open **Manage keyboard shortcuts…** from the **View** submenu
-or **Preferences > Workspace > Keyboard shortcuts**. The manager groups sets by keyboard layout.
+or **Preferences > View > Keyboard shortcuts**. The manager groups sets by keyboard layout.
 Expand a layout and choose **New…** to copy a set.
 Click a cell to assign one host key or a Shift combination. Each calculator
 key accepts up to two shortcuts. Ctrl, Alt and Meta are reserved for menus.
@@ -632,9 +690,10 @@ View > Separate LCD and keypad moves
 both the screen and keypad into independent movable, floatable docks, initially
 stacked in one column with the LCD above the keypad. They share the same session
 and display palette. Closing either rejoins the calculator.
-Storage and connectivity contains the Storage window; Debug contains the
-execution commands and Debug windows submenu. View > Layouts groups eight
-presets and Manage layouts. Choose **Save current layout** to capture window
+**Storage and connectivity > Storage** opens the file manager. Use
+**View > Subwindows** below **Layouts** to show individual panels,
+including **Debug control**, **Lua scripts** and **GIF recording**.
+**View > Layouts** groups nine presets and Manage layouts. Choose **Save current layout** to capture window
 geometry, dock positions, extra memory views and split state. **Save as**
 duplicates the selected layout, including a preset’s variants for different
 screen sizes. The tracing preset includes the Lua scripts and GIF recording panels.
@@ -718,29 +777,34 @@ Import still accepts only the
 supported G1A/G1L/G1N formats and existing size limits. Import into a directory
 validates file contents and persistence but does not guarantee that an add-in
 stored outside the root appears in the original OS application menu.
-In **Preferences > Workspace > Status bar**, select the processor, profile,
-ROM filename, firmware, PC, cycles, speed and battery fields. Drag the rows
-to reorder them. The profile is a candidate family, not a verified retail
-model or hardware serial number. Help includes About Emu98 and About Qt.
+In **Preferences > View > Status bar**, select fields and drag them into
+order. The preview updates as you edit. The choices include the processor,
+machine profile, ROM filename, firmware, PC, breakpoint count, LCD power,
+keyboard layout, SD card, 3Pin connection, target speed, measured speed
+and battery. The 3Pin field appears on supported calculators. The machine
+profile identifies the emulated family.
 
-**Tools > Record LCD GIF** captures the logical 128 x 64 display at 10 fps
-by default. Set the rate and output scale in **Preferences > General > GIF recording**.
-The **GIF recording** panel shows the output path, elapsed time, distinct frame
-count and encoded size. It opens as a floating window if hidden. Drag it into
-the main window to dock it. Repeated frames extend the duration of the previous
-frame. Stop recording in the panel or at the right end of the toolbar. Capture stops at five minutes, 3000 distinct
-frames or 64 MiB, whichever comes first. A higher scale uses more bytes
-per frame. If writing fails, choose **Retry**, **Save as** or **Discard**.
-Select an existing file and confirm replacement in the save dialog to update it.
-If a file appears or changes while recording, choose **Save as** to keep both.
+**Tools > Record LCD GIF** captures the logical 128 x 64 display at
+10 fps by default. In **Preferences > General > GIF recording**, select
+the frame rate, output scale and number of frames to skip. For example,
+skipping one frame at 10 fps samples five times per second and preserves
+the playback duration.
 
-The LCD uses Sharp pixels by default. Choose a filter in **Appearance → Scaling**.
+The **GIF recording** panel shows the output path, elapsed time, distinct
+frame count and encoded size. Repeated frames extend the duration of the
+previous frame. Stop in the panel or choose **Tools > Stop GIF recording**.
+Capture stops at five minutes, 3000 distinct frames or 64 MiB, whichever
+comes first. A higher scale uses more bytes per frame. If writing fails,
+choose **Retry**, **Save as** or **Discard**. Confirm replacement in the
+save dialog to update an existing file. If the file changes while recording,
+choose **Save as** to keep both copies.
+
 The main window saves the startup layout, speed and skin. Additional
 windows and state forks can use independent layouts for the session.
 
 Bundled skins use [skin packages](skins.md). The GIII
 [system mount](giii-development.md) uses a temporary fixed VHD.
-**Storage and connectivity → 3Pin serial link** can connect two
+**Storage and connectivity > 3Pin serial link** can connect two
 loaded windows without rebooting or use a physical serial port.
 See [serial transport](serial.md) for supported configurations.
 Physical USB ROM acquisition uses the separate companion.

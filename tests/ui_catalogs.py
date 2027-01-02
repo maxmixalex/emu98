@@ -25,8 +25,10 @@ class UiCatalogTests(unittest.TestCase):
         for source in (*QT_DIR.glob("*.cpp"), *QT_DIR.glob("*.hpp")):
             text = source.read_text(encoding="utf-8")
             patterns: tuple[re.Pattern[str], ...] = (CALL, BOUND, SINGLE)
-            if source.name == "debug_workspace.cpp":
+            if source.name in {"debug_workspace.cpp", "scripts.cpp"}:
                 patterns += (DEBUG_BUTTON,)
+            if source.name == "program_editor.cpp":
+                patterns += (re.compile(rf'\btool\(\s*"program-[^"]+",\s*({STRING})'),)
             for pattern in patterns:
                 for match in pattern.findall(text):
                     sources.add("".join(json.loads(part) for part in re.findall(STRING, match)))
@@ -38,7 +40,7 @@ class UiCatalogTests(unittest.TestCase):
                 catalog = json.loads(
                     (QT_DIR / "i18n" / f"{language}.json").read_text(encoding="utf-8")
                 )
-                self.assertLessEqual(sources, set(catalog))
+                self.assertFalse(sources.difference(catalog), sources.difference(catalog))
                 for key, value in catalog.items():
                     self.assertIsInstance(value, str)
                     self.assertTrue(value.strip())
@@ -48,8 +50,14 @@ class UiCatalogTests(unittest.TestCase):
                     )
                 self.assertEqual(catalog["School Property"], "School Property")
                 self.assertEqual(catalog["Mode Examen"], "Mode Examen")
-                self.assertNotEqual(catalog["LCD colors"], "LCD colors")
+                self.assertNotEqual(catalog["Monochrome LCD colors"], "Monochrome LCD colors")
                 self.assertNotEqual(catalog["&File"], "&File")
+                for key in (
+                    "Manage Lua scripts",
+                    "Manage Lua scripts…",
+                    "Record keyboard macro as script",
+                ):
+                    self.assertNotEqual(catalog[key], key)
 
     def test_program_hints(self) -> None:
         # Descriptions are translated at lookup time to follow the current UI.

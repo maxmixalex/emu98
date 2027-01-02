@@ -163,6 +163,34 @@ assert(emu.cycles > initial, "calculator did not advance")
 print(calc.rom.series, calc.cpu.pc, calc.screen.hash())
 ```
 
+To bound a script, put `--lua-limits` before `--lua`. The four values are
+the guest cycle budget, Lua instruction budget, Lua heap bytes and output
+bytes, in that order. For example, a test that advances 1000 cycles can run
+with a 1 MiB heap and 4 KiB of output.
+
+```sh
+./build/emu98-cli flash.bin --lua-limits 1000:10000:1048576:4096 --lua check.lua --isolated
+```
+
+The defaults are `10000000000:10000000:16777216:65536`. The minimum Lua
+heap is 65536 bytes. An uncaught error produces a nonzero exit code.
+Headless `message(text)` writes to output. A headless `confirm(text)`
+always returns false, including in an isolated session.
+
+In a local `--stdio` session, `device` lists the board, CPU registers,
+physical keys, native display layout and power state. `rom-version` returns
+the original OS version or an empty string. `tap F1` only queues raw input
+for an external clock. `tap-sync F1` runs a full tap,
+`tap-cycles F1` reports the required model cycles and `has-key F1` tests
+for a physical key. Use `press SHIFT` and `release SHIFT` for immediate
+matrix changes, `wait-ns 250000000` to advance 250 ms or
+`hold-ns 1300000000 OPTN EXP AC/ON` to play a chord. Fractional cycles
+carry to the next wait or hold. `memory-read 0x88001000 4` returns bytes
+as hexadecimal in increasing address order. `memory-write 0x88001000 01020304`
+writes four bytes after checking that the full destination maps to RAM.
+Both commands accept 1 to 4096 bytes. `screen-capture` returns one raw
+hexadecimal frame with dimensions, pixel format and row stride.
+
 Read the [Lua API reference](manual/lua-library.en.md) for keyboard timing,
 state access and limits. Use the [Python SDK](agent-api.md) to orchestrate
 multiple runs, save snapshots or compare output across files.

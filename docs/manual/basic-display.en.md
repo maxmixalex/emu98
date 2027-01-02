@@ -59,7 +59,7 @@ Generate and display a recursion table. Register a recurrence and the required i
 Draw a cobweb plot. Set a first-order recurrence and initial value in RECUR and specify its recurrence term. The line count defaults to 30. An undefined term cannot be used.
 
 ```basic
-DrawWeb \x{7FA1},5
+DrawWeb an+1,5
 ```
 
 ## PlotPhase

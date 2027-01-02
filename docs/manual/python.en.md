@@ -17,5 +17,3 @@ This manual describes Python on the calculator, its built-in objects and standar
 - [Glossary](python-glossary.en.md)　Definitions of terms used in this manual
 
 Press [[key:F4]] (SHELL) in the PYTHON file list to start the interpreter. Type an expression and press [[key:EXE]] to evaluate it. The interpreter supplies the `>>>` prompt.
-
-[About this documentation](python-versions.en.md#section-4)

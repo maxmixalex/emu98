@@ -47,3 +47,9 @@ Stop
 ```
 
 Omitting `Goto 3` would also display the cube after choosing the first item.
+
+## Transfers and return positions
+
+`Goto` changes only the next execution position. Even when the target label precedes a shared calculation, completion of that calculation cannot return automatically to the instruction following `Goto`. The same is true of a `Menu` destination. Use [Prog](basic-08-calls.en.md) when a calculation needs to return to either of two callers.
+
+A menu can appear before any particular branch destination is needed. A missing label on one path may therefore go unnoticed while another path works. Follow each option from its label to the instruction that ends that path.

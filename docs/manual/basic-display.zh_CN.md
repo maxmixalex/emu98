@@ -59,7 +59,7 @@ VarRange:1->F Start:5->F End:1->F pitch:DispF-Tbl
 绘制递推蛛网图。先在 RECUR 设置一阶递推式和初值，参数中选择该递推项。省略线数时取 30。未定义的递推项无效。
 
 ```basic
-DrawWeb \x{7FA1},5
+DrawWeb an+1,5
 ```
 
 ## PlotPhase

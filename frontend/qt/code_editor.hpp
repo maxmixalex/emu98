@@ -69,6 +69,10 @@ class CodeEditor : public QPlainTextEdit {
     QFont hint_font() const;
     int hint_width(const QString& label) const;
 
+    QString language_id() const {
+        return language_.id;
+    }
+    void set_preview_text(const QString& text);
     QColor color(Ink role) const {
         return language_.preview_color ? language_.preview_color(role) : ink(role, language_.id);
     }
@@ -130,6 +134,7 @@ class CodeEditor : public QPlainTextEdit {
     QString manual_symbol() const;
 
   protected:
+    void contextMenuEvent(QContextMenuEvent* event) override;
     bool event(QEvent* event) override;
     bool viewportEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;

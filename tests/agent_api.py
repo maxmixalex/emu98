@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from emu98_agent import AgentError, Calculator
+from emu98_agent import AgentError, Calculator, Duration, ScriptLimits
 from emu98_agent.client import METHODS, object_record
 
 
@@ -38,6 +38,57 @@ print(calc.rom.series,calc.screen.hash())
         )
         require(calc.pixel(0, 0) == bool(calc.capture("raw")[0] & 128), "Automation pixel")
         require(calc.register("r0") == 0, "Automation CPU register")
+        board = calc.device()
+        require(
+            board["series"] == "GII"
+            and board["architecture"] == "sh4a"
+            and board["byte_order"] == "big",
+            "Automation board",
+        )
+        require(
+            "pc" in calc.registers()
+            and calc.call("cpu.register", {"name": "pc"}) == calc.register("pc"),
+            "Register discovery",
+        )
+        keys = calc.keys()
+        require(
+            "SHIFT" in keys and calc.has_key("shift") and not calc.has_key("LIGHT"),
+            "Physical keyboard discovery",
+        )
+        require(calc.tap_cycles("A") == 2 * calc.tap_cycles("F1"), "Tap duration")
+        screen = calc.capture_screen()
+        require(
+            screen.hash() == calc.screen_hash() and screen.data == calc.capture("raw"),
+            "Immutable screen capture",
+        )
+        require(
+            screen.format == "mono1-msb" and screen.pixel(127, 63) == calc.pixel(127, 63),
+            "Pixel format",
+        )
+        payload = bytes(range(256)) * 16
+        calc.write_bytes(0x88001000, payload)
+        require(calc.read_bytes(0x88001000, len(payload)) == payload, "Full block RAM transfer")
+        calc.call("memory.write", {"address": 0x88001000, "hex": bytes(4096).hex()})
+        require(calc.read_bytes(0x88001000, 4096) == bytes(4096), "JSON RAM transfer")
+        require(
+            calc.execute_lua("assert(not confirm('Continue?')); message('OK')", isolated=False)[
+                "output"
+            ]
+            == "OK\n",
+            "Headless prompt policy",
+        )
+        require(
+            calc.execute_lua("run(2)", isolated=True, limits=ScriptLimits(cycles=1))["success"]
+            is False,
+            "Custom Lua cycle limit",
+        )
+        script_result = object_record(
+            calc.call(
+                "script.execute",
+                {"source": "print('out')", "isolated": True, "limits": {"output_bytes": 2}},
+            )
+        )
+        require(script_result["success"] is False, "Custom JSON output limit")
         require(
             calc.execute_lua(
                 "assert(not emu.isolated); calc.memory.write8(0x88001000, 42)", isolated=False
@@ -57,6 +108,21 @@ print(calc.rom.series,calc.screen.hash())
         )
         require(via_cli.stdout.startswith(str(lua_result["output"])), "CLI/SDK Lua output")
 
+        limited = subprocess.run(
+            [
+                str(exe),
+                str(rom),
+                "--lua-limits",
+                "1:1000:1048576:4096",
+                "--lua",
+                str(script),
+                "--isolated",
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        require(limited.returncode != 0 and "budget" in limited.stderr, "CLI Lua budget")
         description = object_record(calc.call("protocol.describe", {}))
         require(
             description["methods"] == METHODS and len(set(METHODS)) == len(METHODS),
@@ -74,8 +140,22 @@ print(calc.rom.series,calc.screen.hash())
                 )
             else:
                 raise RuntimeError(f"Accepted unexpected parameter for {method}")
-        calc.call("keyboard.down", {"key": "SHIFT"})
-        calc.call("keyboard.up", {"key": "SHIFT"})
+        calc.call("keyboard.press", {"key": "SHIFT"})
+        try:
+            calc.hold(["7", "shift"], Duration.ns(0))
+        except AgentError as exc:
+            require("already held" in str(exc), "A chord cannot take over an existing press")
+        else:
+            raise RuntimeError("The chord stole an earlier press")
+        calc.press("7")
+        calc.release("7")
+        calc.call("keyboard.release", {"key": "SHIFT"})
+        try:
+            calc.release("SHIFT")
+        except AgentError as exc:
+            require("not held" in str(exc), "Unmatched key release")
+        else:
+            raise RuntimeError("Unexpected second release")
         calc.call("keyboard.release_all", {})
         point = {"address": 0x88001000, "size": 4, "access": "write"}
         calc.call("debug.watchpoint.add", point)
@@ -394,6 +474,23 @@ def verify_giii(exe: Path, directory: Path) -> None:
             and info["port_q_inputs"] == 6,
             "GIII auto-selected matching board",
         )
+        device = calc.device()
+        require(
+            device["series"] == "GIII"
+            and device["architecture"] == "sh4a"
+            and device["frequency"] == 59_000_000
+            and calc.has_key("EXE"),
+            "GIII hardware profile",
+        )
+        check = calc.execute_lua(
+            'assert(calc.rom.series=="GIII" and calc.cpu.frequency==59000000 and calc.keyboard.hasKey("F1"))',
+            isolated=False,
+        )
+        require(check["success"] is True, "Lua GIII profile")
+        require(
+            calc.rom_version() == "03.50.0000" and calc.is_on() is device["is_on"],
+            "GIII ROM and display state",
+        )
         desc = object_record(calc.call("protocol.describe", {}))
         methods = desc["methods"]
         require(
@@ -547,6 +644,21 @@ def verify_watchpoint(exe: Path, folder: Path, image: bytearray) -> None:
 
 
 def main() -> None:
+    ns, ms, s = Duration.ns, Duration.ms, Duration.s
+    require(
+        2 * (s(1) + ms(250)) == s(2.5) and Duration.min(1) - ms(500) == s(59.5),
+        "Duration arithmetic",
+    )
+    require(
+        ns(3) / 2 == ns(2) and Duration.us(0.0005) == ns(1) and ns(2**63 - 1) / 2 == ns(1 << 62),
+        "Duration rounding",
+    )
+    for bad in (-1, 2**63, float("inf"), float("nan")):
+        try:
+            ns(bad)
+        except ValueError:
+            continue
+        raise RuntimeError("Accepted invalid nanoseconds")
     exe = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="emu98-agent-test-") as directory:
         rom = Path(directory) / "fixture.bin"
@@ -557,18 +669,40 @@ def main() -> None:
         verify(exe, rom)
         with Calculator(rom, executable=exe) as calc:
             expected = calc.execute_lua(
-                'wait "0.002s"\nhold({"SHIFT", "7"}, 1)\nprint(emu.cycles)', isolated=True
+                'wait(duration.ms(2))\nhold({"SHIFT", "7"}, duration.ms(1))\nprint(emu.cycles)',
+                isolated=True,
             )
-            calc.wait(2)
-            calc.call("keyboard.hold", {"keys": ["SHIFT", "7"], "duration": "1ms"})
+            calc.wait(Duration.ms(2))
+            calc.call(
+                "keyboard.hold", {"keys": ["SHIFT", "7"], "duration": {"nanoseconds": 1_000_000}}
+            )
             require(expected["output"] == str(calc.status()["cycles"]) + "\n", "Lua and SDK timing")
             try:
-                calc.hold(["SHIFT", "shift"], "0.1s")
+                calc.hold(["SHIFT", "shift"], Duration.s(0.1))
             except AgentError as exc:
                 require("already held" in str(exc), "Case-normalized chord")
             else:
                 raise RuntimeError("Duplicate key in chord")
-            calc.call("machine.wait", {"duration": "1ms"})
+            calc.call("machine.wait", {"duration": {"nanoseconds": 1_000_000}})
+            before = calc.status()["cycles"]
+            calc.wait(Duration.ns(33))
+            calc.wait(Duration.ns(67))
+            require(
+                isinstance(before, int) and calc.status()["cycles"] == before + 3,
+                "Accumulate fractional cycles",
+            )
+            expected = calc.execute_lua("tap 'SHIFT'; print(emu.cycles)", isolated=True)
+            calc.tap("SHIFT")
+            require(
+                expected["output"] == str(calc.status()["cycles"]) + "\n",
+                "SDK and Lua synchronous tap",
+            )
+            for invalid_duration in [1, "2s", {"nanoseconds": -1}, {"nanoseconds": 0.5}]:
+                try:
+                    calc.call("machine.wait", {"duration": invalid_duration})
+                except AgentError:
+                    continue
+                raise RuntimeError("Accepted untyped or invalid time")
         verify_watchpoint(exe, rom.parent, image)
         verify_sd(exe, rom)
         verify_offline_sd(exe, rom.parent)

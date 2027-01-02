@@ -1,0 +1,426 @@
+{
+  "Immutable simulated time. Fractions round to the nearest nanosecond, with ties rounded up.": {
+    "zh": "不可变的仿真时长。结果舍入到最接近的纳秒，恰好半纳秒时向上取整。",
+    "ja": "変更できないシミュレーション時間。最も近いナノ秒に丸め、ちょうど半分のときは切り上げます。",
+    "de": "Unveränderliche simulierte Zeitspanne. Bruchteile werden auf die nächste Nanosekunde gerundet, halbe Nanosekunden aufgerundet.",
+    "fr": "Durée simulée immuable. Les fractions sont arrondies à la nanoseconde la plus proche, au-dessus en cas d’égalité.",
+    "es": "Duración simulada inmutable. Las fracciones se redondean al nanosegundo más cercano y los empates hacia arriba.",
+    "pt": "Duração simulada imutável. As frações são arredondadas para o nanossegundo mais próximo, para cima em caso de empate."
+  },
+  "Elapsed nanoseconds from 0 to 2^63 - 1.": {
+    "zh": "纳秒数，范围为 0 到 2^63 - 1。",
+    "ja": "ナノ秒数。範囲は 0 から 2^63 - 1 までです。",
+    "de": "Dauer in Nanosekunden von 0 bis 2^63 - 1.",
+    "fr": "Durée en nanosecondes, de 0 à 2^63 - 1.",
+    "es": "Tiempo en nanosegundos entre 0 y 2^63 - 1.",
+    "pt": "Tempo em nanossegundos de 0 a 2^63 - 1."
+  },
+  "Create a duration from nanoseconds.": {
+    "zh": "按纳秒创建时长。",
+    "ja": "ナノ秒を指定して時間を作成します。",
+    "de": "Erzeugt eine Zeitspanne aus Nanosekunden.",
+    "fr": "Crée une durée à partir de nanosecondes.",
+    "es": "Crea una duración a partir de nanosegundos.",
+    "pt": "Cria uma duração a partir de nanossegundos."
+  },
+  "Create a duration from microseconds.": {
+    "zh": "按微秒创建时长。",
+    "ja": "マイクロ秒を指定して時間を作成します。",
+    "de": "Erzeugt eine Zeitspanne aus Mikrosekunden.",
+    "fr": "Crée une durée à partir de microsecondes.",
+    "es": "Crea una duración a partir de microsegundos.",
+    "pt": "Cria uma duração a partir de microssegundos."
+  },
+  "Create a duration from milliseconds.": {
+    "zh": "按毫秒创建时长。",
+    "ja": "ミリ秒を指定して時間を作成します。",
+    "de": "Erzeugt eine Zeitspanne aus Millisekunden.",
+    "fr": "Crée une durée à partir de millisecondes.",
+    "es": "Crea una duración a partir de milisegundos.",
+    "pt": "Cria uma duração a partir de milissegundos."
+  },
+  "Create a duration from seconds.": {
+    "zh": "按秒创建时长。",
+    "ja": "秒を指定して時間を作成します。",
+    "de": "Erzeugt eine Zeitspanne aus Sekunden.",
+    "fr": "Crée une durée à partir de secondes.",
+    "es": "Crea una duración a partir de segundos.",
+    "pt": "Cria uma duração a partir de segundos."
+  },
+  "Create a duration from minutes.": {
+    "zh": "按分钟创建时长。",
+    "ja": "分を指定して時間を作成します。",
+    "de": "Erzeugt eine Zeitspanne aus Minuten.",
+    "fr": "Crée une durée à partir de minutes.",
+    "es": "Crea una duración a partir de minutos.",
+    "pt": "Cria uma duração a partir de minutos."
+  },
+  "Tap a key and advance through the release gap. The duration depends on the model.": {
+    "zh": "点按一次并推进仿真，直到松键后的间隔结束。耗时取决于机型。",
+    "ja": "キーを 1 回押し、離した後の待ち時間まで進めます。所要時間は機種によって異なります。",
+    "de": "Tippt eine Taste an und wartet bis zum Ende der Pause nach dem Loslassen. Die Dauer hängt vom Modell ab.",
+    "fr": "Appuie sur une touche et avance jusqu’à la fin de la pause après le relâchement. La durée dépend du modèle.",
+    "es": "Pulsa una tecla y avanza hasta terminar la pausa posterior a soltarla. La duración depende del modelo.",
+    "pt": "Pressiona uma tecla e avança até o fim da pausa após soltá-la. A duração depende do modelo."
+  },
+  "Hold one physical key or a chord for the specified interval and release it.": {
+    "zh": "按住一个或多个物理按键，经过指定时长后松开。",
+    "ja": "1 つまたは複数の物理キーを指定した時間だけ押してから離します。",
+    "de": "Hält eine oder mehrere physische Tasten für die angegebene Dauer gedrückt und lässt sie dann los.",
+    "fr": "Maintient une ou plusieurs touches physiques pendant la durée indiquée, puis les relâche.",
+    "es": "Mantiene pulsadas una o varias teclas físicas durante el intervalo indicado y luego las suelta.",
+    "pt": "Mantém uma ou mais teclas físicas pressionadas pelo intervalo indicado e depois as solta."
+  },
+  "Press a physical key until release or script exit.": {
+    "zh": "按住一个物理按键，直到调用 release 或脚本退出。",
+    "ja": "release を呼ぶかスクリプトが終了するまで物理キーを押し続けます。",
+    "de": "Hält eine physische Taste bis zum Aufruf von release oder bis zum Skriptende gedrückt.",
+    "fr": "Maintient une touche physique enfoncée jusqu’à l’appel de release ou la fin du script.",
+    "es": "Mantiene pulsada una tecla física hasta que se llame a release o termine el script.",
+    "pt": "Mantém uma tecla física pressionada até a chamada de release ou o fim do script."
+  },
+  "Release a key held by the script.": {
+    "zh": "松开脚本按住的按键。",
+    "ja": "スクリプトが押しているキーを離します。",
+    "de": "Lässt eine vom Skript gedrückte Taste los.",
+    "fr": "Relâche une touche maintenue par le script.",
+    "es": "Suelta una tecla pulsada por el script.",
+    "pt": "Solta uma tecla pressionada pelo script."
+  },
+  "Advance simulated time. Fractional cycles carry to the next wait or hold.": {
+    "zh": "推进仿真时间。不足一个周期的部分计入下一次 wait 或 hold。",
+    "ja": "シミュレーション時間を進めます。1 サイクル未満の端数は次の wait または hold に繰り越します。",
+    "de": "Lässt die simulierte Zeit verstreichen. Bruchteile eines Zyklus werden beim nächsten wait oder hold berücksichtigt.",
+    "fr": "Fait avancer le temps simulé. Les fractions de cycle sont reportées au prochain appel de wait ou hold.",
+    "es": "Avanza el tiempo simulado. Las fracciones de ciclo se acumulan para la siguiente llamada a wait o hold.",
+    "pt": "Avança o tempo simulado. As frações de ciclo são acumuladas para a próxima chamada de wait ou hold."
+  },
+  "Advance by model cycles. A breakpoint interrupts the operation.": {
+    "zh": "按模型周期数推进仿真。遇到断点时中断操作。",
+    "ja": "指定したサイクル数だけ進めます。ブレークポイントで中断します。",
+    "de": "Führt die angegebene Anzahl von Modellzyklen aus. Ein Haltepunkt unterbricht den Vorgang.",
+    "fr": "Avance du nombre de cycles indiqué. Un point d’arrêt interrompt l’opération.",
+    "es": "Avanza el número de ciclos indicado. Un punto de interrupción detiene la operación.",
+    "pt": "Avança o número de ciclos indicado. Um ponto de interrupção interrompe a operação."
+  },
+  "Display a message. In headless mode the text goes to script output.": {
+    "zh": "显示消息。在无界面环境中，消息写入脚本输出。",
+    "ja": "メッセージを表示します。画面のない環境ではスクリプトの出力に書き込みます。",
+    "de": "Zeigt eine Nachricht an. Ohne Benutzeroberfläche erscheint der Text in der Skriptausgabe.",
+    "fr": "Affiche un message. Sans interface graphique, le texte est envoyé à la sortie du script.",
+    "es": "Muestra un mensaje. Sin interfaz gráfica, el texto se envía a la salida del script.",
+    "pt": "Exibe uma mensagem. Sem interface gráfica, envia o texto para a saída do script."
+  },
+  "Ask for confirmation. Closing the dialog or running without a UI returns false.": {
+    "zh": "请求确认。关闭对话框或在无界面环境中运行时返回 false。",
+    "ja": "確認を求めます。ダイアログを閉じた場合や画面のない環境では false を返します。",
+    "de": "Fordert eine Bestätigung an. Beim Schließen des Dialogs oder ohne Benutzeroberfläche wird false zurückgegeben.",
+    "fr": "Demande une confirmation. Renvoie false si la boîte de dialogue est fermée ou si l’interface graphique est absente.",
+    "es": "Solicita confirmación. Devuelve false al cerrar el diálogo o al ejecutar sin interfaz gráfica.",
+    "pt": "Pede confirmação. Retorna false ao fechar a caixa de diálogo ou ao executar sem interface gráfica."
+  },
+  "Processor architecture.": {
+    "zh": "处理器架构。",
+    "ja": "プロセッサのアーキテクチャ。",
+    "de": "Prozessorarchitektur.",
+    "fr": "Architecture du processeur.",
+    "es": "Arquitectura del procesador.",
+    "pt": "Arquitetura do processador."
+  },
+  "Processor model.": {
+    "zh": "处理器型号。",
+    "ja": "プロセッサの型番。",
+    "de": "Prozessormodell.",
+    "fr": "Modèle du processeur.",
+    "es": "Modelo del procesador.",
+    "pt": "Modelo do processador."
+  },
+  "Model cycles per simulated second.": {
+    "zh": "每仿真一秒经过的模型周期数。",
+    "ja": "シミュレーション時間 1 秒あたりのサイクル数。",
+    "de": "Modellzyklen pro simulierter Sekunde.",
+    "fr": "Cycles du modèle par seconde simulée.",
+    "es": "Ciclos del modelo por segundo simulado.",
+    "pt": "Ciclos do modelo por segundo simulado."
+  },
+  "Live SuperH register value.": {
+    "zh": "SuperH 寄存器的当前值。",
+    "ja": "SuperH レジスタの現在値。",
+    "de": "Aktueller Wert des SuperH-Registers.",
+    "fr": "Valeur actuelle du registre SuperH.",
+    "es": "Valor actual del registro SuperH.",
+    "pt": "Valor atual do registrador SuperH."
+  },
+  "List the register names available on this processor.": {
+    "zh": "列出当前处理器可访问的寄存器名称。",
+    "ja": "このプロセッサで利用できるレジスタ名を一覧にします。",
+    "de": "Listet die verfügbaren Registernamen dieses Prozessors auf.",
+    "fr": "Énumère les noms des registres disponibles sur ce processeur.",
+    "es": "Enumera los nombres de los registros disponibles en este procesador.",
+    "pt": "Lista os nomes dos registradores disponíveis neste processador."
+  },
+  "Read a register by name. Unknown names raise an error.": {
+    "zh": "按名称读取寄存器。名称未知时引发错误。",
+    "ja": "名前を指定してレジスタを読み取ります。未知の名前はエラーになります。",
+    "de": "Liest ein Register anhand seines Namens. Ein unbekannter Name löst einen Fehler aus.",
+    "fr": "Lit un registre par son nom. Un nom inconnu provoque une erreur.",
+    "es": "Lee un registro por su nombre. Un nombre desconocido genera un error.",
+    "pt": "Lê um registrador pelo nome. Um nome desconhecido causa um erro."
+  },
+  "Hardware family.": {
+    "zh": "硬件系列。",
+    "ja": "ハードウェアのシリーズ。",
+    "de": "Hardwarefamilie.",
+    "fr": "Famille de matériel.",
+    "es": "Familia de hardware.",
+    "pt": "Família de hardware."
+  },
+  "Original OS version or an empty string if unknown.": {
+    "zh": "原始系统版本。无法识别时为空字符串。",
+    "ja": "元の OS バージョン。不明な場合は空文字列です。",
+    "de": "Ursprüngliche Betriebssystemversion oder eine leere Zeichenfolge, falls unbekannt.",
+    "fr": "Version d’origine du système ou chaîne vide si elle est inconnue.",
+    "es": "Versión original del sistema o cadena vacía si se desconoce.",
+    "pt": "Versão original do sistema ou uma string vazia se a versão for desconhecida."
+  },
+  "List the physical keys of this model.": {
+    "zh": "列出当前机型的物理按键。",
+    "ja": "この機種の物理キーを一覧にします。",
+    "de": "Listet die physischen Tasten dieses Modells auf.",
+    "fr": "Énumère les touches physiques de ce modèle.",
+    "es": "Enumera las teclas físicas de este modelo.",
+    "pt": "Lista as teclas físicas deste modelo."
+  },
+  "Test whether a physical key exists. Letter shortcuts are excluded.": {
+    "zh": "检查是否有指定的物理按键，不含字母快捷输入。",
+    "ja": "物理キーの有無を調べます。英字入力のショートカットは含みません。",
+    "de": "Prüft, ob eine physische Taste vorhanden ist. Tastenkürzel für Buchstaben zählen nicht dazu.",
+    "fr": "Vérifie la présence d’une touche physique. Les raccourcis de saisie de lettres sont exclus.",
+    "es": "Comprueba si existe una tecla física. No incluye atajos para escribir letras.",
+    "pt": "Verifica se existe uma tecla física. Não inclui atalhos para digitar letras."
+  },
+  "Return the cycle count for a complete tap, including any letter prefix.": {
+    "zh": "返回一次完整点按所需的周期数，包括输入字母时的前缀键。",
+    "ja": "英字入力用の先行キーを含め、1 回のキー操作に必要なサイクル数を返します。",
+    "de": "Gibt die Zyklenzahl für einen vollständigen Tastendruck einschließlich einer etwaigen Präfixtaste für Buchstaben zurück.",
+    "fr": "Renvoie le nombre de cycles d’un appui complet, y compris la touche de préfixe éventuelle pour les lettres.",
+    "es": "Devuelve los ciclos de una pulsación completa, incluida la tecla de prefijo necesaria para algunas letras.",
+    "pt": "Retorna os ciclos de um toque completo, incluindo a tecla de prefixo para letras quando necessária."
+  },
+  "Native byte order of scalar reads and writes.": {
+    "zh": "读写数值时使用的本机字节序。",
+    "ja": "数値の読み書きに使用するネイティブのバイト順。",
+    "de": "Native Bytereihenfolge beim Lesen und Schreiben von Zahlen.",
+    "fr": "Ordre natif des octets pour la lecture et l’écriture de nombres.",
+    "es": "Orden de bytes nativo para la lectura y escritura de números.",
+    "pt": "Ordem nativa dos bytes na leitura e na escrita de números."
+  },
+  "Read 1 to 4096 bytes as a binary string in increasing address order.": {
+    "zh": "按地址递增顺序读取 1 至 4096 字节，返回二进制字符串。",
+    "ja": "アドレスの昇順で 1 から 4096 バイトを読み、バイナリ文字列として返します。",
+    "de": "Liest 1 bis 4096 Bytes in aufsteigender Adressreihenfolge als binäre Zeichenfolge.",
+    "fr": "Lit de 1 à 4096 octets par adresses croissantes et renvoie une chaîne binaire.",
+    "es": "Lee de 1 a 4096 bytes en orden creciente de direcciones y devuelve una cadena binaria.",
+    "pt": "Lê de 1 a 4096 bytes em ordem crescente de endereços e retorna uma string binária."
+  },
+  "Write 1 to 4096 bytes. The whole range must be mapped RAM.": {
+    "zh": "写入 1 至 4096 字节。整个目标范围必须映射到 RAM。",
+    "ja": "1 から 4096 バイトを書き込みます。対象範囲全体が RAM に割り当てられている必要があります。",
+    "de": "Schreibt 1 bis 4096 Bytes. Der gesamte Zielbereich muss im RAM liegen.",
+    "fr": "Écrit de 1 à 4096 octets. Toute la plage doit se trouver en RAM.",
+    "es": "Escribe de 1 a 4096 bytes. Todo el intervalo debe estar asignado a la RAM.",
+    "pt": "Grava de 1 a 4096 bytes. Todo o intervalo precisa estar mapeado na RAM."
+  },
+  "Read an unsigned 8-bit value without peripheral side effects.": {
+    "zh": "读取 8 位无符号整数，不触发外设副作用。",
+    "ja": "周辺機器の状態を変えずに 8 ビット符号なし整数を読み取ります。",
+    "de": "Liest einen vorzeichenlosen 8-Bit-Wert, ohne den Zustand der Peripherie zu verändern.",
+    "fr": "Lit un entier non signé de 8 bits sans modifier l’état des périphériques.",
+    "es": "Lee un entero sin signo de 8 bits sin alterar el estado de los periféricos.",
+    "pt": "Lê um inteiro sem sinal de 8 bits sem alterar o estado dos periféricos."
+  },
+  "Write an unsigned 8-bit value to mapped RAM.": {
+    "zh": "向已映射的 RAM 写入 8 位无符号整数。",
+    "ja": "マップされた RAM に 8 ビット符号なし整数を書き込みます。",
+    "de": "Schreibt einen vorzeichenlosen 8-Bit-Wert in den eingeblendeten RAM.",
+    "fr": "Écrit un entier non signé de 8 bits dans la RAM mappée.",
+    "es": "Escribe un entero sin signo de 8 bits en la RAM asignada.",
+    "pt": "Grava um inteiro sem sinal de 8 bits na RAM mapeada."
+  },
+  "Read an unsigned 16-bit value without peripheral side effects.": {
+    "zh": "读取 16 位无符号整数，不触发外设副作用。",
+    "ja": "周辺機器の状態を変えずに 16 ビット符号なし整数を読み取ります。",
+    "de": "Liest einen vorzeichenlosen 16-Bit-Wert, ohne den Zustand der Peripherie zu verändern.",
+    "fr": "Lit un entier non signé de 16 bits sans modifier l’état des périphériques.",
+    "es": "Lee un entero sin signo de 16 bits sin alterar el estado de los periféricos.",
+    "pt": "Lê um inteiro sem sinal de 16 bits sem alterar o estado dos periféricos."
+  },
+  "Write an unsigned 16-bit value to mapped RAM.": {
+    "zh": "向已映射的 RAM 写入 16 位无符号整数。",
+    "ja": "マップされた RAM に 16 ビット符号なし整数を書き込みます。",
+    "de": "Schreibt einen vorzeichenlosen 16-Bit-Wert in den eingeblendeten RAM.",
+    "fr": "Écrit un entier non signé de 16 bits dans la RAM mappée.",
+    "es": "Escribe un entero sin signo de 16 bits en la RAM asignada.",
+    "pt": "Grava um inteiro sem sinal de 16 bits na RAM mapeada."
+  },
+  "Read an unsigned 32-bit value without peripheral side effects.": {
+    "zh": "读取 32 位无符号整数，不触发外设副作用。",
+    "ja": "周辺機器の状態を変えずに 32 ビット符号なし整数を読み取ります。",
+    "de": "Liest einen vorzeichenlosen 32-Bit-Wert, ohne den Zustand der Peripherie zu verändern.",
+    "fr": "Lit un entier non signé de 32 bits sans modifier l’état des périphériques.",
+    "es": "Lee un entero sin signo de 32 bits sin alterar el estado de los periféricos.",
+    "pt": "Lê um inteiro sem sinal de 32 bits sem alterar o estado dos periféricos."
+  },
+  "Write an unsigned 32-bit value to mapped RAM.": {
+    "zh": "向已映射的 RAM 写入 32 位无符号整数。",
+    "ja": "マップされた RAM に 32 ビット符号なし整数を書き込みます。",
+    "de": "Schreibt einen vorzeichenlosen 32-Bit-Wert in den eingeblendeten RAM.",
+    "fr": "Écrit un entier non signé de 32 bits dans la RAM mappée.",
+    "es": "Escribe un entero sin signo de 32 bits en la RAM asignada.",
+    "pt": "Grava um inteiro sem sinal de 32 bits na RAM mapeada."
+  },
+  "Width in pixels.": {
+    "zh": "宽度，单位为像素。",
+    "ja": "ピクセル単位の幅。",
+    "de": "Breite in Pixeln.",
+    "fr": "Largeur en pixels.",
+    "es": "Ancho en píxeles.",
+    "pt": "Largura em pixels."
+  },
+  "Height in pixels.": {
+    "zh": "高度，单位为像素。",
+    "ja": "ピクセル単位の高さ。",
+    "de": "Höhe in Pixeln.",
+    "fr": "Hauteur en pixels.",
+    "es": "Alto en píxeles.",
+    "pt": "Altura em pixels."
+  },
+  "Native pixel format.": {
+    "zh": "原生像素格式。",
+    "ja": "ネイティブのピクセル形式。",
+    "de": "Natives Pixelformat.",
+    "fr": "Format natif des pixels.",
+    "es": "Formato nativo de píxel.",
+    "pt": "Formato nativo dos pixels."
+  },
+  "Bytes per row.": {
+    "zh": "每行字节数。",
+    "ja": "1 行のバイト数。",
+    "de": "Bytes pro Zeile.",
+    "fr": "Octets par ligne.",
+    "es": "Bytes por fila.",
+    "pt": "Bytes por linha."
+  },
+  "Read a pixel sample. Coordinates start at the upper left at (0, 0).": {
+    "zh": "读取像素值。左上角坐标为 (0, 0)。",
+    "ja": "ピクセル値を読み取ります。左上の座標は (0, 0) です。",
+    "de": "Liest einen Pixelwert. Der Ursprung (0, 0) liegt links oben.",
+    "fr": "Lit la valeur d’un pixel. Le point (0, 0) se trouve en haut à gauche.",
+    "es": "Lee el valor de un píxel. El origen (0, 0) está en la esquina superior izquierda.",
+    "pt": "Lê o valor de um pixel. A origem (0, 0) fica no canto superior esquerdo."
+  },
+  "Return the SHA-256 digest of the raw frame.": {
+    "zh": "返回原始帧数据的 SHA-256 摘要。",
+    "ja": "フレームの生データの SHA-256 ダイジェストを返します。",
+    "de": "Gibt den SHA-256-Hash der Bildrohdaten zurück.",
+    "fr": "Renvoie l’empreinte SHA-256 des données brutes de l’image.",
+    "es": "Devuelve el resumen SHA-256 de los datos brutos de la imagen.",
+    "pt": "Retorna o resumo SHA-256 dos dados brutos da imagem."
+  },
+  "Immutable raw pixel bytes.": {
+    "zh": "不可变的原始像素数据。",
+    "ja": "変更できない生のピクセルデータ。",
+    "de": "Unveränderliche Pixelrohdaten.",
+    "fr": "Données brutes immuables des pixels.",
+    "es": "Datos brutos e inmutables de los píxeles.",
+    "pt": "Dados brutos imutáveis dos pixels."
+  },
+  "Capture one immutable frame of the visible display.": {
+    "zh": "获取当前可见画面的不可变快照。",
+    "ja": "現在の表示内容を変更できないフレームとして取得します。",
+    "de": "Erstellt ein unveränderliches Abbild des sichtbaren Bildschirms.",
+    "fr": "Capture une image immuable du contenu visible de l’écran.",
+    "es": "Captura una imagen inmutable de la pantalla visible.",
+    "pt": "Captura uma imagem imutável da tela visível."
+  },
+  "Processor and registers.": {
+    "zh": "处理器与寄存器。",
+    "ja": "プロセッサとレジスタ。",
+    "de": "Prozessor und Register.",
+    "fr": "Processeur et registres.",
+    "es": "Procesador y registros.",
+    "pt": "Processador e registradores."
+  },
+  "ROM identification.": {
+    "zh": "ROM 标识信息。",
+    "ja": "ROM の識別情報。",
+    "de": "ROM-Kennung.",
+    "fr": "Identification de la ROM.",
+    "es": "Identificación de la ROM.",
+    "pt": "Identificação da ROM."
+  },
+  "Physical keyboard.": {
+    "zh": "物理键盘。",
+    "ja": "物理キーボード。",
+    "de": "Physische Tastatur.",
+    "fr": "Clavier physique.",
+    "es": "Teclado físico.",
+    "pt": "Teclado físico."
+  },
+  "Live display.": {
+    "zh": "当前屏幕。",
+    "ja": "現在の画面。",
+    "de": "Aktuelle Anzeige.",
+    "fr": "Affichage actuel.",
+    "es": "Pantalla actual.",
+    "pt": "Tela atual."
+  },
+  "Memory access.": {
+    "zh": "内存访问。",
+    "ja": "メモリへのアクセス。",
+    "de": "Speicherzugriff.",
+    "fr": "Accès à la mémoire.",
+    "es": "Acceso a la memoria.",
+    "pt": "Acesso à memória."
+  },
+  "Hardware profile identifier.": {
+    "zh": "硬件配置标识符。",
+    "ja": "ハードウェアプロファイルの識別子。",
+    "de": "Kennung des Hardwareprofils.",
+    "fr": "Identifiant du profil matériel.",
+    "es": "Identificador del perfil de hardware.",
+    "pt": "Identificador do perfil de hardware."
+  },
+  "True while the display is enabled and the CPU is awake.": {
+    "zh": "屏幕已启用且处理器处于唤醒状态时为 true。",
+    "ja": "画面が有効で CPU が起動中の場合に true になります。",
+    "de": "Ist true, wenn die Anzeige eingeschaltet und der Prozessor wach ist.",
+    "fr": "Vaut true si l’affichage est activé et que le processeur est éveillé.",
+    "es": "Vale true si la pantalla está activada y el procesador está despierto.",
+    "pt": "Vale true quando a tela está ativa e o processador está acordado."
+  },
+  "Current model cycle.": {
+    "zh": "当前模型周期数。",
+    "ja": "現在のサイクル数。",
+    "de": "Aktueller Modellzyklus.",
+    "fr": "Cycle actuel du modèle.",
+    "es": "Ciclo actual del modelo.",
+    "pt": "Ciclo atual do modelo."
+  },
+  "True when running on a disposable copy.": {
+    "zh": "在隔离副本中运行时为 true。",
+    "ja": "隔離されたコピーで実行中の場合に true になります。",
+    "de": "Ist true, wenn das Skript auf einer isolierten Kopie läuft.",
+    "fr": "Vaut true si le script s’exécute sur une copie isolée.",
+    "es": "Vale true cuando el script se ejecuta en una copia aislada.",
+    "pt": "Vale true quando o script é executado em uma cópia isolada."
+  },
+  "Restart, preserving flash and discarding volatile RAM and any fractional cycle.": {
+    "zh": "重新启动。保留闪存，清除易失性 RAM 及不足一个周期的余量。",
+    "ja": "フラッシュを保持して再起動します。揮発性 RAM とサイクルの端数は破棄します。",
+    "de": "Startet neu und behält den Flash-Speicher bei. Flüchtiger RAM und Zyklusbruchteile werden verworfen.",
+    "fr": "Redémarre en conservant la mémoire flash. Le contenu de la RAM volatile et la fraction de cycle sont perdus.",
+    "es": "Reinicia y conserva la memoria flash. Descarta el contenido de la RAM volátil y la fracción de ciclo.",
+    "pt": "Reinicia e preserva a memória flash. Descarta o conteúdo da RAM volátil e a fração de ciclo."
+  }
+}

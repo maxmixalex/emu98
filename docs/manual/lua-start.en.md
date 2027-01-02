@@ -1,10 +1,19 @@
 # 1. Your first script
 
+Create a Lua file in the program editor, load a ROM and choose **Run in isolated session** from the execution menu. A script is a text file that Emu98 reads from top to bottom. Try these two lines.
+
+```lua
+local model = calc.model
+print("Hello", model)
+```
+
+The local variable `model` holds the identifier read on the first line. Quoted text prints literally, while the unquoted name supplies its saved value. Look for Hello and the identifier in the right pane. Substitute `calc.rom.series` in the print call and compare the series with the model.
+
 Open a ROM, enter RUN or RUN-MAT and return to the ordinary arithmetic input line. Save any pending expression before continuing. This example clears the line.
 
 ## Create a file
 
-Create a script in **Manage Lua scripts** and open it in the program editor. Save the following as a UTF-8 file named `sum.lua`. Choose the current session for this first run so that you can watch the calculator in the main window.
+Create a script in **Manage Lua scripts** and open it in the program editor. Save the following as a UTF-8 file named `sum.lua`. Choose the current session for this calculation so that you can watch the calculator in the main window.
 
 ```lua
 tap "AC/ON"
@@ -26,7 +35,7 @@ tap "AC/ON"
 for _, key in ipairs({"2", "+", "3"}) do
     tap(key)
 end
-wait "1s"
+wait(duration.s(1))
 tap "EXE"
 print(emu.cycles - before)
 ```

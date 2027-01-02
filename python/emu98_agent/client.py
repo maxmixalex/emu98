@@ -11,7 +11,9 @@ import tempfile
 import threading
 import zlib
 from pathlib import Path
-from typing import IO, cast
+from typing import IO, Self, cast
+
+from emu98_agent.automation import MAX_NS, Duration, ScreenCapture, ScriptLimits
 
 MAX_CYCLES = 50_000_000
 PROFILE = "gii-sh4a-experimental"
@@ -48,8 +50,26 @@ def token(value: object) -> str:
     return value
 
 
-def time_arg(value: object) -> str:
-    return f"{uint(value, 600000)}ms" if type(value) is int else token(value)
+def time_arg(value: object) -> int:
+    if not isinstance(value, Duration):
+        raise AgentError("Expected a Duration")
+    return value.nanoseconds
+
+
+def json_time(value: object) -> Duration:
+    fields = object_record(value)
+    if set(fields) != {"nanoseconds"}:
+        raise AgentError("Expected a duration object containing nanoseconds")
+    return Duration(uint(fields["nanoseconds"], MAX_NS))
+
+
+def json_limits(value: object) -> ScriptLimits:
+    fields = object_record(value)
+    if set(fields) - {"cycles", "instructions", "memory_bytes", "output_bytes"}:
+        raise AgentError("Unknown Lua budget")
+    return ScriptLimits(
+        **{k: uint(v, 2**64 - 1, 65536 if k == "memory_bytes" else 0) for k, v in fields.items()}
+    )
 
 
 def path_arg(value: object) -> str:
@@ -73,7 +93,7 @@ def pump(stream: IO[str], messages: queue.Queue[str | None]) -> None:
         messages.put(None)
 
 
-def png_frame(frame: bytes) -> bytes:
+def png_frame(frame: ScreenCapture) -> bytes:
     """One-bit grayscale PNG, preserving the actual LCD pixel polarity."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
@@ -84,11 +104,14 @@ def png_frame(frame: bytes) -> bytes:
             + struct.pack(">I", binascii.crc32(kind + data))
         )
 
-    pixels = bytes(value ^ 255 for value in frame)
-    scanlines = b"".join(b"\0" + pixels[y * 16 : (y + 1) * 16] for y in range(64))
+    pixels = bytes(value ^ 255 for value in frame.data)
+    scanlines = b"".join(
+        b"\0" + pixels[y * frame.stride : y * frame.stride + (frame.width + 7) // 8]
+        for y in range(frame.height)
+    )
     return (
         b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", 128, 64, 1, 0, 0, 0, 0))
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", frame.width, frame.height, 1, 0, 0, 0, 0))
         + chunk(b"IDAT", zlib.compress(scanlines))
         + chunk(b"IEND", b"")
     )
@@ -196,7 +219,7 @@ class Calculator:
             self.close()
             raise
 
-    def __enter__(self) -> "Calculator":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_args: object) -> None:
@@ -206,7 +229,7 @@ class Calculator:
         child = self._process
         if child is None or child.stdin is None or child.poll() is not None:
             raise AgentError("Emu98 child is not running")
-        if len(command.encode("utf-8")) > 8192 or any(c in command for c in "\r\n\0"):
+        if len(command.encode("utf-8")) > 16384 or any(c in command for c in "\r\n\0"):
             raise AgentError("Command exceeds transport limits")
         try:
             child.stdin.write(command + "\n")
@@ -218,7 +241,9 @@ class Calculator:
                     180.0
                     if (
                         (self._giii_storage and command.startswith("storage-"))
-                        or command.startswith(("main-", "lua "))
+                        or command.startswith(
+                            ("main-", "lua ", "wait-ns ", "hold-ns ", "tap-sync ")
+                        )
                     )
                     else 30.0
                 )
@@ -281,13 +306,19 @@ class Calculator:
             status = self.run(MAX_CYCLES)
         return status
 
-    def execute_lua(self, source: str, *, isolated: bool) -> dict[str, object]:
+    def execute_lua(
+        self, source: str, *, isolated: bool, limits: ScriptLimits = ScriptLimits()
+    ) -> dict[str, object]:
         """Execute Lua 5.4 in the current session or a disposable fork.
 
         Return success, line, output and error. Guest changes made before a
         failure are preserved in current mode. A fork never commits changes.
         """
-        if not isinstance(source, str) or type(isolated) is not bool:
+        if (
+            not isinstance(source, str)
+            or type(isolated) is not bool
+            or not isinstance(limits, ScriptLimits)
+        ):
             raise AgentError("Expected Lua source and an explicit session choice")
         payload = source.encode("utf-8")
         if len(payload) > 1024 * 1024:
@@ -295,15 +326,30 @@ class Calculator:
         path = self._work / "script.lua"
         try:
             path.write_bytes(payload)
-            return object_record(self._request("lua isolated" if isolated else "lua current"))
+            mode = "isolated" if isolated else "current"
+            return object_record(self._request(f"lua {mode} {limits.argument()}"))
         finally:
             path.unlink(missing_ok=True)
+
+    def device(self) -> dict[str, object]:
+        """Describe the selected board, processor, key map and display layout."""
+        return object_record(self._request("device"))
+
+    def rom_version(self) -> str:
+        """Original OS version, or an empty string when identification is unavailable."""
+        return str(self._request("rom-version"))
+
+    def is_on(self) -> bool:
+        return self.device()["is_on"] is True
+
+    def registers(self) -> tuple[str, ...]:
+        return tuple(cast(list[str], self.device()["registers"]))
 
     def register(self, name: str) -> int:
         return uint(self._request(f"register {token(name)}"), 0xFFFFFFFF)
 
     def read_memory(self, address: int, width: int = 1) -> int:
-        """Read a big-endian value. Width is in bytes."""
+        """Read a native-endian value. Width is in bytes."""
         return uint(
             self._request(f"read {uint(address, 0xFFFFFFFF)} {uint(width, 4, 1)}"), 0xFFFFFFFF
         )
@@ -314,49 +360,81 @@ class Calculator:
             f"write {uint(address, 0xFFFFFFFF)} {uint(width, 4, 1)} {uint(value, 0xFFFFFFFF)}"
         )
 
+    def read_bytes(self, address: int, count: int) -> bytes:
+        result = object_record(
+            self._request(f"memory-read {uint(address, 0xFFFFFFFF)} {uint(count, 4096, 1)}")
+        )
+        return bytes.fromhex(str(result["hex"]))
+
+    def write_bytes(self, address: int, data: bytes) -> None:
+        if not isinstance(data, bytes) or not 1 <= len(data) <= 4096:
+            raise AgentError("Expected 1..4096 bytes")
+        self._request(f"memory-write {uint(address, 0xFFFFFFFF)} {data.hex()}")
+
     def screen_hash(self) -> str:
         return str(self._request("screen-hash"))
 
-    def pixel(self, x: int, y: int) -> bool:
-        return bool(self._request(f"pixel {uint(x, 127)} {uint(y, 63)}"))
+    def pixel(self, x: int, y: int) -> int:
+        return uint(self._request(f"pixel {uint(x, 0xFFFFFFFF)} {uint(y, 0xFFFFFFFF)}"), 0xFFFFFFFF)
 
-    def wait(self, duration: int | str) -> None:
-        """Advance by a number of milliseconds or a duration such as '2.45s'."""
-        self._request(f"wait-time {time_arg(duration)}")
+    def wait(self, duration: Duration) -> None:
+        """Advance simulated time. Sub-cycle fractions carry to the next wait or hold."""
+        self._request(f"wait-ns {time_arg(duration)}")
 
-    def hold(self, keys: str | list[str], duration: int | str) -> None:
-        """Hold a key or chord for the requested emulated time, then release it."""
+    def hold(self, keys: str | list[str], duration: Duration) -> None:
+        """Press a physical key or chord, advance simulated time and release."""
         names = [keys] if isinstance(keys, str) else keys
         if not isinstance(names, list) or not 1 <= len(names) <= 64:
             raise AgentError("Expected 1..64 keys")
-        self._request(f"hold {time_arg(duration)} " + " ".join(token(key) for key in names))
+        self._request(f"hold-ns {time_arg(duration)} " + " ".join(token(k) for k in names))
 
-    def down(self, key: str) -> None:
-        self._request(f"down {token(key)}")
+    def keys(self) -> tuple[str, ...]:
+        return tuple(cast(list[str], self.device()["keys"]))
 
-    def up(self, key: str) -> None:
-        self._request(f"up {token(key)}")
+    def has_key(self, key: str) -> bool:
+        return self._request(f"has-key {token(key)}") is True
+
+    def tap_cycles(self, key: str) -> int:
+        return uint(self._request(f"tap-cycles {token(key)}"), 2**64 - 1)
+
+    def press(self, key: str) -> None:
+        self._request(f"press {token(key)}")
+
+    def release(self, key: str) -> None:
+        self._request(f"release {token(key)}")
 
     def tap(self, key: str) -> None:
+        """Advance by one complete tap, including the model's release gap."""
+        self._request(f"tap-sync {token(key)}")
+
+    def queue_tap(self, key: str) -> None:
+        """Queue raw input without advancing. Used for externally clocked simulations."""
         self._request(f"tap {token(key)}")
 
-    def capture(self, fmt: str = "png") -> bytes:
-        if fmt not in {"raw", "pbm", "png"}:
-            raise AgentError("Unknown capture format")
-        path = self._work / "lcd.raw"
-        path.unlink(missing_ok=True)
-        self._request("frame lcd.raw")
-        try:
-            frame = path.read_bytes()
-        finally:
-            path.unlink(missing_ok=True)
-        if len(frame) != 1024:
-            raise AgentError("Invalid LCD frame size")
+    def capture_screen(self) -> ScreenCapture:
+        raw = object_record(self._request("screen-capture"))
+        return ScreenCapture(
+            uint(raw["width"], 0xFFFFFFFF, 1),
+            uint(raw["height"], 0xFFFFFFFF, 1),
+            uint(raw["stride"], 0xFFFFFFFF, 1),
+            token(raw["format"]),
+            bytes.fromhex(str(raw["hex"])),
+        )
+
+    @staticmethod
+    def _encode(frame: ScreenCapture, fmt: str) -> bytes:
         if fmt == "raw":
-            return frame
+            return frame.data
+        if frame.format != "mono1-msb" or frame.stride != (frame.width + 7) // 8:
+            raise AgentError("Unsupported pixel format for image encoding")
         if fmt == "pbm":
-            return b"P4\n128 64\n" + frame
-        return png_frame(frame)
+            return f"P4\n{frame.width} {frame.height}\n".encode("ascii") + frame.data
+        if fmt == "png":
+            return png_frame(frame)
+        raise AgentError("Unknown capture format")
+
+    def capture(self, fmt: str = "png") -> bytes:
+        return self._encode(self.capture_screen(), fmt)
 
     def screenshot(self, path: str | Path, *, replace: bool = False) -> None:
         """Save a PNG, PBM or raw LCD frame according to the filename extension."""
@@ -421,23 +499,43 @@ class Calculator:
         if method == "machine.status":
             fields(set())
             return self.status()
+        if method == "machine.device":
+            fields(set())
+            return self.device()
+        if method == "machine.rom_version":
+            fields(set())
+            return self.rom_version()
+        if method == "cpu.register":
+            fields({"name"})
+            return self.register(token(params["name"]))
+        if method == "keyboard.keys":
+            fields(set())
+            return list(self.keys())
+        if method in ("keyboard.has_key", "keyboard.tap_cycles"):
+            fields({"key"})
+            key = token(params["key"])
+            return self.has_key(key) if method == "keyboard.has_key" else self.tap_cycles(key)
         if method == "machine.wait":
             fields({"duration"})
-            self.wait(time_arg(params["duration"]))
+            self.wait(json_time(params["duration"]))
             return None
         if method == "keyboard.hold":
             fields({"keys", "duration"})
             keys = params["keys"]
             self.hold(
                 [token(k) for k in keys] if isinstance(keys, list) else token(keys),
-                time_arg(params["duration"]),
+                json_time(params["duration"]),
             )
             return None
         if method == "script.execute":
-            fields({"source", "isolated"})
+            fields({"source", "isolated"}, {"limits"})
             if not isinstance(params["source"], str) or type(params["isolated"]) is not bool:
                 raise AgentError("Expected Lua source and an explicit session choice")
-            return self.execute_lua(params["source"], isolated=params["isolated"])
+            return self.execute_lua(
+                params["source"],
+                isolated=params["isolated"],
+                limits=json_limits(params.get("limits", {})),
+            )
         if method == "machine.run":
             fields({"cycles"})
             return self.run(uint(params["cycles"], MAX_CYCLES))
@@ -452,23 +550,49 @@ class Calculator:
                 raise AgentError("Invalid NOR cut outcome")
             self._request("cold-restart" if cut is None else f"cold-restart {cut}")
             return self.status()
-        if method in ("keyboard.tap", "keyboard.down", "keyboard.up"):
+        if method in ("keyboard.tap", "keyboard.press", "keyboard.release"):
             fields({"key"})
-            return self._request(f"{method.split('.')[1]} {token(params['key'])}")
+            operation = {
+                "keyboard.tap": self.tap,
+                "keyboard.press": self.press,
+                "keyboard.release": self.release,
+            }[method]
+            operation(token(params["key"]))
+            return None
         if method == "keyboard.release_all":
             fields(set())
             return self._request("release-all")
         if method == "display.capture":
             fields(set(), {"format"})
             fmt = token(params.get("format", "png"))
-            data = self.capture(fmt)
+            frame = self.capture_screen()
+            data = self._encode(frame, fmt)
             return {
                 "format": fmt,
-                "width": 128,
-                "height": 64,
+                "width": frame.width,
+                "height": frame.height,
+                "stride": frame.stride,
+                "pixel_format": frame.format,
                 "encoding": "base64",
                 "data": base64.b64encode(data).decode("ascii"),
             }
+        if method == "display.pixel":
+            fields({"x", "y"})
+            return self.pixel(uint(params["x"], 0xFFFFFFFF), uint(params["y"], 0xFFFFFFFF))
+        if method == "memory.write":
+            fields({"address", "hex"})
+            payload = params["hex"]
+            if (
+                not isinstance(payload, str)
+                or len(payload) > 8192
+                or any(c not in "0123456789abcdefABCDEF" for c in payload)
+            ):
+                raise AgentError("Expected hexadecimal bytes")
+            try:
+                self.write_bytes(uint(params["address"], 0xFFFFFFFF), bytes.fromhex(payload))
+            except ValueError as exc:
+                raise AgentError("Expected complete hexadecimal bytes") from exc
+            return None
         if method in ("memory.read", "debug.disassemble"):
             fields({"address", "count"})
             command = "memory-read" if method == "memory.read" else "disassemble"
@@ -688,14 +812,22 @@ METHODS = [
     "machine.info",
     "machine.status",
     "machine.run",
+    "machine.device",
+    "machine.rom_version",
+    "cpu.register",
+    "keyboard.keys",
+    "keyboard.has_key",
+    "keyboard.tap_cycles",
+    "display.pixel",
+    "memory.write",
     "machine.wait",
     "keyboard.hold",
     "script.execute",
     "machine.step",
     "machine.restart",
     "keyboard.tap",
-    "keyboard.down",
-    "keyboard.up",
+    "keyboard.press",
+    "keyboard.release",
     "keyboard.release_all",
     "display.capture",
     "memory.read",

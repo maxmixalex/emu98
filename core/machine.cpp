@@ -10,9 +10,6 @@
 #include <sstream>
 namespace emu98 {
 namespace {
-constexpr u64 scan_period(const MachineProfile& profile) {
-    return profile.model_ips / 33;
-}
 constexpr u32 mask(unsigned n) {
     return n == 4 ? 0xffffffffu : (1u << (8 * n)) - 1;
 }
@@ -646,19 +643,25 @@ void Machine::key(std::string_view name, std::string_view action) {
     const u8 code = it->code;
     if (action == "tap")
         tap_queue_.push_back(code);
-    else if (action == "down") {
+    else if (action == "down" || action == "press") {
+        // Physical input may repeat. Automation owns each contact until
+        // release and must never silently take over a previous press.
+        if (action == "press" && key_down_at_.contains(code))
+            throw Fault("Key already held: " + k);
         key_release_at_.erase(code);
         key_down_at_.try_emplace(code, cpu.cycles);
         key_matrix(7 - (code & 15), code >> 4, true);
-    } else if (action == "script-up") {
-        key_down_at_.erase(code);
+    } else if (action == "release") {
+        if (!key_down_at_.erase(code))
+            throw Fault("Key not held: " + k);
         key_release_at_.erase(code);
         if (code != tap_active_)
             key_matrix(7 - (code & 15), code >> 4, false);
     } else if (action == "up") {
         auto j = key_down_at_.find(code);
-        if (j != key_down_at_.end() && cpu.cycles < j->second + 3 * scan_period(profile))
-            key_release_at_[code] = j->second + 3 * scan_period(profile);
+        if (j != key_down_at_.end() &&
+            cpu.cycles < j->second + profile.tap_scans * profile.scan_period())
+            key_release_at_[code] = j->second + profile.tap_scans * profile.scan_period();
         else if (code != tap_active_ && !key_release_at_.contains(code))
             key_matrix(7 - (code & 15), code >> 4, false);
         key_down_at_.erase(code);
@@ -669,7 +672,7 @@ void Machine::key(std::string_view name, std::string_view action) {
 void Machine::scan_keys() {
     if (cpu.cycles < scan_next_)
         return;
-    scan_next_ = cpu.cycles + scan_period(profile);
+    scan_next_ = cpu.cycles + profile.scan_period();
     bool held = false;
     for (unsigned w = 0; w < 6; ++w)
         held |= key_data(w) != 0;
@@ -703,7 +706,7 @@ void Machine::drive_keys() {
             if (!key_down_at_.contains(tap_active_) && !key_release_at_.contains(tap_active_))
                 key_matrix(7 - (tap_active_ & 15), tap_active_ >> 4, false);
             tap_active_ = 0;
-            tap_next_ = cpu.cycles + 3 * scan_period(profile);
+            tap_next_ = cpu.cycles + profile.gap_scans * profile.scan_period();
         }
         return;
     }
@@ -711,7 +714,7 @@ void Machine::drive_keys() {
         tap_active_ = tap_queue_.front();
         tap_queue_.pop_front();
         key_matrix(7 - (tap_active_ & 15), tap_active_ >> 4, true);
-        tap_release_ = cpu.cycles + 3 * scan_period(profile);
+        tap_release_ = cpu.cycles + profile.tap_scans * profile.scan_period();
     }
 }
 u32 Machine::read_mmio(u32 raw, unsigned n) {

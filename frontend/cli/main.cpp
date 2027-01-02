@@ -8,6 +8,7 @@
 #include "msc_mount.hpp"
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -329,7 +330,53 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
         << (identity.os_version.empty() ? "null" : json_string(identity.os_version))
         << ",\"exact_reference\":" << (identity.exact_reference ? "true" : "false") << "}\n";
 }
-ScriptResult lua_file(Session& session, const std::string& path, bool isolated) {
+ScriptLimits parse_limits(std::string value) {
+    if (std::ranges::count(value, ':') != 3)
+        throw Fault("Expected cycles:instructions:memory_bytes:output_bytes");
+    std::replace(value.begin(), value.end(), ':', ' ');
+    std::istringstream input(value);
+    std::string cycles, instructions, memory, output, extra;
+    if (!(input >> cycles >> instructions >> memory >> output) || input >> extra)
+        throw Fault("Expected cycles:instructions:memory_bytes:output_bytes");
+    return {num(cycles), num(instructions), num(memory), num(output)};
+}
+void write_names(std::ostream& out, std::span<const std::string_view> names) {
+    out << "[";
+    bool first = true;
+    for (const auto name : names) {
+        if (!first)
+            out << ',';
+        first = false;
+        out << json_string(name);
+    }
+    out << "]";
+}
+void write_layout(std::ostream& out, const DisplayLayout& layout) {
+    out << "\"width\":" << layout.width << ",\"height\":" << layout.height
+        << ",\"format\":" << json_string(layout.format_name()) << ",\"stride\":" << layout.stride;
+}
+void write_hex(std::ostream& out, std::span<const u8> bytes) {
+    constexpr std::string_view hex = "0123456789abcdef";
+    out << '"';
+    for (auto byte : bytes)
+        out << hex[byte >> 4] << hex[byte & 15];
+    out << '"';
+}
+std::vector<u8> parse_bytes(std::string_view data) {
+    if (data.empty() || data.size() > 8192 || data.size() % 2)
+        throw Fault("Expected 1..4096 bytes of hexadecimal data");
+    std::vector<u8> bytes(data.size() / 2);
+    for (auto& byte : bytes) {
+        const auto end = data.data() + 2;
+        const auto result = std::from_chars(data.data(), end, byte, 16);
+        if (result.ec != std::errc{} || result.ptr != end)
+            throw Fault("Invalid hexadecimal data");
+        data.remove_prefix(2);
+    }
+    return bytes;
+}
+ScriptResult lua_file(Session& session, const std::string& path, bool isolated,
+                      ScriptLimits limits) {
     if (std::filesystem::path(path).extension() != ".lua")
         throw Fault("Expected a .lua file");
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -339,15 +386,16 @@ ScriptResult lua_file(Session& session, const std::string& path, bool isolated) 
     file.seekg(0);
     if (!file.read(source.data(), std::streamsize(source.size())))
         throw Fault("Lua read failed");
-    return execute_lua(session, source, isolated);
+    return execute_lua(session, source, isolated, limits);
 }
-void run_file(Session& session, const std::string& path, bool isolated) {
-    const auto r = lua_file(session, path, isolated);
+void run_file(Session& session, const std::string& path, bool isolated, ScriptLimits limits) {
+    const auto r = lua_file(session, path, isolated, limits);
     std::cout << r.output;
     if (!r.success)
         throw Fault(r.error);
 }
-void command(Session& session, const std::string& line, std::ostream& out = std::cout) {
+void command(Session& session, const std::string& line, std::ostream& out = std::cout,
+             AutomationClock* connection = nullptr) {
     auto& m = session.machine();
     std::istringstream in(line);
     std::string cmd, a, b;
@@ -373,41 +421,74 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (!(in >> a))
             throw Fault("cycle count required");
         Automation::run(session, num(a));
-    } else if (cmd == "tap" || cmd == "down" || cmd == "up") {
+    } else if (cmd == "rom-version") {
+        out << json_string(session.baseline_identity().os_version) << '\n';
+    } else if (cmd == "device") {
+        out << "{\"model\":" << json_string(Automation::model(session))
+            << ",\"is_on\":" << (Automation::is_on(session) ? "true" : "false")
+            << ",\"series\":" << json_string(Automation::series(session))
+            << ",\"architecture\":" << json_string(Automation::architecture(session))
+            << ",\"soc\":" << json_string(m.profile.soc) << ",\"frequency\":" << m.profile.model_ips
+            << ",\"byte_order\":" << json_string(m.profile.big_endian ? "big" : "little")
+            << ",\"registers\":";
+        write_names(out, Automation::registers(session));
+        out << ",\"keys\":";
+        write_names(out, Automation::keys(session));
+        out << ",\"screen\":{";
+        write_layout(out, m.profile.display);
+        out << "}}\n";
+    } else if (cmd == "screen-capture") {
+        const auto frame = Automation::capture(session);
+        out << '{';
+        write_layout(out, frame.layout);
+        out << ",\"hex\":";
+        write_hex(out, frame.data);
+        out << "}\n";
+    } else if (cmd == "tap" || cmd == "press" || cmd == "release" || cmd == "has-key" ||
+               cmd == "tap-cycles" || cmd == "tap-sync") {
         if (!(in >> a))
             throw Fault("key required");
-        Automation::key(session, a, cmd);
-    } else if (cmd == "wait-time" || cmd == "hold") {
+        if (cmd == "tap-sync")
+            Automation::tap(session, a);
+        else if (cmd == "has-key")
+            out << (Automation::has_key(session, a) ? "true" : "false") << "\n";
+        else if (cmd == "tap-cycles")
+            out << Automation::tap_cycles(session, a) << "\n";
+        else
+            Automation::key(session, a, cmd);
+    } else if (cmd == "wait-ns" || cmd == "hold-ns") {
         if (!(in >> a))
-            throw Fault("Missing duration in ms or s");
+            throw Fault("Missing duration in nanoseconds");
         std::vector<std::string> keys;
         while (in >> b)
             keys.push_back(b);
-        if (keys.empty() != (cmd == "wait-time"))
-            throw Fault("Use wait-time DURATION or hold DURATION KEY [KEY ...]");
-        Automation::hold(session, keys, a);
+        if (keys.empty() != (cmd == "wait-ns"))
+            throw Fault("Use wait-ns NS or hold-ns NS KEY [KEY ...]");
+        AutomationClock local;
+        Automation::hold(session, keys, Duration(num(a)), connection ? *connection : local);
     } else if (cmd == "lua") {
         if (!(in >> a) || (a != "current" && a != "isolated"))
             throw Fault("Select current or isolated");
-        const auto r = lua_file(session, "script.lua", a == "isolated");
+        const auto limits = in >> b ? parse_limits(b) : ScriptLimits{};
+        const auto r = lua_file(session, "script.lua", a == "isolated", limits);
         out << "{\"success\":" << (r.success ? "true" : "false")
             << ",\"output\":" << json_string(r.output) << ",\"error\":" << json_string(r.error)
             << ",\"line\":" << r.line << "}";
     } else if (cmd == "register") {
         if (!(in >> a))
             throw Fault("Missing register");
-        out << Automation::reg(session, a);
+        out << Automation::reg(session, a) << '\n';
     } else if (cmd == "screen-hash")
-        out << json_string(Automation::screen_hash(session));
+        out << json_string(Automation::screen_hash(session)) << '\n';
     else if (cmd == "pixel") {
         if (!(in >> a >> b))
             throw Fault("Missing coordinates");
-        out << (Automation::pixel(session, address(a), address(b)) ? "true" : "false");
+        out << Automation::pixel(session, address(a), address(b)) << '\n';
     } else if (cmd == "read" || cmd == "write") {
         if (!(in >> a >> b))
             throw Fault("Missing address or width");
         if (cmd == "read")
-            out << Automation::read(session, address(a), address(b));
+            out << Automation::read(session, address(a), address(b)) << '\n';
         else {
             std::string value;
             if (!(in >> value))
@@ -462,8 +543,11 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             throw Fault("snapshot path required");
         if (cmd != "snapshot-load")
             save_state_file(path, session.save_snapshot(), cmd == "snapshot-replace");
-        else
+        else {
             session.load_snapshot(load_state(path));
+            if (connection)
+                *connection = {};
+        }
     } else if (cmd == "snapshot-base") {
         out << "{\"baseline_sha256\":" << json_string(session.baseline_digest()) << "}\n";
     } else if (cmd == "peek") {
@@ -479,12 +563,14 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         const auto count = num(b);
         if (count == 0 || count > 4096)
             throw Fault("memory-read count out of range");
-        const auto bytes = session.read_array(address(a), std::size_t(count));
-        constexpr std::string_view hex = "0123456789abcdef";
-        out << "{\"hex\":\"";
-        for (auto byte : bytes)
-            out << hex[byte >> 4] << hex[byte & 15];
-        out << "\"}\n";
+        const auto bytes = Automation::read_bytes(session, address(a), std::size_t(count));
+        out << "{\"hex\":";
+        write_hex(out, bytes);
+        out << "}\n";
+    } else if (cmd == "memory-write") {
+        if (!(in >> a >> b))
+            throw Fault("Missing address or hexadecimal bytes");
+        Automation::write_bytes(session, address(a), parse_bytes(b));
     } else if (cmd == "disassemble") {
         if (!(in >> a >> b))
             throw Fault("address and instruction count required");
@@ -1042,6 +1128,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 throw Fault("invalid cut outcome");
         }
         session.restart(cut);
+        if (connection)
+            *connection = {};
     } else
         throw Fault("unknown command: " + cmd);
 }
@@ -1065,9 +1153,9 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
     std::optional<SerialPairClock> unplugged_clock;
 
     constexpr std::array<std::string_view, 14> allowed{
-        "basic-scalars",  "tap",           "down",  "up",   "release-all", "status",
-        "profile",        "serial-status", "frame", "shot", "flash-save",  "storage-list",
-        "storage-export", "basic-programs"};
+        "basic-scalars", "tap",          "press",          "release",       "release-all",
+        "status",        "profile",      "serial-status",  "frame",         "shot",
+        "flash-save",    "storage-list", "storage-export", "basic-programs"};
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line.size() > 8192)
@@ -1134,8 +1222,8 @@ void serial_host_session(const std::string& rom, bool timed) {
     bool accelerate = false;
 
     constexpr std::array<std::string_view, 12> allowed{
-        "tap",           "down",  "up",   "release-all", "status",       "profile",
-        "serial-status", "frame", "shot", "flash-save",  "storage-list", "storage-export"};
+        "tap",           "press", "release", "release-all", "status",       "profile",
+        "serial-status", "frame", "shot",    "flash-save",  "storage-list", "storage-export"};
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line.size() > 8192)
@@ -1213,88 +1301,98 @@ void serial_host_session(const std::string& rom, bool timed) {
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 82> commands{"status",
-                                                        "wait-time",
-                                                        "hold",
-                                                        "lua",
-                                                        "register",
-                                                        "screen-hash",
-                                                        "pixel",
-                                                        "read",
-                                                        "write",
-                                                        "profile",
-                                                        "snapshot-base",
-                                                        "wait",
-                                                        "step-cycle",
-                                                        "tap",
-                                                        "down",
-                                                        "up",
-                                                        "release-all",
-                                                        "peek",
-                                                        "memory-read",
-                                                        "disassemble",
-                                                        "break",
-                                                        "break-add",
-                                                        "break-remove",
-                                                        "break-list",
-                                                        "clear-break",
-                                                        "break-if-add",
-                                                        "break-if-remove",
-                                                        "break-if-clear",
-                                                        "break-if-list",
-                                                        "frame",
-                                                        "shot",
-                                                        "flash-save",
-                                                        "snapshot-save",
-                                                        "snapshot-replace",
-                                                        "snapshot-load",
-                                                        "sd-insert",
-                                                        "sd-insert-ro",
-                                                        "sd-eject",
-                                                        "sd-flush",
-                                                        "sd-save",
-                                                        "cold-restart",
-                                                        "storage-import",
-                                                        "main-import",
-                                                        "main-list",
-                                                        "main-export",
-                                                        "watch-list",
-                                                        "watch-add",
-                                                        "watch-remove",
-                                                        "watch-clear",
-                                                        "watch-resume",
-                                                        "storage-list",
-                                                        "storage-export",
-                                                        "call-stack-capture",
-                                                        "call-stack-clear",
-                                                        "call-stack-list",
-                                                        "basic-programs",
-                                                        "basic-debug-state",
-                                                        "basic-debug-enable",
-                                                        "basic-debug-disable",
-                                                        "basic-break-add",
-                                                        "basic-break-remove",
-                                                        "basic-break-clear",
-                                                        "basic-next",
-                                                        "basic-step-over",
-                                                        "basic-step-out",
-                                                        "basic-resume",
-                                                        "basic-strings",
-                                                        "basic-string-edit",
-                                                        "basic-arrays",
-                                                        "basic-array-read",
-                                                        "basic-array-edit",
-                                                        "basic-scalars",
-                                                        "basic-scalar-edit",
-                                                        "basic-complex-edit",
-                                                        "freeze-set",
-                                                        "freeze-remove",
-                                                        "freeze-clear",
-                                                        "freeze-list",
-                                                        "port-list",
-                                                        "port-write",
-                                                        "capabilities",
-                                                        "quit"};
+    AutomationClock automation_clock;
+    constexpr auto commands = std::to_array<std::string_view>({
+        "status",
+        "device",
+        "rom-version",
+        "tap-sync",
+        "screen-capture",
+        "tap-cycles",
+        "has-key",
+        "memory-write",
+        "wait-ns",
+        "hold-ns",
+        "lua",
+        "register",
+        "screen-hash",
+        "pixel",
+        "read",
+        "write",
+        "profile",
+        "snapshot-base",
+        "wait",
+        "step-cycle",
+        "tap",
+        "press",
+        "release",
+        "release-all",
+        "peek",
+        "memory-read",
+        "disassemble",
+        "break",
+        "break-add",
+        "break-remove",
+        "break-list",
+        "clear-break",
+        "break-if-add",
+        "break-if-remove",
+        "break-if-clear",
+        "break-if-list",
+        "frame",
+        "shot",
+        "flash-save",
+        "snapshot-save",
+        "snapshot-replace",
+        "snapshot-load",
+        "sd-insert",
+        "sd-insert-ro",
+        "sd-eject",
+        "sd-flush",
+        "sd-save",
+        "cold-restart",
+        "storage-import",
+        "main-import",
+        "main-list",
+        "main-export",
+        "watch-list",
+        "watch-add",
+        "watch-remove",
+        "watch-clear",
+        "watch-resume",
+        "storage-list",
+        "storage-export",
+        "call-stack-capture",
+        "call-stack-clear",
+        "call-stack-list",
+        "basic-programs",
+        "basic-debug-state",
+        "basic-debug-enable",
+        "basic-debug-disable",
+        "basic-break-add",
+        "basic-break-remove",
+        "basic-break-clear",
+        "basic-next",
+        "basic-step-over",
+        "basic-step-out",
+        "basic-resume",
+        "basic-strings",
+        "basic-string-edit",
+        "basic-arrays",
+        "basic-array-read",
+        "basic-array-edit",
+        "basic-scalars",
+        "basic-scalar-edit",
+        "basic-complex-edit",
+        "freeze-set",
+        "freeze-remove",
+        "freeze-clear",
+        "freeze-list",
+        "port-list",
+        "port-write",
+        "capabilities",
+        "quit",
+    });
     constexpr std::array<std::string_view, 20> observational{
         "status",           "profile",        "snapshot-base",     "peek",
         "memory-read",      "disassemble",    "break-list",        "storage-list",
@@ -1306,7 +1404,7 @@ void agent_session(Session& session) {
         std::string line;
         bool oversized = false;
         for (int c; (c = std::cin.get()) != EOF && c != '\n';) {
-            if (line.size() < 8192)
+            if (line.size() < 16384)
                 line.push_back(char(c));
             else
                 oversized = true;
@@ -1346,7 +1444,7 @@ void agent_session(Session& session) {
                 result << '}';
             } else {
                 running_guest = cmd == "wait" || cmd == "step-cycle";
-                command(session, line, result);
+                command(session, line, result, &automation_clock);
             }
             if (cmd == "cold-restart" || cmd == "snapshot-load")
                 faulted = false;
@@ -1462,7 +1560,9 @@ int main(int argc, char** argv) {
         }
         if (argc < 2 || std::string_view(argv[1]) == "--help") {
             std::cerr
-                << "usage: emu98-cli ROM [--cycles N] [--lua FILE.lua [--isolated]] [--frame FILE] "
+                << "usage: emu98-cli ROM [--cycles N] [--lua-limits "
+                   "CYCLES:INSTRUCTIONS:MEMORY_BYTES:OUTPUT_BYTES] [--lua FILE.lua [--isolated]] "
+                   "[--frame FILE] "
                    "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
                    "[--nor-erase-cycles N] [--sd IMAGE|--sd-rw IMAGE|--sd-file IMAGE|--sd-file-ro "
                    "IMAGE|--sd-new|--sd-create-mib N|--sd-empty] "
@@ -1493,7 +1593,11 @@ int main(int argc, char** argv) {
                    "NAME OUTPUT\n"
                    "Watchpoints: watch-add ADDRESS LENGTH read|write|access | watch-list | "
                    "watch-remove INDEX | watch-clear | watch-resume\n"
-                   "Replay: snapshot-save PATH | snapshot-replace PATH | snapshot-load PATH | "
+                   "Automation: device | rom-version | tap-sync KEY | press KEY | release KEY | "
+                   "wait-ns NS | "
+                   "hold-ns NS KEY ... | screen-capture | memory-read ADDRESS COUNT | "
+                   "memory-write ADDRESS HEX\n"
+                   "Snapshots: snapshot-save PATH | snapshot-replace PATH | snapshot-load PATH | "
                    "snapshot-base\n"
                    "SCIF transport: serial-enable | serial-disconnect | serial-rx HEX | "
                    "serial-tx | serial-status\n";
@@ -1505,6 +1609,8 @@ int main(int argc, char** argv) {
                                    option == "--research-fx9860giii" || option == "--research-giii";
         if (explicit_giii && argc < 3)
             throw Fault("Missing GIII firmware image");
+        ScriptLimits script_limits;
+        AutomationClock automation_clock;
         const auto baseline = load_flash(argv[explicit_giii ? 2 : 1]);
         if (explicit_giii || matches_profile(baseline, giii_sh4a_research)) {
             using Board = Machine::GiiiResearchBoard;
@@ -1556,7 +1662,7 @@ int main(int argc, char** argv) {
                 if (op == "--stdio") {
                     std::string line;
                     while (std::getline(std::cin, line)) {
-                        command(session, line);
+                        command(session, line, std::cout, &automation_clock);
                         std::cout.flush();
                     }
                     continue;
@@ -1606,8 +1712,10 @@ int main(int argc, char** argv) {
                         SdEdit::import_file, sd_path(argv[++i]), {}, std::move(bytes), {}};
                     session.edit_giii_usb_storage(std::span(&request, 1));
 
+                } else if (op == "--lua-limits") {
+                    script_limits = parse_limits(argv[i]);
                 } else if (op == "--lua") {
-                    run_file(session, argv[i], isolated);
+                    run_file(session, argv[i], isolated, script_limits);
                 } else
                     throw Fault("Unknown GIII research option");
             }
@@ -1652,6 +1760,8 @@ int main(int argc, char** argv) {
                     model = v;
                 else if (a == "--cycles")
                     cycles = num(v);
+                else if (a == "--lua-limits")
+                    script_limits = parse_limits(v);
                 else if (a == "--lua")
                     script = v;
                 else if (a == "--frame")
@@ -1740,11 +1850,11 @@ int main(int argc, char** argv) {
             auto start = std::chrono::steady_clock::now();
             session.run(cycles);
             if (!script.empty())
-                run_file(session, script, isolated);
+                run_file(session, script, isolated, script_limits);
             if (transport) {
                 std::string line;
                 while (std::getline(std::cin, line)) {
-                    command(session, line);
+                    command(session, line, std::cout, &automation_clock);
                     std::cout.flush();
                 }
             }

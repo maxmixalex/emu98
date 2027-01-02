@@ -8,7 +8,7 @@ There is no filesystem, network or operating system interface. The environment o
 
 ## Per-run budgets
 
-| Resource | Limit |
+| Resource | Default limit |
 | --- | --- |
 | Source | 1 MiB |
 | Lua heap | 16 MiB |
@@ -16,7 +16,7 @@ There is no filesystem, network or operating system interface. The environment o
 | Emulated cycles | 10,000,000,000 |
 | Console output | 64 KiB |
 
-The 600-second limit per wait and the cumulative cycle budget are checked separately. For long polling loops, estimate cycle consumption using the target clock rate. Printing every pixel can exhaust the console budget quickly. For static displays, consider printing a digest.
+The source size is fixed. Set the other four budgets in Preferences before execution, with `--lua-limits` in the CLI or with `ScriptLimits` in the Python SDK. Per-pixel logging consumes output rapidly. Compare frame digests first and print only the region that differs.
 
 ## Pause and stop
 

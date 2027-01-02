@@ -372,9 +372,9 @@ class ProgramEditor final : public QMainWindow {
             active_->script ? new_script() : new_program(active_->python);
         });
         auto* menu = new QMenu(bar);
+        menu->addAction("Lua", this, [this] { new_script(); });
         menu->addAction("Casio BASIC", this, [this] { new_program(false); });
         new_python_ = menu->addAction("MicroPython", this, [this] { new_program(true); });
-        menu->addAction("Lua", this, [this] { new_script(); });
         fresh->setMenu(menu);
         if (auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(fresh)))
             button->setPopupMode(QToolButton::MenuButtonPopup);
@@ -549,21 +549,6 @@ class ProgramEditor final : public QMainWindow {
                 guard(
                     [&] { select_record(std::size_t(item->data(0, Qt::UserRole).toULongLong())); });
         });
-        location_ = new QLineEdit;
-        location_->setObjectName("program-path");
-        location_->setReadOnly(true);
-        location_->setFrame(false);
-        location_->setStyleSheet("QLineEdit { background: transparent; padding: 0 6px; }");
-        location_->setFocusPolicy(Qt::ClickFocus);
-        location_->setAcceptDrops(false);
-        layout->addWidget(location_);
-        auto* header = new QHBoxLayout;
-        layout->addLayout(header);
-        mode_ = new QComboBox;
-        mode_->setObjectName(QStringLiteral("program-language"));
-        mode_->addItem("Casio BASIC");
-        mode_->addItem("Lua");
-        header->addWidget(mode_);
         name_ = new QLineEdit;
         name_->setObjectName(QStringLiteral("program-name"));
         placeholder(name_, "Program name");
@@ -571,7 +556,7 @@ class ProgramEditor final : public QMainWindow {
         connect(name_, &QLineEdit::textChanged, this, [this, name_warning] {
             show_input_warning(name_, name_warning, program_name_error());
         });
-        header->addWidget(name_, 1);
+        layout->addWidget(name_);
         name_->setAcceptDrops(false);
         strip_ = new QWidget;
         strip_->setObjectName("program-key-strip");
@@ -589,13 +574,6 @@ class ProgramEditor final : public QMainWindow {
         message_ = new QLabel;
         message_->setTextFormat(Qt::PlainText);
         statusBar()->addWidget(message_, 1);
-        connect(mode_, &QComboBox::activated, this, [this](int index) {
-            const int current = mode_index();
-            mode_->setCurrentIndex(current);
-            if (index != current)
-                guard(
-                    [&] { index == mode_->count() - 1 ? new_script() : new_program(index == 1); });
-        });
         connect(editor_, &QPlainTextEdit::cursorPositionChanged, this,
                 [this] { update_position(); });
         connect(editor_, &QPlainTextEdit::textChanged, this, [this] {
@@ -742,11 +720,9 @@ class ProgramEditor final : public QMainWindow {
     EditorFind* find_;
     CodeEditor* editor_ = nullptr;
     QSyntaxHighlighter* highlight_ = nullptr;
-    QComboBox* mode_;
     QLineEdit* name_;
     QWidget* strip_;
     QHBoxLayout* strip_layout_;
-    QLineEdit* location_;
     QLabel *position_, *message_;
     QMenu* script_sessions_;
     QToolButton* debug_button_;
@@ -849,9 +825,6 @@ class ProgramEditor final : public QMainWindow {
     void new_program(bool python) {
         require_language(python);
         assign(python, Place::untitled, {}, {}, python ? "main.py" : "MAIN", {}, 0);
-    }
-    int mode_index() const {
-        return active_->script ? mode_->count() - 1 : active_->python ? 1 : 0;
     }
     void new_script() {
         load_script({}, {}, 0, false);
@@ -1097,11 +1070,11 @@ class ProgramEditor final : public QMainWindow {
     }
     void refresh_tabs() {
         // Distinguish colliding base names with just the shortest directory
-        // suffix that identifies each file. Full paths are selectable below.
+        // suffix that identifies each file. The tab tooltip and Copy path retain the complete path.
         QStringList names, parents;
         for (const auto& doc : documents_) {
             names << title(*doc);
-            const auto path = QDir::fromNativeSeparators(location(*doc));
+            const auto path = QDir::fromNativeSeparators(location(*doc)).replace(" / ", "/");
             parents << (is_bundle(doc->path) ? path : path.section('/', 0, -2));
         }
         for (int i = 0; i < documents_.size(); ++i) {
@@ -1136,16 +1109,9 @@ class ProgramEditor final : public QMainWindow {
         active_->name = name_->text();
         active_->dirty = dirty();
         refresh_tabs();
-        auto path = location(*active_);
-        const auto external = editor_->external_path();
-        if (path.isEmpty() && !external.isEmpty())
-            path = QDir::toNativeSeparators(external);
-        if (location_->text() != path) {
-            location_->setText(path);
-            location_->setCursorPosition(int(path.size()));
-        }
-        location_->setToolTip(path);
-        location_->setVisible(!path.isEmpty());
+        if (location(*active_).isEmpty() && !editor_->external_path().isEmpty())
+            tabs_->setTabToolTip(tabs_->currentIndex(),
+                                 QDir::toNativeSeparators(editor_->external_path()));
         setWindowTitle(title(*active_) + "[*] - " + editor_title() + " - Emu98");
         setWindowModified(active_->dirty);
     }
@@ -2225,13 +2191,6 @@ class ProgramEditor final : public QMainWindow {
                             : glyph_rom_ != glyph_rom())
             configure_language();
         new_python_->setVisible(allow_python);
-        if ((allow_python || active_->python) && mode_->count() == 2)
-            mode_->insertItem(1, "MicroPython");
-        else if (!allow_python && !active_->python && mode_->count() == 3)
-            mode_->removeItem(1);
-        // Preserve unsaved local source across ROM switches. An incompatible
-        // machine must never silently relabel Python as BASIC or receive it.
-        mode_->setCurrentIndex(mode_index());
         const bool ok =
             obs.loaded && (!active_->python || allow_python) && !blocked() && !obs.examination_mode;
         if (active_->armed && (!obs.loaded || active_->rom != owner_.source_)) {

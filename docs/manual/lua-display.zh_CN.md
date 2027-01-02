@@ -8,14 +8,14 @@
 
 ```lua
 local function region(x, y, w, h)
-    local screen = calc.screen
+    local screen = calc.screen.capture()
     assert(x >= 0 and x + w <= screen.width)
     assert(y >= 0 and y + h <= screen.height)
     local rows = {}
     for j = y, y + h - 1 do
         local row = {}
         for i = x, x + w - 1 do
-            row[#row + 1] = screen.pixel(i, j) and "#" or "."
+            row[#row + 1] = screen.pixel(i, j) == 1 and "#" or "."
         end
         rows[#rows + 1] = table.concat(row)
     end
@@ -24,7 +24,7 @@ end
 
 local expected = region(8, 8, 32, 12)
 print(expected)
-wait "250ms"
+wait(duration.ms(250))
 assert(region(8, 8, 32, 12) == expected, "region changed")
 ```
 

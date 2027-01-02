@@ -1,6 +1,7 @@
 #include "language_server.hpp"
 #include "basic_language.hpp"
 #include "lua_language.hpp"
+#include "localization.hpp"
 #include "python_language.hpp"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -58,6 +59,7 @@ Obj LanguageServer::dispatch(const Obj& message) {
         return error(-32600, "Server shut down");
     if (method == "initialize") {
         initialized_ = true;
+        locale_ = params["locale"].toString("en");
         const Obj features{
             {"textDocumentSync", 1},
             {"hoverProvider", true},
@@ -122,7 +124,7 @@ Obj LanguageServer::dispatch(const Obj& message) {
             model->basic = std::make_unique<basic::LanguageModel>(text);
         else if (lang == "lua") {
             if (!lua_)
-                lua_ = std::make_shared<LuaLanguage>();
+                lua_ = std::make_shared<LuaLanguage>(locale_);
             model->lua = lua_;
             lua_->sync(uri, text, model->version);
         } else if (lang == "casio-python" || lang == "python") {
@@ -149,7 +151,12 @@ Obj LanguageServer::dispatch(const Obj& message) {
 }
 
 LanguageClient::LanguageClient() {
-    send("initialize", Obj{{"processId", QJsonValue()}, {"capabilities", Obj{}}});
+    initialize();
+}
+void LanguageClient::initialize() {
+    locale_ = active_language();
+    send("initialize",
+         Obj{{"processId", QJsonValue()}, {"locale", locale_}, {"capabilities", Obj{}}});
     send("initialized", {}, true);
 }
 Obj LanguageClient::send(const QString& method, const Obj& params, bool notify) {
@@ -171,6 +178,12 @@ void LanguageClient::open(const QString& language, const QString& file, bool gra
 QJsonValue LanguageClient::query(const QString& feature, const QTextCursor& cursor) {
     if (language_.isEmpty() || cursor.isNull())
         return {};
+    if (language_ == "lua" && locale_ != active_language()) {
+        server_ = {};
+        version_ = 0;
+        revision_ = -1;
+        initialize();
+    }
     const Obj doc{{"uri", uri_}};
     if (revision_ != cursor.document()->revision()) {
         revision_ = cursor.document()->revision();

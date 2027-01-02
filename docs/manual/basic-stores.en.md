@@ -45,3 +45,29 @@ Assigning the first list to the second copies three numbers. Replacing the secon
 ## Dimensions and storage
 
 `Dim List 1` gives a length. `Dim Mat A` gives a two-element list containing the row count and then the column count. Assignment to `Dim` allocates storage for the new dimensions. Copy the original data elsewhere first if you need to retain them. The active list file determines which list a number identifies. See [File](basic-10-arrays.en.md#section-16).
+
+## Shape and arithmetic
+
+```basic
+{2,4,6}->List 1
+{1,3,5}->List 2
+List 1×List 2->List 3
+Sum List 3◢
+```
+
+Two lists multiply element by element. The result is `{2,12,30}` with sum 44. Unequal lengths prevent pairing and produce Dim ERROR. A scalar multiplier instead applies to each element. Sorting one column can destroy the correspondence between observations, so move related columns together using one common sort key.
+
+Matrix multiplication requires as many rows on the right as there are columns on the left. The product has the rows of the left matrix and the columns of the right. Multiplying a row by a column below produces a one-by-one matrix. Two indices still select its single number.
+
+```basic
+[[2,4,6]]->Mat A
+[[1][3][5]]->Mat B
+Mat A×Mat B->Mat C
+Mat C[1,1]◢
+```
+
+Both programs display 44. The list calculation retains all three products. Matrix multiplication sums them in the product element itself. Where vector operations are available, `DotP` provides a direct inner product.
+
+## List files and lifetime
+
+Each list file has 26 numbered positions. A single list can contain up to 999 cells, subject to available memory. After `File 2`, `List 1` refers to the first column of file 2. Switching back makes the original values accessible again. A file change in a subroutine affects subsequent references made by the caller.

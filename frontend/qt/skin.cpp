@@ -7,7 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -298,7 +298,7 @@ std::span<const BuiltinSkin> builtin_skins() {
             return strings.back().constData();
         }
         Catalog() {
-            for (const auto& ref : resource_files(QStringLiteral("skins"), true)) {
+            for (const auto& ref : resource_files(QStringLiteral("skin"), true)) {
                 if (ref.endsWith(QStringLiteral("/giis-sh3.e98skin")))
                     continue;
                 try {
@@ -441,7 +441,7 @@ QString family_settings_key(std::string_view digest) {
 } // namespace
 void remember_acquired_rom_family(std::string_view digest, std::string_view family) {
     if (digest_valid(digest) && acquired_family_valid(family)) {
-        QSettings settings;
+        AppSettings settings;
         settings.setValue(family_settings_key(digest),
                           QString::fromLatin1(family.data(), qsizetype(family.size())));
     }
@@ -449,7 +449,7 @@ void remember_acquired_rom_family(std::string_view digest, std::string_view fami
 std::string acquired_rom_family(std::string_view digest) {
     if (!digest_valid(digest))
         return {};
-    const QSettings settings;
+    const AppSettings settings;
     auto family = settings.value(family_settings_key(digest)).toString().toStdString();
     return acquired_family_valid(family) ? family : std::string{};
 }

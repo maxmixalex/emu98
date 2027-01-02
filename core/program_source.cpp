@@ -18,13 +18,17 @@ std::string_view token_word(u16 code) {
     return it == table.end() || it->code != code ? std::string_view{} : it->text;
 }
 struct Context {
-    bool literal = false, comment = false, unary = true, subscript = false;
+    bool literal = false, comment = false, escaped = false, unary = true, subscript = false;
     void consume(u16 token) {
-        if (token == 13) {
+        // The PRGM comment delimiter runs to the next statement boundary,
+        // not necessarily to the end of the physical line (User's Guide 8-10).
+        if (token == 13 || (!literal && (token == ':' || token == 0x0c))) {
             *this = {};
             return;
         }
-        if (token == '"' && !comment)
+        const bool escape = escaped;
+        escaped = literal && token == '\\' && !escaped;
+        if (token == '"' && !comment && !escape)
             literal = !literal;
         if (token == '\'' && !literal)
             comment = true;
@@ -65,6 +69,16 @@ constexpr basic_tokens::Entry aliases[] = {
     // Old archives use the legacy CAT sequence for list minimum. Modern
     // 9860 programs use 7F99 for the ordinary spelling "Min(".
     {0x7f2d, "\\Min("},
+    // Printable spellings for conversion arrows, permutation and combination
+    // symbols and recurrence subscripts used in linear PRGM examples.
+    {0x7f4a, "List->Mat("},
+    {0x7f4b, "Mat->List("},
+    {0xf937, "Exp>Str("},
+    {0x88, "nPr"},
+    {0x98, "nCr"},
+    {0x7fa1, "an+1"},
+    {0x7fa8, "bn+1"},
+    {0xa7, "\\ Not "},
 };
 using Dictionary = std::array<std::vector<basic_tokens::Entry>, 256>;
 const Dictionary& dictionary() {
@@ -73,6 +87,9 @@ const Dictionary& dictionary() {
         auto add = [&](u16 code, std::string_view word) {
             values[u8(word.front())].push_back({code, word});
         };
+        // Bitwise Not (A7) and logical Not (7FB3) display alike. Prefer
+        // the latter for arithmetic and preserve CAT's explicit bitwise spelling.
+        add(0x7fb3, "Not ");
         for (const auto& [code, word] : basic_tokens::entries) {
             // 0xb5 displays as 10 but denotes the ten-to-a-power key.
             // Ordinary decimal input must always retain both digits.

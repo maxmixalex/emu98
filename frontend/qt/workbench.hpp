@@ -78,6 +78,7 @@ QWidget* preview_lcd(const SkinDefinition& skin, const std::array<u8, 1024>& fra
                      const LcdPalette& palette, int contrast, QWidget* parent);
 class StoragePanel;
 class GifPanel;
+QPixmap machine_thumbnail(const QString& path, QSize bounds);
 class DebugWorkspace;
 const char* dock_description(const QString& name);
 std::unique_ptr<Machine> open_image(const QString& path);
@@ -250,13 +251,26 @@ class CalculatorWindow final : public QMainWindow {
     QLabel* firmware_status_ = nullptr;
     QAction* rom_information_action_ = nullptr;
     QLabel* pc_status_ = nullptr;
-    QLabel* cycles_status_ = nullptr;
+    QLabel* keyboard_status_ = nullptr;
+    QLabel* display_status_ = nullptr;
+    QLabel* sd_status_ = nullptr;
+    QLabel* debug_status_ = nullptr;
+    QLabel* target_status_ = nullptr;
+    bool show_serial_status_ = true;
     QLabel* speed_status_ = nullptr;
     QLabel* battery_status_ = nullptr;
     RomIdentity rom_identity_;
     void update_identity();
     int storage_size_style_ = 0, filename_encoding_ = 0;
-    int gif_fps_ = 10, gif_scale_ = 1;
+    int gif_fps_ = 10, gif_scale_ = 1, gif_skip_ = 0;
+    bool pause_inactive_ = false, resume_on_activation_ = false;
+    bool show_breakpoint_ = false;
+    int debug_refresh_ms_ = 250;
+    QTimer autosave_timer_;
+    int autosave_keep_ = 5;
+    std::optional<std::future<void>> autosave_job_;
+    void autosave();
+    void update_inactive_pause();
     u16 gif_delay_ = 10;
     enum class LogLevel : u8 { debug, info, warning, error };
     LogLevel log_level_ = LogLevel::info;
@@ -338,7 +352,6 @@ class CalculatorWindow final : public QMainWindow {
     std::shared_ptr<std::atomic_bool> import_cancel_;
     QProgressDialog* import_progress_ = nullptr;
     int import_total_ = 0;
-    bool import_programs_ = false;
     bool resume_after_import_ = false;
     void finish_import();
     void set_busy(bool busy);
@@ -374,8 +387,8 @@ class CalculatorWindow final : public QMainWindow {
     std::vector<KeyEvent> recording_;
     bool recording_keys_ = false, recording_full_ = false;
     u64 last_event_cycle_ = 0;
-    QAction *record_keys_ = nullptr, *recording_space_ = nullptr, *record_indicator_ = nullptr,
-            *gif_indicator_ = nullptr;
+    void show_recording_dock(QDockWidget*);
+    QAction* record_keys_ = nullptr;
     QWidget* keypad_shade_ = nullptr;
     bool lock_script_keys_ = true;
     struct ScriptPanel;

@@ -1,4 +1,4 @@
-# 4. Sharing a calculation between programs
+# 9. Sharing a calculation between programs
 
 The previous graph uses 20 for the reference line. Replacing the data leaves that line in place because its height is a constant. Put the calculations in a separate program so a report and a graph can both use the same results.
 

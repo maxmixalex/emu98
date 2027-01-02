@@ -156,8 +156,8 @@ Exp("12")◢
 
 `Exp>Str(formula,dest)`　Statement, no return value　fx-9860GII / fx-9860GIII
 
-Convert a defined graph or recursion formula to text and replace the destination Str variable. The destination must be a string variable. Define Y1 in GRAPH first and use the native formula token. `\x{F937}` includes the opening parenthesis and `\Y ` selects the graph function.
+Convert a defined graph or recursion formula to text and replace the destination Str variable. The destination must be a string variable. Define Y1 in GRAPH first and use the native formula token. `\Y ` selects the graph function.
 
 ```basic
-\x{F937}\Y 1,Str 1):Str 1◢
+Exp>Str(\Y 1,Str 1):Str 1◢
 ```

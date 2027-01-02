@@ -5,7 +5,7 @@
 namespace emu98::desktop {
 class LuaLanguage : private LanguageProcess {
   public:
-    LuaLanguage();
+    explicit LuaLanguage(const QString& locale);
     void sync(const QString& uri, const QString& text, int version);
     void close(const QString& uri);
     QJsonValue request(const QString& method, const QString& uri, const QJsonObject& where);

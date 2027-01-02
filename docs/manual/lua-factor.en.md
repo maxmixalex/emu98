@@ -18,7 +18,7 @@ local function add(a, b)
     tap "+"
     digits(b)
     tap "EXE"
-    wait "500ms"
+    wait(duration.ms(500))
     print(a, b, calc.screen.hash())
 end
 
@@ -37,7 +37,7 @@ local function changed(old)
     for i = 1, 20 do
         local current = calc.screen.hash()
         if current ~= old then return i end
-        wait "50ms"
+        wait(duration.ms(50))
     end
     error("display did not change")
 end

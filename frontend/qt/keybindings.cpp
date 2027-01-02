@@ -1,3 +1,4 @@
+#include "manual.hpp"
 #include "keybindings.hpp"
 #include "localization.hpp"
 #include "emu98/keymap.hpp"
@@ -169,6 +170,9 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings, boo
     table->setAlternatingRowColors(true);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     int row = 0;
+    const auto caps = skin_key_images(parent);
+    table->setIconSize(QSize(52, 27));
+    table->verticalHeader()->setMinimumSectionSize(32);
     auto key_font = table->font();
     key_font.setStyleStrategy(QFont::PreferNoShaping); // Keep AC/ON as five literal characters.
     for (const auto& key : key_bindings(bindings.contains("SIDE_EXE") ? "fx-fd10-pro"
@@ -178,6 +182,14 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings, boo
         auto* label =
             new QTableWidgetItem(QString::fromLatin1(key.name.data(), qsizetype(key.name.size())));
         label->setFont(key_font);
+        if (auto cap = caps.value(label->text()); !cap.isNull()) {
+            const auto scale = table->devicePixelRatioF();
+            auto bitmap = QPixmap::fromImage(cap.scaled(
+                table->iconSize() * scale, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            bitmap.setDevicePixelRatio(scale);
+            label->setIcon(QIcon(bitmap));
+            label->setToolTip(label->text());
+        }
         table->setItem(row, 0, label);
         for (int col = 1; col <= 2; ++col) {
             const auto binding = sequence(values.value(col - 1));

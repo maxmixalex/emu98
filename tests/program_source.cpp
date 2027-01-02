@@ -5,6 +5,7 @@
 #include "../core/basic_tokens.hpp"
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -129,6 +130,15 @@ void tokens() {
     check(basic_code(basic_source(overlapping)) == overlapping, "Accidental command or escape");
     expect_bytes("π×2→A\r\nA²◢\r√9÷3",
                  {0xd0, 0xa9, '2', 0x0e, 'A', 13, 'A', 0x8b, 0x0c, 13, 0x86, '9', 0xb9, '3'});
+    expect_bytes("'A-B:2->C", {'\'', 'A', '-', 'B', ':', '2', 0x0e, 'C'});
+    expect_bytes("'A◢-2->C", {'\'', 'A', 0x0c, 0x87, '2', 0x0e, 'C'});
+    expect_bytes(R"("A\"B:-C":2->D)",
+                 {'"', 'A', '\\', '"', 'B', ':', '-', 'C', '"', ':', '2', 0x0e, 'D'});
+    expect_bytes("Not (A=3)", {0x7f, 0xb3, '(', 'A', '=', '3', ')'});
+    expect_bytes("\\ Not 1", {0xa7, '1'});
+    expect_bytes("5nPr2:5nCr2", {'5', 0x88, '2', ':', '5', 0x98, '2'});
+    expect_bytes("List->Mat(Mat->List(Exp>Str(", {0x7f, 0x4a, 0x7f, 0x4b, 0xf9, 0x37});
+    expect_bytes("an+1:bn+1", {0x7f, 0xa1, ':', 0x7f, 0xa8});
     expect_bytes("If A<=2=>3->B", {0xf7, 0, 'A', 0x10, '2', 0x13, '3', 0x0e, 'B'});
     expect_bytes("A!=B:A≥B:A≤B:A≠B",
                  {'A', 0x11, 'B', ':', 'A', 0x12, 'B', ':', 'A', 0x10, 'B', ':', 'A', 0x11, 'B'});
@@ -330,7 +340,60 @@ void bundles() {
     check(archive_roundtrip(bundle) == 3, "Multiple PROGRAM groups");
 }
 } // namespace
+// Exercise opening an example in the editor, saving it as G1M and reopening
+// it. The Qt asset test verifies that the translations embed the same code.
+static void manual_examples(const std::filesystem::path& directory) {
+    std::size_t examples = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        const auto path = entry.path();
+        const auto name = path.filename().string();
+        if (!name.starts_with("basic") || !name.ends_with(".en.md"))
+            continue;
+        std::ifstream in(path);
+        check(bool(in), "Cannot open Casio BASIC manual page");
+        std::string source, line;
+        bool in_example = false;
+        unsigned number = 0;
+        while (std::getline(in, line)) {
+            ++number;
+            if (line.ends_with('\r'))
+                line.pop_back();
+            if (!in_example) {
+                in_example = line == "```basic";
+                continue;
+            }
+            if (line != "```") {
+                if (!source.empty())
+                    source += '\n';
+                source += line;
+                continue;
+            }
+            try {
+                check(!source.empty(), "Empty example");
+                const auto bytes = basic_code(source);
+                const auto file = make_basic_program("EXAMPLE", source);
+                const auto programs = open_basic_archive(file.data);
+                check(programs.size() == 1 && basic_code(programs.front().source) == bytes,
+                      "Example changed on reopening the archive");
+            } catch (const std::exception&) {
+                std::cerr << name << ':' << number << '\n' << source << '\n';
+                throw;
+            }
+            ++examples;
+            source.clear();
+            in_example = false;
+        }
+        check(!in_example, "Unclosed BASIC example");
+    }
+    check(examples > 0, "No BASIC examples found");
+    std::cout << "PASS " << examples << " Casio BASIC manual examples\n";
+}
+
 int main(int argc, char** argv) try {
+    if (argc == 3 && std::string_view(argv[1]) == "--manual") {
+        manual_examples(argv[2]);
+        return 0;
+    }
     const auto atoms = basic_tokens_in("If A→B😀Then");
     check(atoms.size() == 6 && atoms[0].code == 0xf700 && atoms[0].end == 3 &&
               atoms[2].code == 0x0e && !atoms[4].code && atoms[5].start == 8 &&

@@ -1,5 +1,8 @@
 // Generate the offline manual and Windows shell icon from tracked text and PNGs.
 #include <QDataStream>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -106,11 +109,79 @@ QString table_html(const QTextTable& table) {
     return html + QStringLiteral("</table>\n");
 }
 
+// Build the search surfaces once. The desktop reader opens only the visible
+// topic, including when switching languages. Offsets into a QTextDocument
+// would depend on the skin, ROM glyphs and code highlighter, so store phrases
+// grouped by heading, in reading order, and resolve a hit on its page.
+QJsonArray catalogue(const QString& file, QString html) {
+    const bool home = file == "en.html" || file == "zh_CN.html";
+    if (home)
+        html.replace("<code>", "<kbd>").replace("</code>", "</kbd>");
+    else if (!file.startsWith("python"))
+        html.replace("<code>EXE</code>", "<kbd>EXE</kbd>");
+    static const QRegularExpression key(R"(<kbd>([^<]+)</kbd>)");
+    html.replace(key, QStringLiteral("<img src=\"key:\\1\" />"));
+    QTextDocument doc;
+    doc.setHtml(html);
+    QJsonArray sections, blocks;
+    QJsonObject terms;
+    const auto flush = [&] {
+        if (!blocks.isEmpty())
+            sections.append(QJsonObject{{"blocks", blocks}, {"terms", terms}});
+        blocks = {};
+        terms = {};
+    };
+    for (auto block = doc.begin(); block.isValid(); block = block.next()) {
+        if (block.blockFormat().headingLevel()) {
+            flush();
+            blocks.append(block.text());
+            continue;
+        }
+        if (blocks.isEmpty())
+            continue;
+        auto* table = QTextCursor(block).currentTable();
+        const bool header = table && table->cellAt(block.position()).row() == 0;
+        QString text, bold;
+        const auto add_bold = [&] {
+            if (!bold.trimmed().isEmpty() && !header)
+                terms.insert(bold.trimmed(), "bold");
+            bold.clear();
+        };
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto part = it.fragment();
+            const auto fmt = part.charFormat();
+            if (!fmt.isImageFormat() && fmt.fontWeight() >= QFont::Bold)
+                bold += part.text();
+            else
+                add_bold();
+            if (!fmt.isImageFormat()) {
+                text += part.text();
+                continue;
+            }
+            const auto name = fmt.toImageFormat().name();
+            if (name.startsWith("key:")) {
+                text += name.mid(4).repeated(part.length());
+                terms.insert(name.mid(4), "key");
+            }
+        }
+        add_bold();
+        if (!text.isEmpty())
+            blocks.append(text.replace(QChar::Nbsp, QLatin1Char(' ')));
+        static const QRegularExpression signature(R"(^([A-Za-z_][\w.]*)\()");
+        const auto api = signature.match(text);
+        if (!table && api.hasMatch() &&
+            html.contains(QStringLiteral("name=\"api-%1\"").arg(api.captured(1))))
+            terms.insert(api.captured(1), "api");
+    }
+    flush();
+    return sections;
+}
+
 // Keep native font choices out of the HTML. Qt parses the same Markdown
 // used by the repository viewer. Only code, headings, prose and tables
 // are serialized so the desktop and standalone topics share stable markup.
 QString topic(const QDir& source, const QDir& out, QString file, QString& files,
-              QSet<QString>* pending = nullptr) {
+              QJsonObject& catalog, QSet<QString>* pending = nullptr) {
     QStringList children;
     QFile md(source.filePath(file));
     if (!md.open(QIODevice::ReadOnly))
@@ -291,6 +362,7 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
         html += "</div></div>\n";
     html += QStringLiteral("</body></html>");
     save(out.filePath(file), html.toUtf8());
+    catalog.insert(file, catalogue(file, html));
     files += QStringLiteral("<file>%1</file>").arg(file);
     auto sections = QStringLiteral("<section title=\"%1\" ref=\"%2\">").arg(title, file);
     if (!pending)
@@ -298,7 +370,8 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
     for (const auto& child : std::as_const(children)) {
         if (!pending->remove(child))
             throw std::runtime_error("Duplicate or missing manual topic: " + child.toStdString());
-        sections += topic(source, out, child, files, pending) + QStringLiteral("</section>");
+        sections +=
+            topic(source, out, child, files, catalog, pending) + QStringLiteral("</section>");
     }
     return sections;
 }
@@ -307,18 +380,22 @@ void manual(const QDir& source, const QDir& out) {
     QString sections, files;
     for (const QString& language : {QStringLiteral("en"), QStringLiteral("zh_CN")}) {
         const auto suffix = language + QStringLiteral(".md");
-        sections += topic(source, out, suffix, files);
+        QJsonObject catalog;
+        sections += topic(source, out, suffix, files, catalog);
         for (const QString& category :
              {QStringLiteral("lua"), QStringLiteral("basic"), QStringLiteral("python")}) {
             const auto children = source.entryList({category + "-*." + suffix}, QDir::Files);
             QSet<QString> pending(children.begin(), children.end());
-            sections += topic(source, out, category + "." + suffix, files, &pending);
+            sections += topic(source, out, category + "." + suffix, files, catalog, &pending);
             if (!pending.isEmpty())
                 throw std::runtime_error("Unlinked manual topic: " +
                                          pending.begin()->toStdString());
             sections += QStringLiteral("</section>");
         }
         sections += QStringLiteral("</section>");
+        const auto name = "manual." + language + ".json";
+        save(out.filePath(name), QJsonDocument(catalog).toJson(QJsonDocument::Compact));
+        files += QStringLiteral("<file>%1</file>").arg(name);
     }
     const QDir images(source.filePath("images"));
     for (const auto& name : images.entryList({"*.png"}, QDir::Files)) {

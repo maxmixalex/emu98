@@ -38,13 +38,15 @@ class DebugWorkspace {
     std::vector<QDockWidget*> panels() const;
     void update_available();
     void refresh_on_stop();
+    void set_refresh_interval(int milliseconds) {
+        timer_.setInterval(milliseconds);
+    }
     std::size_t python_frame_depth() const;
     void set_busy(bool busy);
     void retranslate();
 
   private:
     CalculatorWindow& window_;
-    QMenu* menu_ = nullptr;
     QMenu* windows_menu_ = nullptr;
     QTimer timer_;
     std::vector<QDockWidget*> docks_;

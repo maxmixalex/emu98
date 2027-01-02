@@ -1,4 +1,4 @@
-# 2. Reading a series of values
+# 4. Reading a series of values
 
 A program can continue after displaying a result. Suppose every circumference measured is positive. Use 0 to mark the end of the table and you can start the program without counting the rows first.
 

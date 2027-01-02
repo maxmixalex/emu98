@@ -325,18 +325,8 @@ QString python_scope_name(const PythonVariable& var, bool include_owner) {
 }
 
 DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
-    menu_ = caption(new QMenu(&window_), "&Debug");
-    menu_->setObjectName(QStringLiteral("debug-menu"));
-    const auto* view = window_.findChild<QMenu*>(QStringLiteral("view-menu"));
-    window_.menuBar()->insertMenu(view->menuAction(), menu_);
-    menu_->addAction(window_.run_action_);
-    menu_->addAction(window_.step_action_);
-    caption(menu_->addAction(QString{}, &window_, [this] { window_.debug_step_over(); }),
-            "Step over");
-    caption(menu_->addAction(QString{}, &window_, [this] { window_.debug_step_out(); }),
-            "Step out");
-    menu_->addSeparator();
-    windows_menu_ = caption(menu_->addMenu(QString{}), "Debug windows");
+    auto* view = window_.findChild<QMenu*>(QStringLiteral("view-menu"));
+    windows_menu_ = caption(view->addMenu(QString{}), "Subwindows");
     windows_menu_->setObjectName(QStringLiteral("debug-windows-menu"));
     control_ = dock("Debug control", "debug-control-dock");
     auto* controls = page(control_);

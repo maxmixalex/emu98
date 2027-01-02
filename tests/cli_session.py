@@ -90,7 +90,7 @@ def verify_session(executable: Path, rom: Path) -> dict[str, object]:
                 require(receive(messages)["value"] == 0xE0027003, "Big-endian memory read")
                 send(
                     process.stdin,
-                    "down EXE\nup EXE\ntap 2\nrelease-all\n"
+                    "press EXE\nrelease EXE\ntap 2\nrelease-all\n"
                     "frame frame.raw\nshot screen.pbm\nframe second.PBM\nshot second.raw\nframe second.png\nflash-save copy.bin\nstatus",
                 )
                 exported = receive(messages)
@@ -125,16 +125,35 @@ def verify_session(executable: Path, rom: Path) -> dict[str, object]:
 
 
 def verify_manual_examples(executable: Path, rom: Path) -> None:
-    """Run the noninteractive examples against the synthetic SH4A loop."""
+    """Execute host API examples. A firmware-free loop cannot evaluate RUN-MAT."""
     docs = Path(__file__).resolve().parents[1] / "docs" / "manual"
-    code: list[str] = []
-    for topic in ("calc", "memory", "memory-check", "screen", "emu"):
-        source = (docs / f"lua-{topic}.en.md").read_text(encoding="utf-8")
-        snippets = re.findall(r"^```lua\n(.*?)\n```", source, re.MULTILINE | re.DOTALL)
-        require(bool(snippets), f"Missing Lua examples in {topic}")
-        code.extend(f"do\n{snippet}\nend" for snippet in snippets)
-    # Check the common Windows file representation even on Linux, including
-    # the initial UTF-8 signature. The CLI emits script output before status.
+    # Each index starts at one. The remaining tutorial examples need a running
+    # calculator with RUN-MAT selected and real keyboard/display behavior.
+    topics = {
+        "calc": (1, 2, 3),
+        "memory": (1, 2, 3, 4),
+        "memory-check": (1,),
+        "screen": (1,),
+        "emu": (1, 2, 3),
+        "duration": (1,),
+        "keyboard": (1,),
+        "input": (1, 2, 3),
+        "display": (1,),
+        "observe": (2,),
+        "start": (1,),
+    }
+    examples: dict[str, list[str]] = {}
+    for language in ("en", "zh_CN"):
+        for topic, indices in topics.items():
+            path = docs / f"lua-{topic}.{language}.md"
+            source = path.read_text(encoding="utf-8")
+            snippets = re.findall(r"^```lua\n(.*?)\n```", source, re.MULTILINE | re.DOTALL)
+            require(len(snippets) >= max(indices), f"Missing Lua examples in {path.name}")
+            for index in indices:
+                examples.setdefault(snippets[index - 1], []).append(f"{path.name}#{index}")
+    # A translated listing identical to its English source only needs one run.
+    # Any difference, including changed string literals, gets a separate test.
+    code = [f"-- {', '.join(entries)}\ndo\n{snippet}\nend" for snippet, entries in examples.items()]
     code.append('print("EXAMPLES_OK")')
     script = rom.with_name("examples.lua")
     script.write_bytes(("\n".join(code) + "\n").replace("\n", "\r\n").encode("utf-8-sig"))
@@ -143,10 +162,52 @@ def verify_manual_examples(executable: Path, rom: Path) -> None:
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=30,
+        timeout=45,
+        check=False,
     )
     require(result.returncode == 0, f"Lua examples failed: {result.stderr}")
     require("EXAMPLES_OK" in result.stdout.splitlines(), "Lua examples stopped early")
+    count = sum(map(len, examples.values()))
+    print(f"Lua manual: {count} English and Chinese listings, {len(examples)} distinct examples")
+
+
+def verify_sh3(executable: Path, rom: Path) -> None:
+    """The same SH3 loop can run on a classic, Slim and second generation board."""
+    sh3 = bytearray(rom.read_bytes())
+    sh3[0x100:0x10C] = bytes.fromhex("ffffff82ffffffecfffffec0")
+    board = rom.with_name("sh3.bin")
+    board.write_bytes(sh3)
+    for profile, series, slim in [
+        ("fx-sh3-boot-experimental", "G", False),
+        ("fx-sh3-slim-experimental", "G", True),
+        ("fx-sh3-gii-experimental", "GII", False),
+    ]:
+        script = rom.with_name("board.lua")
+        script.write_text(
+            f"""assert(calc.model=="{profile}" and calc.rom.series=="{series}")
+assert(calc.cpu.architecture=="sh3" and calc.cpu.frequency==14745600)
+assert(calc.keyboard.hasKey("LIGHT")=={str(slim).lower()})
+assert(calc.keyboard.hasKey("HELP")=={str(slim).lower()})
+assert(calc.keyboard.tapCycles("EXE")==6*(calc.cpu.frequency//33))
+for _,k in ipairs(calc.keyboard.keys()) do assert(calc.keyboard.hasKey(k)) end
+assert(calc.memory.byteOrder=="big" and calc.memory.read16(calc.cpu.pc)==0xe002)
+local image=calc.screen.capture()
+assert(#image.data==image.stride*image.height)
+print("PROFILE_OK")
+""",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [str(executable), str(board), "--model", profile, "--lua", str(script)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        require(
+            result.returncode == 0 and "PROFILE_OK" in result.stdout.splitlines(),
+            f"{profile}: {result.stderr}",
+        )
 
 
 def main() -> None:
@@ -160,6 +221,7 @@ def main() -> None:
         image[0x10000:0x10008] = b"CASIOWIN"
         rom.write_bytes(image)
         verify_manual_examples(executable, rom)
+        verify_sh3(executable, rom)
         inspection = subprocess.run(
             [str(executable), "--identify", str(rom)],
             capture_output=True,
@@ -214,12 +276,21 @@ def main() -> None:
         fd[0x22FF18:0x22FF20] = b"CASIOABS"
         fd[0x22FFF8:0x22FFFC] = sum(fd[0x10000:0x22FFF8]).to_bytes(4, "big")
         require(inspect_variant(fd)["observed_board_code"] == "fx-FD10 Pro", "FD10 OS layout")
-        subprocess.run(
+        fd_run = subprocess.run(
             [str(executable), str(directory / "unnamed.bin"), "--stdio"],
-            input="down PROG\nrelease-all\ndown ANS\nrelease-all\ndown DMS\nrelease-all\ndown SIDE_EXE\nrelease-all\nwait 1000\n",
+            input="device\npress PROG\nrelease-all\npress ANS\nrelease-all\npress DMS\nrelease-all\npress SIDE_EXE\nrelease-all\nwait 1000\n",
             text=True,
             capture_output=True,
             check=True,
+        )
+        fd_device = record(fd_run.stdout.splitlines()[0])
+        fd_keys = fd_device["keys"]
+        require(
+            fd_device["model"] == "fx-fd10-pro"
+            and isinstance(fd_keys, list)
+            and "SIDE_EXE" in fd_keys
+            and "EXP" not in fd_keys,
+            "FD10 keyboard is distinct from GII",
         )
         prefix = fd[:0x260000]
         prefix[0x300:0x305] = b"\xb787A\xff"

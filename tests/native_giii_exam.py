@@ -29,7 +29,7 @@ def run(cli: Path, rom: Path, directory: Path) -> None:
     replay.append("left basic-scalars")
     keys("SHIFT", "AC/ON")
     wait(65)
-    replay.extend(("left status", "left down COS", "left down 7", "left down AC/ON"))
+    replay.extend(("left status", "left press COS", "left press 7", "left press AC/ON"))
     # Keep the chord held through the second keyboard scan after wake.
     wait(40)
     replay.append("left release-all")

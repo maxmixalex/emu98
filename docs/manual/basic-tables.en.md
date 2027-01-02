@@ -1,4 +1,4 @@
-# 3. Storing and plotting a series
+# 6. Storing and plotting a series
 
 To find the reading farthest from the mean, you need to inspect the readings again after computing their mean. Store them in a list and the program can retrieve each one by number.
 
@@ -37,3 +37,9 @@ F-Line 1,20,5,20
 ```
 
 The last statement draws a horizontal line through the mean. For another sample, adjust the viewing window and substitute the new mean for 20. To specify positions directly by screen row and column, see [Graphics](basic-12-graphics.en.md).
+
+## Choosing units for the two axes
+
+The horizontal axis counts observations and the vertical axis measures length. The viewing window maps the point `(2,23)` to a screen position. The first three arguments of `ViewWindow` give the lower bound, upper bound and scale interval of the horizontal axis. The last three do the same for the vertical axis. Changing a scale interval changes the ticks, without extending the visible range.
+
+Change the upper bound from 25 to 22. The line now meets the edge of the display, but `List 1[2]` is still 23. Restore the window and draw again without entering the readings a second time.

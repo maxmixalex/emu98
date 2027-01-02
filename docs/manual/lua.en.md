@@ -13,3 +13,5 @@ Emu98 uses Lua 5.4 to control an emulated calculator. Scripts can enter keystrok
 - [Calculator API reference](lua-state.en.md)　Model, registers, memory and screen
 
 - [Execution environment](lua-runtime.en.md)　Sessions, timing and limits
+
+- [Lua 5.4 Reference Manual](lua-54.en.md)  Language rules and standard libraries

@@ -1,3 +1,5 @@
+#include "workbench.hpp"
+#include <QStandardItemModel>
 #include "desktop_shell.hpp"
 #include <QMap>
 #include "resource_library.hpp"
@@ -433,7 +435,9 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     const bool giii = profile.id == giii_sh4a_research.id;
     auto* hardware = new QGroupBox(ui("Hardware"), &dialog);
     auto* firmware = new QGroupBox(ui("Firmware"), &dialog);
-    auto* form = new QFormLayout(hardware);
+    auto* side = new QHBoxLayout(hardware);
+    auto* form = new QFormLayout;
+    side->addLayout(form, 1);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setContentsMargins(10, 10, 10, 10);
     form->setHorizontalSpacing(20);
@@ -473,6 +477,14 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     field(ui("RAM capacity"), display_size(profile.ram_bytes), "rom-ram-size");
     field(ui("Model clock"),
           QStringLiteral("%1 MHz").arg(double(profile.model_ips) / 1e6, 0, 'f', 4), "rom-clock");
+    auto* photo = new QLabel(hardware);
+    photo->setObjectName("rom-suggested-image");
+    photo->setToolTip(skin_title(load_skin(match.path).name));
+    const auto bounds = QSize(142, 224);
+    auto image = machine_thumbnail(match.path, bounds * dialog.devicePixelRatioF());
+    image.setDevicePixelRatio(dialog.devicePixelRatioF());
+    photo->setPixmap(image);
+    side->addWidget(photo, 0, Qt::AlignCenter);
     layout->addWidget(hardware);
     form = new QFormLayout(firmware);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -611,17 +623,44 @@ void show_about(QWidget* parent) {
         {"LICENSE", "Emu98 (GNU GPL v3)"},
         {"Cahute-CeCILL-2.1.txt", "Cahute (CeCILL 2.1)"},
         {"Catppuccin.txt", "Catppuccin (MIT)"},
+        {"Lua.txt", "Lua (MIT)"},
+        {"EmmyLua.txt", "EmmyLua (MIT)"},
         {"Pygments.txt", "Pygments (BSD 2-Clause)"},
         {"Python-Documentation.txt", "Python documentation (PSF 2)"},
         {"RosePine.txt", "Rosé Pine (MIT)"},
         {"Qt-LGPL-3.0.txt", "Qt (GNU LGPL v3)"},
         {"libusb-COPYING.txt", "libusb (GNU LGPL v2.1)"},
         {"ty-LICENSE.txt", "Astral ty (MIT)"}};
-    const auto entries = QDir(":/licenses").entryList(QDir::Files, QDir::Name | QDir::IgnoreCase);
-    files->addItem(labels.value("LICENSE"), "LICENSE");
-    for (const auto& name : entries)
-        if (name != "LICENSE")
+    auto entries = QDir(":/licenses").entryList(QDir::Files, QDir::Name | QDir::IgnoreCase);
+    const auto add = [&](const QString& name) {
+        if (entries.removeAll(name))
             files->addItem(labels.value(name, QFileInfo(name).completeBaseName()), name);
+    };
+    add("LICENSE");
+    add("Qt-LGPL-3.0.txt");
+    const auto group = [&](const QString& group_title, const QStringList& names) {
+        if (!std::ranges::any_of(names,
+                                 [&](const QString& name) { return entries.contains(name); }))
+            return;
+        auto* label_item = new QStandardItem(group_title);
+        auto group_font = files->font();
+        group_font.setBold(true);
+        label_item->setFont(group_font);
+        label_item->setFlags(Qt::NoItemFlags);
+        static_cast<QStandardItemModel*>(files->model())->appendRow(label_item);
+        for (const auto& name : names)
+            add(name);
+    };
+    group(ui("Editor"),
+          {"EmmyLua.txt", "Pygments.txt", "ty-LICENSE.txt", "Catppuccin.txt", "RosePine.txt"});
+    group(ui("Lua scripts"), {"Lua.txt"});
+    group(ui("Storage and connection"), {"Cahute-CeCILL-2.1.txt", "libusb-COPYING.txt"});
+    group(ui("User manual"), {"Python-Documentation.txt"});
+    const auto other = entries;
+    for (const auto& name : other)
+        add(name);
+    files->setMaxVisibleItems(files->count());
+    files->setMinimumContentsLength(28);
     auto* bottom = new QHBoxLayout;
     auto* details = new QPushButton(&dialog);
     details->setAutoDefault(false);

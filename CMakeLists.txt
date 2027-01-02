@@ -131,7 +131,7 @@ if(EMU98_QT)
       list(APPEND EMU98_MANUAL_PAGES "${EMU98_ASSETS}/${stem}.html")
     endforeach()
     add_custom_command(OUTPUT "${EMU98_ASSETS}/manual.qch" "${EMU98_ASSETS}/emu98.ico"
-      BYPRODUCTS ${EMU98_MANUAL_PAGES} "${EMU98_ASSETS}/manual.qhp" "${EMU98_ASSETS}/manual.toc"
+      BYPRODUCTS ${EMU98_MANUAL_PAGES} "${EMU98_ASSETS}/manual.qhp" "${EMU98_ASSETS}/manual.toc" "${EMU98_ASSETS}/manual.en.json" "${EMU98_ASSETS}/manual.zh_CN.json"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "$<TARGET_FILE:emu98-desktop-assets>"
               "${PROJECT_SOURCE_DIR}/docs/manual" "${EMU98_ICON_DIR}" "${EMU98_ASSETS}"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "${EMU98_QHELPGENERATOR}"
@@ -178,11 +178,11 @@ if(EMU98_QT)
     string(TIMESTAMP EMU98_BUILD_DATE "%Y-%m-%d %H:%M UTC" UTC)
     target_compile_definitions(${EMU98_UI} PRIVATE EMU98_BUILD_COMMIT="${EMU98_BUILD_COMMIT}"
       EMU98_BUILD_DATE="${EMU98_BUILD_DATE}")
-    set_target_properties(${EMU98_UI} PROPERTIES AUTORCC ON)
+    set_target_properties(${EMU98_UI} PROPERTIES AUTORCC ON AUTOMOC ON)
     target_link_libraries(${EMU98_UI} PRIVATE emu98_core Qt6::Widgets Qt6::Svg Qt6::Help)
     add_custom_target(emu98-data
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:emu98-qt>/data"
-      COMMAND ${CMAKE_COMMAND} -E copy_directory "${EMU98_VECTOR_SKIN_DIR}" "$<TARGET_FILE_DIR:emu98-qt>/data/skins"
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "${EMU98_VECTOR_SKIN_DIR}" "$<TARGET_FILE_DIR:emu98-qt>/data/skin"
       COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:emu98-qt>/resources"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${EMU98_ASSETS}/manual.qch" "$<TARGET_FILE_DIR:emu98-qt>/resources/manual.qch"
       DEPENDS "${EMU98_ASSETS}/manual.qch" "${EMU98_ASSETS}/emu98.ico")
@@ -190,7 +190,7 @@ if(EMU98_QT)
     install(TARGETS emu98-qt RUNTIME DESTINATION .)
     install(FILES "${EMU98_ASSETS}/manual.qch" DESTINATION resources)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/data" DESTINATION .)
-    install(DIRECTORY "${EMU98_VECTOR_SKIN_DIR}/" DESTINATION data/skins)
+    install(DIRECTORY "${EMU98_VECTOR_SKIN_DIR}/" DESTINATION data/skin)
     # MSVC /W4 catches shadowing; catch it in the other desktop builds too.
     if(NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
       target_compile_options(${EMU98_UI} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wshadow>)
@@ -303,6 +303,7 @@ if(BUILD_TESTING)
   add_executable(emu98-program-source-tests tests/program_source.cpp)
   target_link_libraries(emu98-program-source-tests PRIVATE emu98_core)
   add_test(NAME program-source COMMAND emu98-program-source-tests)
+  add_test(NAME manual-basic COMMAND emu98-program-source-tests --manual "${PROJECT_SOURCE_DIR}/docs/manual")
   add_executable(emu98-native-python-tests tests/native_python.cpp)
   target_link_libraries(emu98-native-python-tests PRIVATE emu98_core)
   add_executable(emu98-native-program-launch-tests tests/native_program_launch.cpp)

@@ -9,6 +9,18 @@
 namespace emu98 {
 // Stable identities are independent of filenames, product labels and OS versions.
 enum class CpuArchitecture : std::uint8_t { sh4a, sh3 };
+enum class PixelFormat : std::uint8_t { mono1_msb };
+struct DisplayLayout {
+    unsigned width = 128, height = 64, stride = 16;
+    PixelFormat format = PixelFormat::mono1_msb;
+    constexpr std::string_view format_name() const noexcept {
+        switch (format) {
+        case PixelFormat::mono1_msb:
+            return "mono1-msb";
+        }
+        return "unknown";
+    }
+};
 struct MachineProfile {
     std::string_view id;
     std::uint32_t flash_bytes, ram_base, ram_bytes, sector_bytes, reset_pc;
@@ -25,6 +37,16 @@ struct MachineProfile {
     // the control on boards without a known battery sense circuit.
     std::uint8_t battery_channel = 0;
     std::uint16_t battery_adc = 0;
+    DisplayLayout display{};
+    bool big_endian = true;
+    unsigned keyboard_hz = 33, tap_scans = 3, gap_scans = 3;
+    std::string_view series = "GII";
+    constexpr std::uint64_t scan_period() const noexcept {
+        return model_ips / keyboard_hz;
+    }
+    constexpr std::uint64_t tap_cycles() const noexcept {
+        return scan_period() * (tap_scans + gap_scans);
+    }
 };
 inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          0x400000,
@@ -46,29 +68,34 @@ inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          2,
                                          567};
 // Explicit boot-research model; it is not a qualified desktop machine.
-inline constexpr MachineProfile fx_sh3_boot{"fx-sh3-boot-experimental",
-                                            0x400000,
-                                            0x08000000,
-                                            0x80000,
-                                            0x10000,
-                                            0xa0000000,
-                                            14'745'600,
-                                            CpuArchitecture::sh3,
-                                            "SH7337",
-                                            0x10000,
-                                            0x10000,
-                                            0x4000,
-                                            0,
-                                            0,
-                                            0,
-                                            0x8c,
-                                            true,
-                                            2,
-                                            576};
+inline constexpr MachineProfile fx_sh3_boot = [] {
+    MachineProfile profile{"fx-sh3-boot-experimental",
+                           0x400000,
+                           0x08000000,
+                           0x80000,
+                           0x10000,
+                           0xa0000000,
+                           14'745'600,
+                           CpuArchitecture::sh3,
+                           "SH7337",
+                           0x10000,
+                           0x10000,
+                           0x4000,
+                           0,
+                           0,
+                           0,
+                           0x8c,
+                           true,
+                           2,
+                           576};
+    profile.series = "G";
+    return profile;
+}();
 inline constexpr MachineProfile fx_sh3_gii_boot = [] {
     auto profile = fx_sh3_boot;
     profile.id = "fx-sh3-gii-experimental";
     profile.soc = "SH7355";
+    profile.series = "GII";
     profile.port_e_inputs = 0x0c;
     return profile;
 }();
@@ -89,6 +116,7 @@ inline constexpr MachineProfile giii_sh4a_research = [] {
     auto profile = gii_sh4a;
     profile.id = "giii-sh4a-research";
     profile.soc = "SH7305 (GIII)";
+    profile.series = "GIII";
     profile.flash_bytes = 0x800000;
     profile.model_ips = 59'000'000;
     profile.port_q_inputs = 0;

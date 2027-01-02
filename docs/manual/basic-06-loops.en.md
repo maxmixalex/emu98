@@ -51,3 +51,20 @@ I²>50=>Break
 Next
 I◢
 ```
+
+## Nesting and state after a loop
+
+```basic
+0->N
+For 1->I To 3
+For 1->J To 4
+J>I=>Break
+N+1->N
+Next
+Next
+N◢
+```
+
+Every pass of the outer loop initializes J to 1 again. When I is 1, 2 and 3 the count N increases by 1, 2 and 3 respectively, giving 6. Each `Break` transfers directly to the statement following the inner `Next`. In this program that statement is the outer `Next`, which updates I.
+
+A loop variable shares storage with the ordinary variable of the same name. A program called from the body of a loop can therefore change I by using it as its own counter. Reserve distinct variables for active loops, including loops in subroutines.

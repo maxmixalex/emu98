@@ -1,71 +1,61 @@
 # Input and timing
 
-Key names are strings. For example, `"AC/ON"` denotes [[key:AC/ON]] and `"F1"` denotes [[key:F1]]. Invalid arguments raise Lua errors. The operations on this page return no values.
+The six functions below act on the selected calculator and return no values. Lua permits a single literal string or table constructor to stand alone as an argument, so `tap "EXE"` and `tap("EXE")` are equivalent. See [Keyboard](lua-keyboard.en.md) for key names and timing.
 
 ## tap
 
 `tap(key)`
 
-Press and release one key, advancing emulation to let the keyboard scanner observe it. An ordinary tap takes six scan periods, approximately 182 milliseconds. A single uppercase letter takes twelve periods. A subsequent `wait` adds time to that interval. Consecutive calls enter separate keystrokes.
-
-```lua
-tap "1"
-tap "0"
-```
+Send a complete contact and advance through both the pressed and released scans for the selected machine. The key has been released on return, although the application may still be drawing. On machines with alphabetic input, an uppercase letter can represent an ALPHA sequence, costing two taps. An unknown key raises an error.
 
 ## hold
 
-`hold(key, duration)` or `hold(keys, duration)`
+`hold(key, interval)` or `hold(keys, interval)`
 
-Press a key or a group of keys for the given duration and release them. The `keys` argument is an array of 1 to 64 names indexed consecutively from 1. The effect of a chord depends on the current calculator mode.
-
-```lua
-hold("RIGHT", "500ms")
-hold({"SHIFT", "LEFT"}, "200ms")
-```
-
-## down
-
-`down(key)`
-
-Press a key and leave it down. Pressing the same held key again raises an error. Use `wait` to control the duration and `up` to release individual keys. The following keys overlap for 100 milliseconds.
+Pass one physical key or a dense, one-based sequence of 1 to 64 distinct physical keys. Contacts start at the same virtual instant and end in reverse order after the given Duration. There is no extra release delay. A very short contact may fall between scans. If a key is invalid or already pressed, or if the wait fails, the function releases the contacts it established.
 
 ```lua
-down "SHIFT"
-wait(100)
-down "LEFT"
-wait(100)
-up "LEFT"
-up "SHIFT"
+local ms = duration.ms
+hold({"SHIFT", "LEFT"}, ms(200))
+wait(ms(100))
 ```
 
-## up
+## press
 
-`up(key)`
+`press(key)`
 
-Release a key held by the script. Releasing a key the script does not hold raises an error. This does not generate another tap. To let the calculator register the release before the next press, wait for a scan interval after calling it.
+Close a physical contact without advancing time. The key stays pressed until released, restarted or cleaned up on script exit. Pressing it twice raises an error. To stagger two contacts, advance time between them.
 
 ```lua
-down "RIGHT"
-wait "300ms"
-up "RIGHT"
-wait "100ms"
+local ms = duration.ms
+press "SHIFT"
+wait(ms(100))
+press "LEFT"
+wait(ms(100))
+release "LEFT"
+release "SHIFT"
 ```
+
+## release
+
+`release(key)`
+
+Release a physical key held by this script. No time passes. A missing matching press raises an error. To produce repeated input, allow a scan between contacts or use `tap`.
 
 ## wait
 
-`wait(duration)`
+`wait(interval)`
 
-Advance by a duration of emulated time. An integer denotes milliseconds. A string can contain whole milliseconds or seconds with up to three decimal places. The maximum interval is 600 seconds per call. `wait(1250)`, `wait "1250ms"` and `wait "1.25s"` are equivalent.
+Advance by a [Duration](lua-duration.en.md). Fractions of a cycle carry into later timed operations. A zero interval advances nothing. Elapsed time belongs to the simulated calculator. Wall time depends on host performance.
 
 ## run
 
 `run(cycles)`
 
-Advance the simulation by an integer cycle budget. Cycle counts differ from CPU instruction counts. To measure the actual advance, read `emu.cycles` before and after the call.
+Request an integer between zero and `2^63-1` cycles within the remaining budget. Execution returns at an instruction boundary and may slightly exceed the requested count. Measure the actual interval with `emu.cycles`. If a breakpoint interrupts the advance, the call raises an error after the instructions already executed.
 
 ```lua
-local t = emu.cycles
+local start = emu.cycles
 run(1000)
-print(emu.cycles - t)
+assert(emu.cycles - start >= 1000)
 ```

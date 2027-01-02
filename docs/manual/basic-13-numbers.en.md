@@ -266,20 +266,20 @@ Deg:tan 45◢
 
 `n P r`　Permutation operator　fx-9860GII / fx-9860GIII
 
-Return the number of ordered selections of r distinct objects from n, without replacement. Supply integers satisfying 0 <= r <= n with n below 10 to the power 10. The result must be below 10 to the power 100. Five people can fill two distinct roles in 20 ways. `\x{88}` encodes the permutation operator.
+Return the number of ordered selections of r distinct objects from n, without replacement. Supply integers satisfying 0 <= r <= n with n below 10 to the power 10. The result must be below 10 to the power 100. Five people can fill two distinct roles in 20 ways.
 
 ```basic
-5\x{88}2◢
+5nPr2◢
 ```
 
 ## nCr
 
 `n C r`　Combination operator　fx-9860GII / fx-9860GIII
 
-Return the number of unordered selections of r distinct objects from n. Supply integers satisfying 0 <= r <= n with n below 10 to the power 10. The result must be below 10 to the power 100. A pair can be chosen from five people in 10 ways. `\x{98}` encodes the combination operator.
+Return the number of unordered selections of r distinct objects from n. Supply integers satisfying 0 <= r <= n with n below 10 to the power 10. The result must be below 10 to the power 100. A pair can be chosen from five people in 10 ways.
 
 ```basic
-5\x{98}2◢
+5nCr2◢
 ```
 
 ## EngOn

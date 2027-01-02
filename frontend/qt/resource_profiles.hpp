@@ -6,13 +6,12 @@ class QWidget;
 class QFormLayout;
 class QPushButton;
 class QHBoxLayout;
-class QCheckBox;
 namespace emu98::desktop {
 // Validate first and keep personal resources separate from the installed defaults.
 QString import_profile(const QString& path, bool editor);
 QString keyboard_layout_title(const QString& layout);
 QPushButton* manager_button(QWidget* parent, const QString& name, const QString& title);
-QHBoxLayout* managed_choice(QComboBox* choice, QPushButton* manager, QCheckBox* option = nullptr);
+QHBoxLayout* managed_choice(QComboBox* choice, QPushButton* manager);
 // One draft per Preferences dialog, shared by all keyboard layouts.
 class HotkeyDraft {
     struct Data;

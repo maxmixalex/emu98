@@ -76,22 +76,22 @@ def verify_windows(windows: Path) -> None:
         "resources/manual.qch",
         "resources/rom-dumper/E98DUMP-NATIVE.G1A",
         "resources/rom-dumper/E98DUMP.G1A",
-        "data/layouts/01-calculator.e98layout",
+        "data/layout/01-calculator.e98layout",
         "data/editor/01-light.e98editor",
         "data/editor/02-dark.e98editor",
         "data/editor/03-paper.e98editor",
         "data/hotkey/fx-9860.e98hotkey",
         "data/hotkey/fx-9860-slim.e98hotkey",
         "data/hotkey/fx-fd10.e98hotkey",
-        "data/lcds/01-classic-green.e98lcd",
-        "data/skins/fx9860gii.e98skin",
+        "data/lcd/01-classic-green.e98lcd",
+        "data/skin/fx9860gii.e98skin",
         "data/script/01-examination.lua",
         "LICENSE",
     ):
         require((windows / name).is_file(), f"Missing Windows package file: {name}")
     require(
         {p.name for p in (windows / "data").iterdir()}
-        == {"layouts", "lcds", "skins", "script", "editor", "hotkey"},
+        == {"layout", "lcd", "skin", "script", "editor", "hotkey"},
         "Unexpected data directory entry",
     )
     require(

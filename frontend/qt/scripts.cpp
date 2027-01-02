@@ -1,3 +1,5 @@
+#include <QApplication>
+#include <QActionGroup>
 #include "validated_input.hpp"
 #include "desktop_shell.hpp"
 #include "editor_tools.hpp"
@@ -11,6 +13,7 @@
 #include "lua_editor.hpp"
 #include "emu98/automation.hpp"
 #include <QScreen>
+#include <QStackedWidget>
 #include <QDockWidget>
 #include <QComboBox>
 #include <QJsonArray>
@@ -33,7 +36,7 @@
 #include <QStyledItemDelegate>
 #include <QMouseEvent>
 #include <QScrollBar>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QStyle>
 #include <QPlainTextEdit>
 #include <QPainter>
@@ -61,12 +64,14 @@ QIcon script_icon(const QPalette& palette, bool record = false) {
         painter.setBrush(QColor(211, 54, 61));
         painter.drawEllipse(2, 2, 12, 12);
     } else {
-        painter.setPen(palette.color(QPalette::WindowText));
-        painter.drawRoundedRect(QRectF(0.5, 2.5, 15, 11), 2, 2);
-        for (int row : {5, 8})
-            for (int x : {3, 6, 9, 12})
-                painter.drawLine(x, row, x + 1, row);
-        painter.drawLine(4, 11, 12, 11);
+        const auto blue = palette.color(QPalette::Window).lightness() < 128 ? QColor(105, 162, 255)
+                                                                            : QColor(0, 0, 128);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(blue);
+        painter.drawEllipse(QRectF(0, 2, 14, 14));
+        painter.drawEllipse(QRectF(12, 0, 4, 4));
+        painter.setBrush(palette.color(QPalette::Window));
+        painter.drawEllipse(QRectF(8, 4, 3.5, 3.5));
     }
     return QIcon(image);
 }
@@ -90,15 +95,29 @@ QString script_title(const QString& path) {
         return ui("RESET ALL");
     return QFileInfo(path).completeBaseName();
 }
+class ScriptList final : public QListWidget {
+  public:
+    using QListWidget::QListWidget;
+
+  protected:
+    void changeEvent(QEvent* event) override {
+        QListWidget::changeEvent(event);
+        if (event->type() != QEvent::LanguageChange)
+            return;
+        for (int i = 0; i < count(); ++i) {
+            auto* row = item(i);
+            const auto path = row->data(Qt::UserRole).toString();
+            if (path.isEmpty())
+                row->setText(i == 0 ? ui("Built-in") : ui("User"));
+            else if (path.startsWith("data:built-in/"))
+                row->setText(script_title(path));
+        }
+    }
+};
 } // namespace
 
 void CalculatorWindow::update_activity() {
     const bool recording_gif = gif_.has_value();
-    if (record_indicator_) {
-        record_indicator_->setVisible(recording_keys_);
-        gif_indicator_->setVisible(recording_gif);
-        recording_space_->setVisible((recording_keys_ || recording_gif));
-    }
     set_taskbar_busy(*this, recording_keys_ || recording_gif || script_running());
     QStringList parts;
     if (recording_keys_)
@@ -119,60 +138,32 @@ struct CalculatorWindow::ScriptPanel {
     QDockWidget* dock = nullptr;
     CodeEditor* source = nullptr;
     QPlainTextEdit* output = nullptr;
-    QComboBox* mode = nullptr;
-    QPushButton *run = nullptr, *pause = nullptr, *stop = nullptr;
+    QToolButton *run = nullptr, *record = nullptr;
+    QPushButton *pause = nullptr, *stop = nullptr;
     QLabel *status = nullptr, *line = nullptr;
     std::shared_ptr<ScriptControl> control;
     std::future<ScriptResult> future;
     bool resume = false, isolated = false;
     unsigned current_line = 0;
-    QString path;
+    QString path, saved_source;
+    QTimer* preview = nullptr;
     void controls(bool busy) {
-        mode->setEnabled(!busy);
+        record->setEnabled(!busy);
         run->setEnabled(!busy && !source->document()->isEmpty());
         pause->setEnabled(busy);
         stop->setEnabled(busy);
-        pause->setText(ui("Pause"));
+        caption(pause, "Pause");
     }
 };
 void CalculatorWindow::build_script_menu(QMenu* menu) {
-    auto* toolbar = findChild<QToolBar*>(QStringLiteral("emulation-toolbar"));
-    auto* space = new QWidget(toolbar);
-    space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    recording_space_ = toolbar->addWidget(space);
-    recording_space_->setVisible(false);
-    const auto indicator = [this, toolbar](const QString& id, const QString& name,
-                                           const QString& tip, auto action) {
-        auto* button = new QToolButton(toolbar);
-        button->setObjectName(id);
-        button->setText(name);
-        button->setIcon(script_icon(palette(), true));
-        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        button->setToolTip(tip);
-        button->setAccessibleName(tip);
-        button->setFocusPolicy(Qt::NoFocus);
-        button->setAutoRaise(true);
-        connect(button, &QToolButton::clicked, this, action);
-        auto* item = toolbar->addWidget(button);
-        item->setVisible(false);
-        return item;
-    };
-    record_indicator_ = indicator(QStringLiteral("script-record-stop"), ui("Recording keys"),
-                                  ui("Stop and save script…"), [this] {
-                                      if (recording_keys_)
-                                          toggle_record_keys();
-                                  });
-    gif_indicator_ = indicator(QStringLiteral("gif-record-stop"), ui("Recording GIF"),
-                               ui("Stop GIF recording"), [this] {
-                                   if (gif_)
-                                       stop_gif();
-                               });
     menu->setObjectName(QStringLiteral("script-menu"));
     menu->setIcon(script_icon(palette()));
     auto* divider = menu->addSeparator();
-    record_keys_ = menu->addAction(ui("Record keys"), this, [this] { toggle_record_keys(); });
+    record_keys_ = menu->addAction(ui("Record keyboard macro as script"), this,
+                                   [this] { toggle_record_keys(); });
     record_keys_->setObjectName(QStringLiteral("record-script"));
-    auto* manage = menu->addAction(ui("Manage Lua scripts…"), this, [this] { manage_scripts(); });
+    auto* manage = caption(menu->addAction(QString{}, this, [this] { manage_scripts(); }),
+                           "Manage Lua scripts…");
     manage->setObjectName(QStringLiteral("manage-scripts"));
     connect(menu, &QMenu::aboutToShow, this, [this, menu, divider] {
         const bool available = observation().loaded && !storage_dialog_active_ && !import_future_ &&
@@ -186,7 +177,7 @@ void CalculatorWindow::build_script_menu(QMenu* menu) {
         const auto files = builtins(observation().profile.architecture) + resource_files(category);
         const auto icon = style()->standardIcon(QStyle::SP_MediaPlay);
         QStringList valid;
-        const auto recent_paths = QSettings().value(recent_key).toStringList();
+        const auto recent_paths = AppSettings().value(recent_key).toStringList();
         for (const auto& path : recent_paths) {
             if (!files.contains(path))
                 continue;
@@ -197,21 +188,21 @@ void CalculatorWindow::build_script_menu(QMenu* menu) {
                 auto* recent = new QAction(
                     icon, script_title(path).replace(QLatin1Char('&'), QStringLiteral("&&")), menu);
                 recent->setEnabled(available && !recording_keys_ && !script_running());
-                connect(recent, &QAction::triggered, this, [this, path] {
-                    execute_script(path, {}, scripts_->mode->currentIndex() == 1);
-                });
+                connect(recent, &QAction::triggered, this,
+                        [this, path] { execute_script(path, {}, scripts_->isolated); });
                 menu->insertAction(divider, recent);
             } catch (const std::exception&) {
                 continue;
             }
         }
         if (valid != recent_paths)
-            QSettings().setValue(recent_key, valid);
+            AppSettings().setValue(recent_key, valid);
         divider->setVisible(menu->actions().front() != divider);
         record_keys_->setIcon(recording_keys_ ? style()->standardIcon(QStyle::SP_DialogSaveButton)
                                               : script_icon(palette(), true));
         record_keys_->setEnabled(recording_keys_ || (available && !script_running()));
-        record_keys_->setText(recording_keys_ ? ui("Stop and save script…") : ui("Record keys"));
+        record_keys_->setText(recording_keys_ ? ui("Stop and save script…")
+                                              : ui("Record keyboard macro as script"));
     });
 }
 void CalculatorWindow::record_key(const std::string& key, bool down) {
@@ -236,16 +227,16 @@ void CalculatorWindow::record_key(const std::string& key, bool down) {
                            ? 0
                            : (now - last_event_cycle_) / (state.profile.model_ips / 1000);
     recording_.push_back({delay, key, down});
-    if (auto* button = findChild<QToolButton*>("script-record-stop")) {
-        const auto key_text = QString::fromStdString(key);
-        const bool short_press = !down && recording_.size() >= 2 &&
-                                 recording_[recording_.size() - 2].down &&
-                                 recording_[recording_.size() - 2].key == key && delay <= 200;
-        button->setText(down          ? ui("Press %1").arg(key_text)
-                        : short_press ? ui("Tap %1").arg(key_text)
-                                      : ui("Release %1").arg(key_text));
-        button->setToolTip(ui("Stop and save script…") + QStringLiteral("  ") + button->text());
-    }
+    const auto key_text = QString::fromStdString(key);
+    const bool short_press = !down && recording_.size() >= 2 &&
+                             recording_[recording_.size() - 2].down &&
+                             recording_[recording_.size() - 2].key == key && delay <= 200;
+    scripts_->status->setText(down          ? ui("Press %1").arg(key_text)
+                              : short_press ? ui("Tap %1").arg(key_text)
+                                            : ui("Release %1").arg(key_text));
+    scripts_->line->setText(QString::number(qulonglong(recording_.size())));
+    if (!scripts_->preview->isActive())
+        scripts_->preview->start();
     last_event_cycle_ = now;
     if (recording_.size() == max_events - 128)
         note(ui("%1 events remaining.").arg(128));
@@ -261,37 +252,56 @@ QString quoted_key(const std::string& key) {
         QJsonDocument(QJsonArray{QString::fromStdString(key)}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(json.mid(1, json.size() - 2));
 }
-QString recorded_source(const auto& events) {
+QString recorded_source(const auto& events, u64 tap_ms) {
     QString source;
     u64 skip = 0;
     for (std::size_t i = 0; i < events.size(); ++i) {
         const auto& e = events[i];
         auto gap = e.delay_ms > skip ? e.delay_ms - skip : 0;
         skip = 0;
-        while (gap) {
-            const auto part = std::min<u64>(gap, 600000);
-            source += "wait(" + QString::number(qulonglong(part)) + ")\n";
-            gap -= part;
-        }
+        if (gap)
+            source += "wait(duration.ms(" + QString::number(qulonglong(gap)) + "))\n";
         auto key = quoted_key(e.key);
         if (e.down && i + 1 < events.size() && !events[i + 1].down && events[i + 1].key == e.key) {
             const auto ms = events[++i].delay_ms;
             if (ms <= 200) {
                 source += "tap " + key + "\n";
-                skip = ms < 182 ? 182 - ms : 0;
-            } else if (ms <= 600000)
-                source += "hold(" + key + ", " + QString::number(qulonglong(ms)) + ")\n";
-            else {
-                --i;
-                source += "down " + key + "\n";
-            }
+                skip = ms < tap_ms ? tap_ms - ms : 0;
+            } else
+                source +=
+                    "hold(" + key + ", duration.ms(" + QString::number(qulonglong(ms)) + "))\n";
         } else
-            source += (e.down ? "down " : "up ") + key + "\n";
+            source += (e.down ? "press " : "release ") + key + "\n";
     }
     return source;
 }
 } // namespace
+void CalculatorWindow::show_recording_dock(QDockWidget* dock) {
+    if (dock->isHidden()) {
+        const int column = dock == gif_dock_ ? 310 : 440;
+        const int base = width() - centralWidget()->width() + 400;
+        if (!isMaximized() && !isFullScreen()) {
+            const auto area = screen()->availableGeometry();
+            const int frame = frameGeometry().width() - width();
+            const auto target = std::min(area.width() - frame, base + column);
+            if (width() < target) {
+                resize(target, height());
+                if (frameGeometry().right() > area.right())
+                    move(std::max(area.left(), area.right() + 1 - frameGeometry().width()), y());
+            }
+        }
+        dock->setFloating(false);
+        addDockWidget(Qt::RightDockWidgetArea, dock);
+        dock->show();
+        resizeDocks({dock},
+                    {std::max(dock->minimumSizeHint().width(), std::min(column, width() - 320))},
+                    Qt::Horizontal);
+    }
+    dock->raise();
+}
 void CalculatorWindow::toggle_record_keys() {
+    if (script_running())
+        return;
     release_inputs();
     if (!recording_keys_) {
         if (!observation().loaded || serial_connected() || import_future_ || storage_dialog_active_)
@@ -301,10 +311,18 @@ void CalculatorWindow::toggle_record_keys() {
         if (!observation().running)
             set_running(true);
         recording_keys_ = true;
-        if (auto* button = findChild<QToolButton*>("script-record-stop")) {
-            button->setText(ui("Recording keys"));
-            button->setToolTip(ui("Stop and save script…"));
-        }
+        auto& panel = *scripts_;
+        panel.status->setText(ui("Recording keys"));
+        panel.line->clear();
+        panel.run->setEnabled(false);
+        panel.record->setIcon(editor_icon(palette(), ToolIcon::stop));
+        hint(panel.record, "Stop and save script…");
+        panel.output->clear();
+        panel.saved_source = panel.source->toPlainText();
+        panel.source->set_preview_text({});
+        panel.source->setToolTip({});
+        panel.output->hide();
+        show_recording_dock(panel.dock);
         update_activity();
         note(ui("Recording keys…"));
         return;
@@ -317,12 +335,27 @@ bool CalculatorWindow::finish_recording(bool leaving) {
         return true;
     const auto finish = [this] {
         recording_keys_ = false;
+        scripts_->preview->stop();
+        scripts_->source->set_preview_text(scripts_->saved_source);
+        scripts_->saved_source.clear();
+        scripts_->source->setToolTip(scripts_->path.isEmpty() ? QString{}
+                                                              : resource_path(scripts_->path));
+        scripts_->output->show();
+        scripts_->record->setIcon(script_icon(palette(), true));
+        hint(scripts_->record, "Record keyboard macro as script");
+        scripts_->controls(false);
+        scripts_->status->clear();
+        scripts_->line->clear();
         update_activity();
         recording_full_ = false;
         recording_.clear();
         return true;
     };
-    const auto bytes = recorded_source(recording_).toUtf8();
+    const auto profile = observation().profile;
+    const auto bytes =
+        recorded_source(recording_,
+                        (profile.tap_cycles() * 1000 + profile.model_ips - 1) / profile.model_ips)
+            .toUtf8();
     if (bytes.isEmpty()) {
         if (!leaving)
             note(ui("No keys recorded."));
@@ -358,6 +391,9 @@ bool CalculatorWindow::finish_recording(bool leaving) {
             const auto path = new_resource_path(category, name);
             write_resource(path, bytes);
             last_script_ = path;
+            scripts_->path = path;
+            scripts_->saved_source = QString::fromUtf8(bytes);
+            scripts_->current_line = 0;
             note(ui("Script saved."));
             return finish();
         } catch (const std::exception& e) {
@@ -436,17 +472,44 @@ namespace {
 CodeEditor* script_view(QWidget* parent, const char* name) {
     auto* view = new CodeEditor(parent);
     view->setObjectName(QString::fromLatin1(name));
-    view->configure(lua::editor_language());
+    auto language = lua::editor_language();
+    language.preview_color = [](Ink role) { return ink(role, "lua"); };
+    view->configure(std::move(language));
     view->setReadOnly(true);
     view->set_word_wrap(true);
     new lua::Highlighter(view);
     return view;
 }
-QComboBox* session_choice(QWidget* parent) {
-    auto* choice = new QComboBox(parent);
-    choice->setObjectName("script-session");
-    choice->addItems({ui("Current session"), ui("Isolated session")});
-    return choice;
+QToolButton* execution_button(QWidget* parent, bool isolated) {
+    auto* run = new QToolButton(parent);
+    run->setObjectName("script-execute");
+    caption(run, "Execute");
+    run->setIcon(editor_icon(parent->palette(), ToolIcon::run));
+    run->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    run->setPopupMode(QToolButton::MenuButtonPopup);
+    auto* menu = new QMenu(run);
+    auto* group = new QActionGroup(menu);
+    run->setMenu(menu);
+    const auto option = [run, menu, group, isolated](bool copy) {
+        auto* action = caption(menu->addAction(QString{}),
+                               copy ? "Run in isolated session" : "Run in current session");
+        action->setObjectName(copy ? "script-isolated" : "script-current");
+        action->setActionGroup(group);
+        action->setCheckable(true);
+        action->setChecked(copy == isolated);
+        if (action->isChecked())
+            run->setToolTip(action->text());
+        QObject::connect(action, &QAction::triggered, run, [run, action] {
+            run->setToolTip(action->text());
+            run->click();
+        });
+    };
+    option(false);
+    option(true);
+    return run;
+}
+bool use_copy(QToolButton* run) {
+    return run->findChild<QAction*>("script-isolated")->isChecked();
 }
 QString load_script_source(const QString& path) {
     const auto bytes = read_resource(path, script_size_limit);
@@ -465,31 +528,51 @@ void CalculatorWindow::build_script_panel(QDockWidget* dock) {
     scripts_ = std::make_shared<ScriptPanel>();
     auto& panel = *scripts_;
     panel.dock = dock;
-    dock->toggleViewAction()->setIcon(editor_icon(palette(), ToolIcon::run));
+
     auto* body = new QWidget(dock);
     auto* page = new QVBoxLayout(body);
     auto* row = new QHBoxLayout;
     page->addLayout(row);
     auto* manage = new QToolButton(body);
     manage->setIcon(editor_icon(palette(), ToolIcon::open));
-    manage->setToolTip(ui("Manage Lua scripts…"));
+    hint(manage, "Manage Lua scripts…");
     row->addWidget(manage);
     auto* create = new QToolButton(body);
     create->setIcon(editor_icon(palette(), ToolIcon::create));
     create->setObjectName("script-new");
-    create->setToolTip(ui("New…"));
+    hint(create, "New…");
     row->addWidget(create);
     auto* edit = new QToolButton(body);
     edit->setIcon(editor_icon(palette(), ToolIcon::program));
-    edit->setToolTip(ui("Editor"));
+    hint(edit, "Editor");
     row->addWidget(edit);
-    panel.mode = session_choice(body);
-    row->addWidget(panel.mode, 1);
+    row->addStretch();
+    panel.record = new QToolButton(body);
+    panel.record->setObjectName("script-record");
+    panel.record->setIcon(script_icon(palette(), true));
+    hint(panel.record, "Record keyboard macro as script");
+    for (auto* tool : {manage, create, edit, panel.record})
+        tool->setAutoRaise(true);
+    row->addWidget(panel.record);
+    connect(panel.record, &QToolButton::clicked, this, [this] { toggle_record_keys(); });
     auto* split = new QSplitter(Qt::Vertical, body);
     panel.source = script_view(split, "script-source");
+    panel.preview = new QTimer(body);
+    panel.preview->setSingleShot(true);
+    panel.preview->setInterval(100);
+    connect(panel.preview, &QTimer::timeout, body, [this] {
+        const auto profile = observation().profile;
+        const auto tap_ms =
+            (profile.tap_cycles() * 1000 + profile.model_ips - 1) / profile.model_ips;
+        scripts_->source->set_preview_text(recorded_source(recording_, tap_ms));
+        scripts_->source->moveCursor(QTextCursor::End);
+    });
     panel.output = new QPlainTextEdit(split);
     panel.output->setObjectName("script-output");
     panel.output->setReadOnly(true);
+    panel.output->setFont(panel.source->font());
+    placeholder(panel.output, "Output");
+    split->setChildrenCollapsible(false);
     split->addWidget(panel.source);
     split->addWidget(panel.output);
     split->setStretchFactor(0, 3);
@@ -503,27 +586,31 @@ void CalculatorWindow::build_script_panel(QDockWidget* dock) {
     state->addWidget(panel.line);
     page->addLayout(state);
     auto* controls = new QHBoxLayout;
-    panel.run = new QPushButton(editor_icon(palette(), ToolIcon::run), ui("Execute"), body);
-    panel.run->setObjectName("script-execute");
+    panel.run = execution_button(body, false);
     panel.pause = new QPushButton(style()->standardIcon(QStyle::SP_MediaPause), ui("Pause"), body);
+    caption(panel.pause, "Pause");
     panel.pause->setObjectName("script-pause");
     panel.stop = new QPushButton(editor_icon(palette(), ToolIcon::stop), ui("Stop"), body);
+    caption(panel.stop, "Stop");
     panel.stop->setObjectName("script-stop");
-    for (auto* b : {panel.run, panel.pause, panel.stop})
+    const int height = std::max(panel.run->sizeHint().height(), panel.stop->sizeHint().height());
+    panel.run->setFixedHeight(height);
+    controls->addWidget(panel.run);
+    for (auto* b : {panel.pause, panel.stop})
         controls->addWidget(b);
     page->addLayout(controls);
     panel.controls(false);
     connect(manage, &QToolButton::clicked, this, [this] { manage_scripts(); });
     connect(create, &QToolButton::clicked, this,
-            [this] { edit_script({}, {}, 1, scripts_->mode->currentIndex() == 1); });
+            [this] { edit_script({}, {}, 1, scripts_->isolated); });
     connect(edit, &QToolButton::clicked, this, [this] {
         auto& p = *scripts_;
-        edit_script(p.path, p.source->toPlainText(), int(std::max(1u, p.current_line)),
-                    p.mode->currentIndex() == 1);
+        edit_script(recording_keys_ ? QString{} : p.path, p.source->toPlainText(),
+                    recording_keys_ ? 1 : int(std::max(1u, p.current_line)), p.isolated);
     });
-    connect(panel.run, &QPushButton::clicked, this, [this] {
+    connect(panel.run, &QToolButton::clicked, this, [this] {
         const auto path = scripts_->path;
-        execute_script(path, scripts_->source->toPlainText(), scripts_->mode->currentIndex() == 1);
+        execute_script(path, scripts_->source->toPlainText(), use_copy(scripts_->run));
     });
     connect(panel.pause, &QPushButton::clicked, this, [this] {
         auto& p = *scripts_;
@@ -531,7 +618,7 @@ void CalculatorWindow::build_script_panel(QDockWidget* dock) {
             return;
         const bool pause = !p.control->paused;
         p.control->pause(pause);
-        p.pause->setText(pause ? ui("Resume") : ui("Pause"));
+        caption(p.pause, pause ? "Resume" : "Pause");
         p.status->setText(pause ? ui("Paused") : ui("Running"));
     });
     connect(panel.stop, &QPushButton::clicked, this, [this] {
@@ -552,21 +639,9 @@ void CalculatorWindow::execute_script(const QString& path, const QString& text, 
         const auto source = text.isEmpty() && !path.isEmpty() ? load_script_source(path) : text;
         if (source.trimmed().isEmpty())
             return;
-        if (!isolated && path.startsWith("data:built-in/")) {
-            const auto warning =
-                path == os_error || path == os_error_sh3
-                    ? ui("Keep virtual flash, discard volatile RAM, and restart?")
-                : path.endsWith("/04-self-test.lua") || path.endsWith("/05-reset.lua")
-                    ? ui("This script may erase calculator data. Continue?")
-                    : QString{};
-            if (!warning.isEmpty() && QMessageBox::warning(this, script_title(path), warning,
-                                                           QMessageBox::Yes | QMessageBox::No,
-                                                           QMessageBox::No) != QMessageBox::Yes)
-                return;
-        }
         if (!path.isEmpty()) {
             last_script_ = path;
-            QSettings settings;
+            AppSettings settings;
             auto recent = settings.value(recent_key).toStringList();
             recent.removeAll(path);
             recent.prepend(path);
@@ -574,34 +649,36 @@ void CalculatorWindow::execute_script(const QString& path, const QString& text, 
         }
         p.path = path;
         p.isolated = isolated;
-        p.mode->setCurrentIndex(isolated ? 1 : 0);
+        auto* action = p.run->findChild<QAction*>(isolated ? "script-isolated" : "script-current");
+        action->setChecked(true);
+        p.run->setToolTip(action->text());
         p.current_line = 0;
         p.line->clear();
-        p.source->setPlainText(source);
+        p.source->set_preview_text(source);
         p.output->clear();
         p.source->setToolTip(path.isEmpty() ? QString{} : resource_path(path));
         p.status->setText(ui("Running"));
         p.controls(true);
-        if (p.dock->isHidden()) {
-            p.dock->setFloating(true);
-            const auto area = screen()->availableGeometry();
-            p.dock->resize(QSize(420, 480).boundedTo(area.size()));
-            const auto frame = frameGeometry();
-            const int x = frame.right() + p.dock->width() + 8 < area.right()
-                              ? frame.right() + 8
-                              : frame.left() - p.dock->width() - 8;
-            p.dock->move(
-                std::max(area.left(), x),
-                std::max(area.top(), std::min(frame.top(), area.bottom() - p.dock->height())));
-            p.dock->show();
-        }
-        p.dock->raise();
+        show_recording_dock(p.dock);
         p.resume = !isolated && observation().running;
         if (!isolated) {
             release_inputs();
             runtime_.pause();
         }
         p.control = std::make_shared<ScriptControl>();
+        p.control->interactive = true;
+        const AppSettings options;
+        const auto limit = [&](const char* key, u64 fallback, u64 maximum) -> u64 {
+            bool ok = false;
+            const auto value = options.value(QString::fromLatin1(key)).toULongLong(&ok);
+            return ok && value && value <= maximum ? value : fallback;
+        };
+        auto& limits = p.control->limits;
+        limits.cycles = limit("script/max-cycles", limits.cycles, 1000000000000000ULL);
+        limits.instructions =
+            limit("script/max-instructions", limits.instructions, 1000000000000000ULL);
+        limits.memory_bytes = limit("script/max-memory-mib", 16, 1024) * 1048576;
+        limits.output_bytes = limit("script/max-output-kib", 64, 16384) * 1024;
         storage_panel_->setProperty("script-active", true);
         if (script_locked())
             if (auto* body = calculator_->findChild<QWidget*>("calculator-body"))
@@ -635,6 +712,30 @@ void CalculatorWindow::poll_script() {
         return;
     auto& p = *scripts_;
     const bool done = !p.future.valid() || p.future.wait_for(0ms) == std::future_status::ready;
+    auto* prompt = findChild<QMessageBox*>("script-dialog", Qt::FindDirectChildrenOnly);
+    if (!done && !prompt) {
+        if (auto request = p.control->take_dialog()) {
+            auto* box = new QMessageBox(this);
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->setObjectName("script-dialog");
+            box->setTextFormat(Qt::PlainText);
+            box->setWindowTitle(request->title.empty() ? ui("Lua scripts")
+                                                       : QString::fromStdString(request->title));
+            box->setText(p.path.startsWith("data:built-in/")
+                             ? ui(request->text.c_str())
+                             : QString::fromStdString(request->text));
+            box->setIcon(request->confirm ? QMessageBox::Question : QMessageBox::Information);
+            box->setStandardButtons(request->confirm ? QMessageBox::Yes | QMessageBox::No
+                                                     : QMessageBox::Ok);
+            box->setDefaultButton(request->confirm ? QMessageBox::No : QMessageBox::Ok);
+            connect(box, &QMessageBox::finished, box, [control = p.control](int answer) {
+                control->reply(answer == QMessageBox::Yes);
+            });
+            box->open();
+        }
+    }
+    if (done && prompt)
+        prompt->reject();
     ScriptResult result;
     if (done && p.future.valid()) {
         try {
@@ -683,16 +784,22 @@ void CalculatorWindow::poll_script() {
         set_running(true);
 }
 void CalculatorWindow::manage_scripts() {
-    QDialog dialog(this);
-    dialog.setObjectName(QStringLiteral("script-manager"));
-    dialog.setWindowTitle(ui("Manage Lua scripts") + QStringLiteral(" - Emu98"));
-    dialog.setWindowFlag(Qt::WindowMaximizeButtonHint);
-    dialog.setSizeGripEnabled(true);
-    size_desktop_window(dialog, {670, 420}, {940, 640});
-    auto* outer = new QHBoxLayout(&dialog);
+    if (auto* existing = findChild<QDialog*>("script-manager"); existing && existing->isVisible()) {
+        existing->raise();
+        existing->activateWindow();
+        return;
+    }
+    auto* dialog = new QDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName(QStringLiteral("script-manager"));
+    caption(dialog, "Manage Lua scripts");
+    dialog->setWindowFlag(Qt::WindowMaximizeButtonHint);
+    dialog->setSizeGripEnabled(true);
+    size_desktop_window(*dialog, {670, 420}, {940, 640});
+    auto* outer = new QHBoxLayout(dialog);
     auto* left = new QVBoxLayout;
     outer->addLayout(left);
-    auto* list = new QListWidget(&dialog);
+    auto* list = new ScriptList(dialog);
     list->setObjectName(QStringLiteral("script-list"));
     list->setMinimumWidth(210);
     left->addWidget(list, 1);
@@ -700,28 +807,28 @@ void CalculatorWindow::manage_scripts() {
     auto* transfer = new QHBoxLayout;
     left->addLayout(actions);
     left->addLayout(transfer);
-    auto button = [&](QHBoxLayout* group, const QString& text) {
-        auto* result = new QPushButton(text, &dialog);
+    auto button = [&](QHBoxLayout* group, const char* text) {
+        auto* result = caption(new QPushButton(dialog), text);
         result->setAutoDefault(false);
         group->addWidget(result);
         return result;
     };
-    auto* create = button(actions, ui("New…"));
-    auto* rename = button(actions, ui("Rename…"));
-    auto* save_as = button(actions, ui("Save As…"));
+    auto* create = button(actions, "New…");
+    auto* rename = button(actions, "Rename…");
+    auto* save_as = button(actions, "Save As…");
     save_as->setObjectName("script-save-as");
-    auto* remove = button(actions, ui("Delete"));
-    auto* import_button = button(transfer, ui("Import…"));
-    auto* folder = button(transfer, ui("Open script directory"));
+    auto* remove = button(actions, "Delete");
+    auto* import_button = button(transfer, "Import…");
+    auto* folder = button(transfer, "Open directory");
     auto* right = new QVBoxLayout;
     outer->addLayout(right, 1);
-    auto* preview = script_view(&dialog, "script-preview");
+    auto* preview = script_view(dialog, "script-preview");
     right->addWidget(preview, 1);
     auto* bottom = new QHBoxLayout;
     right->addLayout(bottom);
-    auto* edit = new QToolButton(&dialog);
+    auto* edit = new QToolButton(dialog);
     edit->setObjectName("script-edit");
-    edit->setText(ui("Edit"));
+    caption(edit, "Edit");
     edit->setIcon(editor_icon(palette(), ToolIcon::program));
     edit->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     edit->setPopupMode(QToolButton::MenuButtonPopup);
@@ -729,32 +836,35 @@ void CalculatorWindow::manage_scripts() {
     edit->setMenu(choices);
     bottom->addWidget(edit);
     bottom->addStretch();
-    auto* mode = session_choice(&dialog);
-    mode->setCurrentIndex(scripts_->mode->currentIndex());
-    bottom->addWidget(mode);
-    auto* run = button(bottom, ui("Execute"));
-    run->setIcon(editor_icon(palette(), ToolIcon::run));
-    run->setObjectName("script-execute");
-    edit->setFixedHeight(run->sizeHint().height());
-    auto* close = button(bottom, ui("Close"));
-    connect(close, &QPushButton::clicked, &dialog, &QDialog::reject);
-    QString path, chosen, source;
-    int edit_line = 0;
-    bool new_script = false;
-    const auto load = [&] {
+    auto* run = execution_button(dialog, scripts_->isolated);
+    bottom->addWidget(run);
+    auto* close = button(bottom, "Close");
+    connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    for (auto* item : {create, rename, remove, save_as, folder, import_button, close})
+        item->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+    const int height = std::max(close->sizeHint().height(), run->sizeHint().height());
+    edit->setFixedHeight(height);
+    run->setFixedHeight(height);
+    close->setFixedHeight(height);
+    const auto selected = [list] {
+        return list->currentItem() ? list->currentItem()->data(Qt::UserRole).toString() : QString{};
+    };
+    const auto load = [=, this] {
+        const auto path = selected();
         const bool user = path.startsWith("data:user/");
         rename->setEnabled(user);
         remove->setEnabled(user);
         edit->setVisible(user);
-        source.clear();
-        preview->clear();
+
         run->setEnabled(false);
         save_as->setEnabled(false);
-        if (path.isEmpty())
+        if (path.isEmpty()) {
+            preview->clear();
             return;
+        }
         try {
-            source = load_script_source(path);
-            preview->setPlainText(source);
+            const auto source = load_script_source(path);
+            preview->set_preview_text(source);
             save_as->setEnabled(true);
             run->setEnabled(observation().loaded && !recording_keys_ && !script_running() &&
                             !serial_connected() && !storage_dialog_active_ && !import_future_ &&
@@ -763,7 +873,7 @@ void CalculatorWindow::manage_scripts() {
             preview->setPlainText(localized_error(e.what()));
         }
     };
-    const auto reload = [&](const QString& select) {
+    const auto reload = [=, this](const QString& select) {
         const QSignalBlocker block(list);
         list->clear();
         QListWidgetItem* current = nullptr;
@@ -783,30 +893,24 @@ void CalculatorWindow::manage_scripts() {
             }
         }
         list->setCurrentItem(current);
-        path = current ? current->data(Qt::UserRole).toString() : QString{};
         load();
     };
-    connect(list, &QListWidget::currentItemChanged, &dialog, [&](QListWidgetItem* current) {
-        if (!current)
-            return;
-        path = current->data(Qt::UserRole).toString();
-        load();
-    });
+    connect(list, &QListWidget::currentItemChanged, dialog, load);
     connect(list, &QListWidget::itemDoubleClicked, run, [run](QListWidgetItem* item) {
         if (item && item->isSelected() && item->flags().testFlag(Qt::ItemIsSelectable))
             run->click();
     });
     const auto handle = [&](QPushButton* control, auto fn) {
-        connect(control, &QPushButton::clicked, &dialog, [&, fn] {
+        connect(control, &QPushButton::clicked, dialog, [dialog, fn] {
             try {
                 fn();
             } catch (const std::exception& e) {
-                QMessageBox::warning(&dialog, ui("Lua scripts"), localized_error(e.what()));
+                QMessageBox::warning(dialog, ui("Lua scripts"), localized_error(e.what()));
             }
         });
     };
-    const auto ask_name = [&](const QString& initial) {
-        return input_name(&dialog, ui("Lua scripts"), ui("Name"), initial, nullptr,
+    const auto ask_name = [dialog](const QString& initial) {
+        return input_name(dialog, ui("Lua scripts"), ui("Name"), initial, nullptr,
                           [&](const QString& name) {
                               return !resource_filename_allowed(category, name.trimmed())
                                          ? ui("Enter a file name without a folder path.")
@@ -814,32 +918,30 @@ void CalculatorWindow::manage_scripts() {
                           })
             .trimmed();
     };
-    handle(create, [&] {
-        new_script = true;
-        edit_line = 1;
-        dialog.accept();
-    });
-    const auto internal = [&] {
-        edit_line = preview->textCursor().blockNumber() + 1;
-        dialog.accept();
+    handle(create, [this, run] { edit_script({}, {}, 1, use_copy(run)); });
+    const auto internal = [=, this] {
+        last_script_ = selected();
+        edit_script(last_script_, {}, preview->textCursor().blockNumber() + 1, use_copy(run));
     };
-    connect(edit, &QToolButton::clicked, &dialog, internal);
-    choices->addAction(edit->icon(), ui("Program editor"), &dialog, internal);
-    choices->addAction(
-        editor_icon(palette(), ToolIcon::external), ui("External editor"), &dialog, [&] {
-            if (open_external_editor(resource_path(path), preview->textCursor().blockNumber() + 1))
-                dialog.accept();
-        });
-    handle(save_as, [&] {
+    connect(edit, &QToolButton::clicked, dialog, internal);
+    caption(choices->addAction(edit->icon(), QString{}, dialog, internal), "Program editor");
+    caption(choices->addAction(editor_icon(palette(), ToolIcon::external), QString{}, dialog,
+                               [=, this] {
+                                   open_external_editor(resource_path(selected()),
+                                                        preview->textCursor().blockNumber() + 1);
+                               }),
+            "External editor");
+    handle(save_as, [=] {
         const auto name = ask_name({});
         if (name.isEmpty())
             return;
         const auto target = new_resource_path(category, name);
-        write_resource(target, source.toUtf8());
+        write_resource(target, preview->toPlainText().toUtf8());
         reload(target);
     });
-    const auto replace_recent = [&](const QString& target) {
-        QSettings settings;
+    const auto replace_recent = [this, selected](const QString& target) {
+        const auto path = selected();
+        AppSettings settings;
         auto recent = settings.value(recent_key).toStringList();
         const auto index = recent.indexOf(path);
         if (index >= 0) {
@@ -853,7 +955,8 @@ void CalculatorWindow::manage_scripts() {
         if (last_script_ == path)
             last_script_ = target;
     };
-    handle(rename, [&] {
+    handle(rename, [=] {
+        const auto path = selected();
         const auto name = ask_name(QFileInfo(path).completeBaseName());
         if (!name.isEmpty()) {
             const auto renamed = rename_resource_file(path, name);
@@ -861,17 +964,18 @@ void CalculatorWindow::manage_scripts() {
             reload(renamed);
         }
     });
-    handle(remove, [&] {
+    handle(remove, [=] {
+        const auto path = selected();
         if (QMessageBox::question(
-                &dialog, ui("Delete"), ui("Delete %1?").arg(QFileInfo(path).fileName()),
+                dialog, ui("Delete"), ui("Delete %1?").arg(QFileInfo(path).fileName()),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
             trash_resource(path);
             replace_recent({});
             reload({});
         }
     });
-    handle(import_button, [&] {
-        const auto file = QFileDialog::getOpenFileName(&dialog, ui("Import…"),
+    handle(import_button, [=] {
+        const auto file = QFileDialog::getOpenFileName(dialog, ui("Import…"),
                                                        file_dialog_directory(), ui("Lua (*.lua)"));
         if (!file.isEmpty()) {
             (void)load_script_source(file);
@@ -879,20 +983,19 @@ void CalculatorWindow::manage_scripts() {
         }
     });
     handle(folder, [] { open_resource_directory(category); });
-    handle(run, [&] {
-        chosen = path;
-        dialog.accept();
+    connect(run, &QToolButton::clicked, dialog, [=, this] {
+        const auto path = selected();
+        const auto copy = use_copy(run);
+        dialog->accept();
+        execute_script(path, {}, copy);
     });
-    reload(last_script_.isEmpty() ? QSettings().value(recent_key).toStringList().value(0)
+    connect(qApp, &QApplication::focusWindowChanged, dialog, [=](QWindow* window) {
+        if (window && window == dialog->windowHandle())
+            reload(selected());
+    });
+    reload(last_script_.isEmpty() ? AppSettings().value(recent_key).toStringList().value(0)
                                   : last_script_);
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-    const bool isolated = mode->currentIndex() == 1;
-    if (edit_line) {
-        if (!new_script)
-            last_script_ = path;
-        edit_script(new_script ? QString{} : path, {}, edit_line, isolated);
-    } else if (!chosen.isEmpty())
-        execute_script(chosen, source, isolated);
+    dialog->setMinimumWidth(std::max(dialog->minimumWidth(), outer->minimumSize().width()));
+    dialog->show();
 }
 } // namespace emu98::desktop

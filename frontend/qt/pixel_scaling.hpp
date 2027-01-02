@@ -2,17 +2,18 @@
 #include <QImage>
 #include <QPainter>
 #include <QPixmap>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <algorithm>
+#include <vector>
 #include <cstdint>
 
 namespace emu98::desktop::pixels {
-enum class Filter : std::uint8_t { area, nearest, sharp, smooth, scale2x, scale3x };
+enum class Filter : std::uint8_t { area, nearest, sharp, smooth, scale2x, scale3x, sharp_bilinear };
 inline Filter& filter() {
     // Stored indices 2 and 3 used to be bilinear and sharp respectively.
     static auto mode = [] {
-        const int id = QSettings().value("display/pixelScaling", 3).toInt();
-        return id >= 0 && id <= 6 ? Filter(id > 2 ? id - 1 : id) : Filter::sharp;
+        const int id = AppSettings().value("display/pixelScaling", 3).toInt();
+        return id >= 0 && id <= 7 ? Filter(id > 2 ? id - 1 : id) : Filter::sharp;
     }();
     return mode;
 }
@@ -106,6 +107,50 @@ inline QImage scale_art(const QImage& src, int factor) {
     return output;
 }
 
+// Sharp bilinear first expands each texel to an integral block, then samples
+// that virtual image bilinearly. Compute the two taps directly: no oversized
+// intermediate bitmap and no second interpolation at fractional display DPI.
+inline QImage sharp_bilinear(const QImage& src, QSize size) {
+    if (src.isNull() || size.isEmpty())
+        return {};
+    if (size.width() < src.width() || size.height() < src.height())
+        return coverage(src, size);
+    QImage result(size, QImage::Format_ARGB32_Premultiplied);
+    if (result.isNull())
+        return {};
+    struct Axis {
+        int first, last;
+        unsigned weight;
+    };
+    const auto taps = [](int index, int original, int extent) {
+        const auto center = (index + 0.5) * original / extent;
+        const int right = int(center + 0.5);
+        const auto fraction = 0.5 + (center - right) * (extent / original);
+        return Axis{std::max(right - 1, 0), std::min(right, original - 1),
+                    unsigned(qRound(256 * std::clamp(fraction, 0.0, 1.0)))};
+    };
+    const auto mix = [](QRgb first, QRgb last, unsigned weight) {
+        const auto channel = [weight](int a, int b) {
+            return (a * (256 - int(weight)) + b * int(weight) + 128) >> 8;
+        };
+        return qRgba(channel(qRed(first), qRed(last)), channel(qGreen(first), qGreen(last)),
+                     channel(qBlue(first), qBlue(last)), channel(qAlpha(first), qAlpha(last)));
+    };
+    std::vector<Axis> columns(std::size_t(size.width()));
+    for (int x = 0; x < size.width(); ++x)
+        columns[std::size_t(x)] = taps(x, src.width(), size.width());
+    for (int y = 0; y < size.height(); ++y) {
+        const auto row = taps(y, src.height(), size.height());
+        const auto* a = reinterpret_cast<const QRgb*>(src.constScanLine(row.first));
+        const auto* b = reinterpret_cast<const QRgb*>(src.constScanLine(row.last));
+        auto* dest = reinterpret_cast<QRgb*>(result.scanLine(y));
+        for (const auto& column : columns)
+            *dest++ = mix(mix(a[column.first], a[column.last], column.weight),
+                          mix(b[column.first], b[column.last], column.weight), row.weight);
+    }
+    return result;
+}
+
 struct Cache {
     QImage bitmap;
     qint64 source = 0;
@@ -131,14 +176,16 @@ inline void draw(QPainter& painter, QRectF target, const QImage& src, Cache* cac
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
     const bool art = mode == Filter::scale2x || mode == Filter::scale3x;
-    if (art || ((mode == Filter::area || mode == Filter::sharp || mode == Filter::smooth) &&
-                (size.width() % src.width() || size.height() % src.height()))) {
+    if (art ||
+        (mode != Filter::nearest && (size.width() % src.width() || size.height() % src.height()))) {
         Cache local;
         auto& state = cache ? *cache : local;
         if (state.source != src.cacheKey() || state.bitmap.size() != size || state.mode != mode) {
             state.mode = mode;
             if (art && size.width() > src.width() && size.height() > src.height())
                 state.bitmap = coverage(scale_art(src, mode == Filter::scale2x ? 2 : 3), size);
+            else if (mode == Filter::sharp_bilinear)
+                state.bitmap = sharp_bilinear(src, size);
             else
                 state.bitmap = coverage(src, size, mode == Filter::sharp, mode == Filter::smooth);
             state.source = src.cacheKey();

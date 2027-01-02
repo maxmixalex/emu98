@@ -9,7 +9,6 @@
 #include "resource_library.hpp"
 #include "workbench.hpp"
 #include <QApplication>
-#include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -31,7 +30,7 @@
 #include <QSet>
 #include <QVBoxLayout>
 #include <QPushButton>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QTableWidget>
 #include <QTreeWidget>
 #include <QToolButton>
@@ -427,7 +426,7 @@ Themes resolve(const EditorSelections& selection) {
 Themes& active() {
     static Themes themes = [] {
         EditorSelections prefs;
-        const QSettings settings;
+        const AppSettings settings;
         for (std::size_t i = 0; i < languages.size(); ++i)
             prefs[i] = settings.value(theme_key(i)).toString();
         return resolve(prefs);
@@ -501,9 +500,9 @@ QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
                             {{0, {{23, QStringLiteral("→ int")}}}});
     auto* basic = sample("casio-basic", "editor-theme-basic-preview",
                          QStringLiteral("For 1→I To 10\nLocate 1,1,I\nNext"));
-    auto* script =
-        sample("lua", "editor-theme-lua-preview",
-               QStringLiteral("if calc.isOn then\n    tap \"SHIFT\"\n    wait \"600ms\"\nend"));
+    auto* script = sample(
+        "lua", "editor-theme-lua-preview",
+        QStringLiteral("if calc.isOn then\n    tap \"SHIFT\"\n    wait(duration.ms(600))\nend"));
     const std::array samples{python, basic, script};
     auto* table = new QTableWidget(int(Ink::count), 4, page);
     table->setObjectName("editor-colors");
@@ -1097,7 +1096,7 @@ EditorSelections editor_selections() {
 }
 void save_colors(const EditorSelections& draft) {
     const auto updated = resolve(draft);
-    QSettings settings;
+    AppSettings settings;
     for (std::size_t i = 0; i < languages.size(); ++i)
         settings.setValue(theme_key(i), updated.refs[i]);
     if (active().refs == updated.refs && active().palettes == updated.palettes &&
@@ -1120,24 +1119,12 @@ QPushButton* manager_button(QWidget* parent, const QString& name, const QString&
     return button;
 }
 
-QHBoxLayout* managed_choice(QComboBox* choice, QPushButton* manager, QCheckBox* option) {
+QHBoxLayout* managed_choice(QComboBox* choice, QPushButton* manager) {
     auto* row = new QHBoxLayout;
     row->setSpacing(6);
-    // Native button and combo metrics differ, particularly for a two-line
-    // skin picker. Size the pair together once each widget is polished.
-    choice->ensurePolished();
-    manager->ensurePolished();
-    const int height = std::max(choice->sizeHint().height(), manager->sizeHint().height());
-    choice->setFixedHeight(height);
-    manager->setFixedSize(height, height);
-    choice->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    choice->setMinimumWidth(12 * choice->fontMetrics().horizontalAdvance(QLatin1Char('0')));
-    row->addWidget(choice, 3);
-    row->addWidget(manager);
-    if (option) {
-        row->addSpacing(4);
-        row->addWidget(option, 2);
-    }
+    row->addWidget(choice);
+    row->addWidget(manager, 0, Qt::AlignVCenter);
+    row->addStretch();
     return row;
 }
 
@@ -1168,7 +1155,8 @@ void edit_colors(QFormLayout* form, EditorSelections& draft, const QString& lang
         }
     };
     reload();
-    for (std::size_t i = 0; i < languages.size(); ++i) {
+    // Keep the serialized selection slots stable while placing Lua first.
+    for (std::size_t i : {1U, 0U, 2U}) {
         auto* box = boxes[i];
         const auto id = QString::fromLatin1(languages[i]);
         auto* manager = manager_button(page, QStringLiteral("manage-editor-") + id,
@@ -1223,7 +1211,7 @@ struct HotkeyDraft::Data {
 HotkeyDraft::HotkeyDraft(QFormLayout* form, const QString& active, const QString& reference)
     : data_(std::make_unique<Data>()) {
     auto* page = form->parentWidget();
-    const QSettings settings;
+    const AppSettings settings;
     for (const auto* id : keyboard_layouts) {
         const auto layout = QString::fromLatin1(id);
         const auto suffix = layout == active ? QString{} : QStringLiteral("-") + layout;
@@ -1261,7 +1249,7 @@ void HotkeyDraft::highlight(const QString& layout) {
 
 QString HotkeyDraft::save(const QString& layout, bool remember) {
     data_->draft.save();
-    QSettings settings;
+    AppSettings settings;
     QString active;
     for (auto it = data_->choices.cbegin(); it != data_->choices.cend(); ++it) {
         const auto ref = it.value()->currentData().toString();
@@ -1277,7 +1265,7 @@ QString HotkeyDraft::save(const QString& layout, bool remember) {
 
 void CalculatorWindow::select_hotkeys(const QString& reference, bool remember) {
     const auto key = QStringLiteral("input/layout/") + keyboard_layout_;
-    const auto ref = reference.isEmpty() ? QSettings().value(key).toString() : reference;
+    const auto ref = reference.isEmpty() ? AppSettings().value(key).toString() : reference;
     const auto profiles = library(keyboard_layout_);
     const auto* selected = find_profile(profiles, ref);
     if (!selected && !reference.isEmpty())
@@ -1289,7 +1277,7 @@ void CalculatorWindow::select_hotkeys(const QString& reference, bool remember) {
                                                  keyboard_layout_ == "fx-9860-slim");
     hotkey_profile_ = selected ? selected->ref : QString{};
     if (remember && !test_mode_)
-        QSettings().setValue(key, hotkey_profile_);
+        AppSettings().setValue(key, hotkey_profile_);
 }
 void CalculatorWindow::rebuild_hotkey_menu(QMenu* menu) {
     menu->clear();
@@ -1323,7 +1311,7 @@ void CalculatorWindow::rebuild_hotkey_menu(QMenu* menu) {
                     // An inactive layout can be edited without changing the
                     // current keyboard. Apply it on the next matching skin.
                     if (!test_mode_)
-                        QSettings().setValue(QStringLiteral("input/layout/") + layout, ref);
+                        AppSettings().setValue(QStringLiteral("input/layout/") + layout, ref);
                     select_hotkeys({}, false);
                 }
             } catch (const std::exception& e) {

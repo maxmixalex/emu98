@@ -1,4 +1,4 @@
-# 5. Choosing a view of the measurements
+# 10. Choosing a view of the measurements
 
 A report gives exact values. A line graph shows how the readings change over time. A menu can offer both views in a single program. Each selection returns to the menu until the user chooses to quit.
 

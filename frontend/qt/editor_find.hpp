@@ -17,7 +17,7 @@
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QShortcut>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QStyle>
 #include <QTextBlock>
 #include <QToolButton>
@@ -56,9 +56,9 @@ class EditorFind final : public QFrame {
         layout->addWidget(query_, 0, 1);
         layout->setColumnStretch(1, 1);
         sensitive_ = button("find-case", "Aa", "Match case", 2, true);
-        sensitive_->setChecked(QSettings().value("editor/findCaseSensitive", false).toBool());
+        sensitive_->setChecked(AppSettings().value("editor/findCaseSensitive", false).toBool());
         connect(sensitive_, &QToolButton::toggled, this,
-                [](bool checked) { QSettings().setValue("editor/findCaseSensitive", checked); });
+                [](bool checked) { AppSettings().setValue("editor/findCaseSensitive", checked); });
         whole_ = button("find-whole", "ab", "Match whole word", 3, true);
         auto underlined = whole_->font();
         underlined.setUnderline(true);

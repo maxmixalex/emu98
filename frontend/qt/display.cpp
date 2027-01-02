@@ -30,7 +30,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QUuid>
 #include <QVBoxLayout>
 
@@ -120,7 +120,7 @@ std::vector<LcdPalette> decode_bundle(const QByteArray& bytes) {
 }
 std::vector<LcdPalette> load_palettes(bool builtin) {
     std::vector<LcdPalette> result;
-    for (const auto& path : resource_files(QStringLiteral("lcds"), builtin)) {
+    for (const auto& path : resource_files(QStringLiteral("lcd"), builtin)) {
         try {
             auto entries = decode_bundle(read_resource(path, 64 * 1024));
             // Each independently managed resource contains one scheme.
@@ -150,7 +150,7 @@ std::vector<LcdPalette> presets() {
     return result;
 }
 QString palette_file(const LcdPalette& p) {
-    return QStringLiteral("data:user/lcds/") + QUuid(p.id).toString(QUuid::WithoutBraces) +
+    return QStringLiteral("data:user/lcd/") + QUuid(p.id).toString(QUuid::WithoutBraces) +
            QStringLiteral(".e98lcd");
 }
 void save_library(const std::vector<LcdPalette>& requested) {
@@ -228,13 +228,13 @@ LcdPalette import_lcd_resource(DisplayPreferences& preferences, const QString& p
         preferences.custom.size() >= custom_limit)
         throw Fault("Import one unique user LCD scheme per file");
     auto palette = std::move(entries.front());
-    palette.resource = import_resource_file(path, QStringLiteral("lcds"));
+    palette.resource = import_resource_file(path, QStringLiteral("lcd"));
     preferences.custom.push_back(palette);
     return palette;
 }
 DisplayPreferences load_display_preferences() {
     DisplayPreferences preferences;
-    QSettings settings;
+    AppSettings settings;
     preferences.custom = load_palettes(false);
     const auto legacy_key = QStringLiteral("display/custom");
     if (settings.contains(legacy_key)) {
@@ -275,7 +275,7 @@ DisplayPreferences load_display_preferences() {
     return preferences;
 }
 void save_display_preferences(const DisplayPreferences& preferences, bool save_custom) {
-    QSettings settings;
+    AppSettings settings;
     settings.setValue(QStringLiteral("display/selected"), preferences.selected);
     settings.setValue(QStringLiteral("display/backlight"), preferences.backlight_enabled);
     settings.remove(QStringLiteral("display/unlit"));
@@ -346,7 +346,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     auto staged = preferences;
     QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("lcd-palette-dialog"));
-    dialog.setWindowTitle(ui("LCD color schemes"));
+    dialog.setWindowTitle(ui("Monochrome LCD colors"));
     auto* layout = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     layout->addLayout(content, 1);
@@ -371,7 +371,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     library->addLayout(operations);
     auto* transfer = new QHBoxLayout;
     auto* import = new QPushButton(ui("Import…"), &dialog);
-    auto* directory = new QPushButton(ui("Open color schemes directory"), &dialog);
+    auto* directory = new QPushButton(ui("Open directory"), &dialog);
     transfer->addWidget(import);
     transfer->addWidget(directory);
     library->addLayout(transfer);
@@ -513,9 +513,9 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     });
     QObject::connect(directory, &QPushButton::clicked, &dialog, [&] {
         try {
-            open_resource_directory(QStringLiteral("lcds"));
+            open_resource_directory(QStringLiteral("lcd"));
         } catch (const std::exception& e) {
-            QMessageBox::warning(&dialog, ui("LCD color schemes"), localized_error(e.what()));
+            QMessageBox::warning(&dialog, ui("Monochrome LCD colors"), localized_error(e.what()));
         }
     });
     QObject::connect(import, &QPushButton::clicked, &dialog, [&] {
@@ -571,7 +571,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         if (palette.foreground == palette.backlight)
             palette.backlight = palette.background;
         try {
-            palette.resource = new_resource_path(QStringLiteral("lcds"), name);
+            palette.resource = new_resource_path(QStringLiteral("lcd"), name);
             write_resource(palette.resource, palette_bytes({palette}));
             staged.custom.push_back(palette);
             (void)staged.select(palette.id);

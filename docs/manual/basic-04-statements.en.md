@@ -50,3 +50,24 @@ B◢
 ```
 
 The first test succeeds and sets A to 0. The second fails, leaving A at 0. The final display is 2.
+
+## Input, suspension and resumption
+
+```text
+input ::= [string] "?" "->" target
+```
+
+`?` suspends execution at the input statement. The operator may enter a value or an expression, but cannot join multiple statements with colons. Evaluation uses the current angle unit, variables and list file. Only a successful result can be assigned to the destination. The prompt may occupy up to 255 calculator bytes. A list or matrix destination also constrains the shape of its input.
+
+```basic
+5->A
+"VALUE"?->A
+A◢
+A²◢
+```
+
+Enter `A+2`. A already contains 5 when the prompt appears. The first press of [[key:EXE]] completes input and displays 7. The second resumes calculation and displays 49. The first wait accepts an operand. The display separator `◢` merely waits for permission to continue.
+
+## Effects of a statement
+
+A numeric expression can supply an operand to a larger calculation. Commands such as `ClrText` and `ViewWindow` change the calculator's state directly. After `ViewWindow`, subsequent drawing commands see the new coordinate range. Interrupting a program leaves completed assignments and display operations in effect.

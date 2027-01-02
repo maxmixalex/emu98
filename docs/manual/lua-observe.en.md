@@ -8,10 +8,10 @@ Run this on an ordinary calculation line in RUN-MAT. Clear the input line and le
 
 ```lua
 tap "AC/ON"
-wait "400ms"
+wait(duration.ms(400))
 local blank = calc.screen.hash()
 tap "8"
-wait "400ms"
+wait(duration.ms(400))
 local entered = calc.screen.hash()
 assert(entered ~= blank, "display unchanged")
 print(blank, entered)

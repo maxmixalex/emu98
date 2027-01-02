@@ -1,6 +1,7 @@
 """Check the generated shell resources and the deployed Qt Help manual."""
 
 import ast
+import json
 import re
 import sqlite3
 import struct
@@ -153,7 +154,18 @@ def check_manual(assets: Path, installed: Path) -> None:
     expected = {p.with_suffix(".html").name for p in source.glob("*.md")}
     manual = ET.parse(assets / "manual.qhp")
     images = {p.relative_to(source).as_posix() for p in (source / "images").glob("*.png")}
-    files = expected | images | {"manual.toc"}
+    files = expected | images | {"manual.toc", "manual.en.json", "manual.zh_CN.json"}
+    for locale in ("en", "zh_CN"):
+        catalog = json.loads((assets / f"manual.{locale}.json").read_bytes())
+        assert set(catalog) == {name for name in expected if name.endswith(f"{locale}.html")}
+        for name, sections in catalog.items():
+            html = (assets / name).read_text(encoding="utf-8")
+            assert len(sections) == html.count('id="section-'), name
+            assert all(section["blocks"][0] for section in sections), name
+        assert any(
+            section["terms"].get("math.sqrt") == "api"
+            for section in catalog[f"python-13-math.{locale}.html"]
+        )
     assert {e.text for e in manual.findall(".//files/file")} == files
     referenced = set()
     for name in expected:
@@ -256,7 +268,7 @@ def check_manual(assets: Path, installed: Path) -> None:
                 )
             else:
                 parts = (
-                    ("tutorial", "using", "howto", "library", "state", "runtime")
+                    ("tutorial", "using", "howto", "library", "state", "runtime", "54")
                     if stem == "lua"
                     else ("tutorial", "using", "language", "library", "howto", "faq")
                 )
@@ -285,7 +297,7 @@ def check_manual(assets: Path, installed: Path) -> None:
         pages = {
             name: zlib.decompress(data[4:])
             for name, data in stored
-            if name.endswith((".html", ".toc", ".png"))
+            if name.endswith((".html", ".toc", ".png", ".json"))
         }
         assert set(pages) == files
         for name, content in pages.items():

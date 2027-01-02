@@ -88,7 +88,11 @@
 #include <windows.h>
 #include <shobjidl.h>
 #endif
-#include <QSettings>
+#include "app_settings.hpp"
+#include "preference_controls.hpp"
+#include <QStyleFactory>
+#include <QLockFile>
+#include <QUuid>
 #include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
@@ -306,6 +310,7 @@ enum class MenuArt : u8 {
     import_files,
     flash,
     battery,
+    display,
     device
 };
 static QIcon menu_art(const QPalette& palette, MenuArt art) {
@@ -320,6 +325,12 @@ static QIcon menu_art(const QPalette& palette, MenuArt art) {
         const QColor accent = ink.lightness() < 128 ? QColor("#1675b9") : QColor("#71bffa");
         p.setPen(QPen(ink, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         switch (art) {
+        case MenuArt::display:
+            p.drawRoundedRect(QRectF(1.5, 3, 17, 11.5), 1.5, 1.5);
+            p.drawLine(QPointF(10, 14.5), QPointF(10, 17.5));
+            p.drawLine(QPointF(6, 17.5), QPointF(14, 17.5));
+            p.fillRect(QRectF(4, 5.5, 12, 6.5), accent);
+            break;
         case MenuArt::battery:
             p.drawRoundedRect(QRectF(1.5, 5, 14.5, 10), 1.7, 1.7);
             p.drawLine(QPointF(18.5, 8.5), QPointF(18.5, 11.5));
@@ -418,7 +429,9 @@ class Screen final : public QWidget {
 
     void present(const RuntimeObservation& state) {
         const bool pause = state.loaded && !state.running;
-        if (pause != paused_) {
+        const bool off = state.loaded && (!state.lcd_enabled || state.deep_standby);
+        if (pause != paused_ || off != off_) {
+            off_ = off;
             paused_ = pause;
             update();
         }
@@ -481,11 +494,11 @@ class Screen final : public QWidget {
         painter.rotate(rotation_);
         pixels::draw(painter, target, image_, &pixel_cache_);
         // This is a host indicator. Leave the guest framebuffer, exports and recording alone.
-        if (paused_) {
+        if (paused_ || off_) {
             painter.resetTransform();
             painter.fillRect(rect(), overlay_shade);
             auto font = QApplication::font();
-            const auto message = ui("Paused");
+            const auto message = off_ ? ui("Screen off") : ui("Paused");
             int px = std::clamp(qRound(target.height() / 10), 11, 18);
             do {
                 font.setPixelSize(px--);
@@ -497,6 +510,10 @@ class Screen final : public QWidget {
             const int x = (width() - w) / 2;
             const int y = (height() - h) / 2;
             painter.setPen(Qt::white);
+            if (off_) {
+                painter.drawText(rect(), Qt::AlignCenter, message);
+                return;
+            }
             for (int delta : {0, 2 * bar})
                 painter.fillRect(x + delta, y + h / 6, bar, h - 2 * (h / 6), Qt::white);
             painter.drawText(QRect(x + 3 * bar + 7, y, w - 3 * bar - 7, h), Qt::AlignCenter,
@@ -509,7 +526,7 @@ class Screen final : public QWidget {
     pixels::Cache pixel_cache_;
     std::array<u8, 1024> previous_{};
     QRgb lcd_on_, lcd_off_, lcd_frame_;
-    bool physical_ = false, paused_ = false;
+    bool physical_ = false, paused_ = false, off_ = false;
     QRectF active_area_; // Normalized to the visible glass; joined faceplate only.
     int rotation_ = 0;
 
@@ -647,11 +664,13 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
         remember_path(source_);
     refresh_recent_list();
     if (!test_mode_ && !QFileInfo(source_).isFile())
-        publish_recent_roms(QSettings().value(QStringLiteral("recentBackups")).toStringList());
+        publish_recent_roms(AppSettings().value(QStringLiteral("recentBackups")).toStringList());
 #ifdef Q_OS_WIN
     fullscreen_guard_.setInterval(200);
     connect(&fullscreen_guard_, &QTimer::timeout, this, [this] { refresh_fullscreen_taskbar(); });
 #endif
+    autosave_timer_.setObjectName("snapshot-autosave");
+    connect(&autosave_timer_, &QTimer::timeout, this, &CalculatorWindow::autosave);
     gif_timer_.setTimerType(Qt::PreciseTimer);
     connect(&gif_timer_, &QTimer::timeout, this, [this] { sample_gif(); });
     timer_.setTimerType(Qt::PreciseTimer);
@@ -1170,7 +1189,7 @@ void CalculatorWindow::select_manual_skin(const QString& path) {
     automatic_skin_ = false;
     update_skin_checks();
     if (!test_mode_) {
-        QSettings settings;
+        AppSettings settings;
         settings.setValue(QStringLiteral("window/auto-skin"), false);
         settings.setValue(QStringLiteral("window/skin"), path);
     }
@@ -1192,7 +1211,7 @@ void CalculatorWindow::use_automatic_skin() {
     automatic_skin_ = true;
     update_skin_checks();
     if (!test_mode_) {
-        QSettings settings;
+        AppSettings settings;
         settings.setValue(QStringLiteral("window/auto-skin"), true);
         if (!rom_identity_.sha256.empty())
             settings.remove(QStringLiteral("skins/rom/") +
@@ -1336,15 +1355,18 @@ void CalculatorWindow::build_actions() {
     toolbar->addSeparator();
     speed_ = new QComboBox(toolbar);
     speed_->setObjectName(QStringLiteral("emulation-speed"));
-    for (int percent : {25, 50, 100, 200, 400})
-        speed_->addItem(QStringLiteral("x%1").arg(percent / 100.0, 0, 'f', percent == 25 ? 2 : 1),
+    for (int percent : {25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400})
+        speed_->addItem(QStringLiteral("x%1").arg(percent / 100.0, 0, 'f', percent % 50 ? 2 : 1),
                         percent);
-    speed_->setCurrentIndex(2);
+    speed_->setCurrentIndex(speed_->findData(100));
     hint(speed_, "Target model-clock speed (host performance may limit it)");
     toolbar->addWidget(speed_);
     connect(speed_, &QComboBox::currentIndexChanged, this, [this](int) {
-        if (!import_future_ && !storage_dialog_active_)
+        if (!import_future_ && !storage_dialog_active_) {
             runtime_.set_speed(speed_->currentData().toUInt());
+            if (observation().loaded)
+                target_status_->setText(ui("Target %1").arg(speed_->currentText()));
+        }
     });
 
     auto* view = menu("&View");
@@ -1377,7 +1399,7 @@ void CalculatorWindow::build_actions() {
     }
     apply_rotations();
     view->addSeparator();
-    display_menu_ = submenu(view, "LCD colors");
+    display_menu_ = submenu(view, "Monochrome LCD colors");
     display_menu_->setObjectName(QStringLiteral("lcd-colors-menu"));
     connect(display_menu_, &QMenu::aboutToShow, this, [this] { rebuild_display_menu(); });
     auto* skins = submenu(view, "Skin");
@@ -1491,7 +1513,6 @@ void CalculatorWindow::build_actions() {
     sd_import_action_->setObjectName(QStringLiteral("sd-import-files"));
     sd_mount_action_ = action(card, "Mount SD card to system…", [this] { mount_sd(); });
     sd_mount_action_->setObjectName(QStringLiteral("sd-mount"));
-    sd_mount_action_->setIcon(sd_card_icon());
     sd_export_action_ = action(card, "Export SD image…", [this] { (void)save_sd(); });
     sd_eject_action_ = action(card, "Eject SD card", [this] { change_sd(SdAction::eject); });
     card->addSeparator();
@@ -1552,7 +1573,11 @@ void CalculatorWindow::build_actions() {
     rom_status_ = status("status-rom");
     firmware_status_ = status("status-firmware");
     pc_status_ = status("status-pc");
-    cycles_status_ = status("status-cycles");
+    display_status_ = status("status-lcd");
+    keyboard_status_ = status("status-keyboard");
+    sd_status_ = status("status-sd");
+    debug_status_ = status("status-breakpoints");
+    target_status_ = status("status-target-speed");
     speed_status_ = status("status-speed");
     battery_status_ = status("status-battery");
     serial_status_ = status("status-serial");
@@ -1560,7 +1585,9 @@ void CalculatorWindow::build_actions() {
     rom_status_->hide();
     firmware_status_->hide();
     pc_status_->hide();
-    cycles_status_->hide();
+    for (auto* extra :
+         {display_status_, keyboard_status_, sd_status_, debug_status_, target_status_})
+        extra->hide();
 }
 
 class GifPanel final : public QWidget {
@@ -1574,13 +1601,24 @@ class GifPanel final : public QWidget {
         button->setObjectName("gif-record-toggle");
         controls->addWidget(button);
         elapsed_ = new QLabel(this);
+        elapsed_->setObjectName("gif-elapsed");
+        auto clock_font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        clock_font.setBold(true);
+        elapsed_->setFont(clock_font);
         controls->addWidget(elapsed_, 1, Qt::AlignRight | Qt::AlignVCenter);
         layout->addLayout(controls);
+        preview_ = new QLabel(this);
+        preview_->setObjectName("gif-preview");
+        preview_->setAlignment(Qt::AlignCenter);
+        preview_->hide();
+        layout->addWidget(preview_);
+        format_ = new QLabel(this);
+        format_->setAlignment(Qt::AlignCenter);
+        layout->addWidget(format_);
         file_ = new QLineEdit(this);
         file_->setObjectName("gif-output");
         file_->setReadOnly(true);
         file_->setAccessibleName(ui("File name"));
-        layout->addWidget(file_);
         progress_ = new QProgressBar(this);
         progress_->setObjectName("gif-progress");
         progress_->setTextVisible(false);
@@ -1590,6 +1628,7 @@ class GifPanel final : public QWidget {
         summary_->setObjectName("gif-frames");
         summary_->setWordWrap(true);
         layout->addWidget(summary_);
+        layout->addWidget(file_);
         layout->addStretch();
         clear();
     }
@@ -1603,10 +1642,24 @@ class GifPanel final : public QWidget {
         file_->clear();
         file_->setToolTip({});
         progress_->setValue(0);
+        preview_->clear();
+        preview_->hide();
+        format_->clear();
         elapsed_->setText("0:00");
         summary_->clear();
     }
-    void sample(const LcdGif& gif, qint64 seconds) {
+    void sample(const LcdGif& gif, qint64 seconds, const QImage& image, int scale, int delay) {
+        if (!image.isNull() && isVisible()) {
+            if (last_frame_ != image.cacheKey() || preview_->isHidden()) {
+                last_frame_ = image.cacheKey();
+                preview_->setPixmap(pixels::preview(image, QSize(256, 128), devicePixelRatioF()));
+                preview_->show();
+            }
+            format_->setText(QStringLiteral("%1 x %2 px   %3 fps")
+                                 .arg(image.width() * scale)
+                                 .arg(image.height() * scale)
+                                 .arg(100.0 / delay, 0, 'g', 3));
+        }
         elapsed_->setText(
             QStringLiteral("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0')));
         // Identical samples are coalesced. Show actual encoded frames and
@@ -1623,7 +1676,8 @@ class GifPanel final : public QWidget {
     }
 
   private:
-    QLabel* elapsed_;
+    QLabel *elapsed_, *preview_, *format_;
+    qint64 last_frame_ = 0;
     QLineEdit* file_;
     QProgressBar* progress_;
     QLabel* summary_;
@@ -1632,7 +1686,6 @@ class GifPanel final : public QWidget {
 void CalculatorWindow::build_docks() {
     gif_dock_ = caption(new QDockWidget(this), "GIF recording");
     gif_dock_->setObjectName("gif-dock");
-    gif_dock_->toggleViewAction()->setIcon(menu_art(palette(), MenuArt::film));
     gif_panel_ = new GifPanel(gif_dock_, gif_action_);
     set_scrollable_debug_page(gif_dock_, gif_panel_);
     addDockWidget(Qt::RightDockWidgetArea, gif_dock_);
@@ -2101,7 +2154,9 @@ void CalculatorWindow::update_actions() {
     sync_calculator_docks();
     if (!loaded) {
         pc_status_->clear();
-        cycles_status_->clear();
+        for (auto* extra :
+             {display_status_, keyboard_status_, sd_status_, debug_status_, target_status_})
+            extra->clear();
         speed_status_->clear();
         battery_status_->clear();
     }
@@ -2280,7 +2335,7 @@ void CalculatorWindow::disconnect_serial() {
 
 void CalculatorWindow::update_serial_status() {
     const auto observed = runtime_.observation();
-    serial_status_->setVisible(observed.serial_enabled);
+    serial_status_->setVisible(show_serial_status_ && observed.serial_enabled);
     if (!observed.serial_enabled)
         return;
     serial_status_->setText(serial_connected() ? ui("3Pin connected") : ui("3Pin unplugged"));
@@ -2314,6 +2369,7 @@ void CalculatorWindow::update_serial_status() {
 }
 
 void CalculatorWindow::set_running(bool running) {
+    resume_on_activation_ = false;
     if (script_running())
         return;
     if (import_future_ || storage_dialog_active_)
@@ -2369,6 +2425,16 @@ void CalculatorWindow::advance(u64 cycles) {
 }
 
 void CalculatorWindow::tick() {
+    update_inactive_pause();
+    if (autosave_job_ &&
+        autosave_job_->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        try {
+            autosave_job_->get();
+        } catch (const std::exception& error) {
+            note(ui("Autosave failed: %1").arg(localized_error(error.what())), LogLevel::warning);
+        }
+        autosave_job_.reset();
+    }
     if (storage_dialog_active_)
         return;
     if (import_future_) {
@@ -2415,8 +2481,13 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
         }
         update_actions();
     }
-    if (shown_breakpoint_ != observed.breakpoint && observed.breakpoint && !observed.watchpoint_hit)
+    if (!shown_breakpoint_ && observed.breakpoint && !observed.watchpoint_hit) {
         note(ui("Breakpoint %1").arg(hex32(observed.cpu.pc)));
+        if (show_breakpoint_) {
+            disassembly_dock_->show();
+            disassembly_dock_->raise();
+        }
+    }
     const bool state_changed =
         shown_running_ != observed.running || shown_breakpoint_ != observed.breakpoint;
     shown_running_ = observed.running;
@@ -2436,7 +2507,7 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
     // Keep LCD/input updates at 60 Hz, but do not recreate toolbar icons,
     // reformat status labels, or inspect debug state at the display frame rate.
     if (force || state_changed || !observed.running || !inspector_clock_.isValid() ||
-        inspector_clock_.elapsed() >= 125) {
+        inspector_clock_.elapsed() >= debug_refresh_ms_) {
         inspector_clock_.start();
         const QString run_state = observed.breakpoint ? ui("Breakpoint")
                                   : observed.running  ? ui("Running")
@@ -2444,8 +2515,18 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
         if (!storage_notice_.isActive())
             statusBar()->showMessage(run_state);
         pc_status_->setText(QStringLiteral("PC %1").arg(hex32(observed.cpu.pc)));
-        cycles_status_->setText(QString::number(qulonglong(observed.cpu.cycles)) +
-                                QStringLiteral(" cyc"));
+        display_status_->setText(observed.lcd_enabled && !observed.deep_standby ? ui("LCD on")
+                                                                                : ui("LCD off"));
+        keyboard_status_->setText(keyboard_layout_title(keyboard_layout_));
+        sd_status_->setText(observed.sd_present
+                                ? QStringLiteral("SD %1%2").arg(
+                                      display_size(observed.sd_capacity, storage_size_style_),
+                                      observed.sd_modified ? QStringLiteral("*") : QString{})
+                                : ui("No SD card"));
+        debug_status_->setText(ui("Breakpoints: %1")
+                                   .arg(qulonglong(observed.breakpoints.size() +
+                                                   observed.conditional_breakpoints.size())));
+        target_status_->setText(ui("Target %1").arg(speed_->currentText()));
         if (observed.profile.battery_adc) {
             const auto adc = ui("ADC channel %1").arg(observed.profile.battery_channel) +
                              QStringLiteral("  %1").arg(observed.battery_input);
@@ -3162,7 +3243,7 @@ void CalculatorWindow::refresh_recent_list() {
         return;
     recent_list_->clear();
     if (!test_mode_) {
-        const auto recent = QSettings().value(QStringLiteral("recentBackups")).toStringList();
+        const auto recent = AppSettings().value(QStringLiteral("recentBackups")).toStringList();
         for (const auto& path : recent) {
             auto* item = new QListWidgetItem(style()->standardIcon(QStyle::SP_FileIcon),
                                              recent_label(path), recent_list_);
@@ -3216,8 +3297,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         scroll->setFrameShape(QFrame::NoFrame);
         auto* widget = new QWidget;
         auto* outer = new QVBoxLayout(widget);
-        outer->setContentsMargins(10, 8, 10, 10);
-        outer->setSpacing(10);
+        outer->setContentsMargins(6, 4, 6, 6);
+        outer->setSpacing(8);
         outer->setAlignment(Qt::AlignTop);
         scroll->setWidget(widget);
         stack->addWidget(scroll);
@@ -3229,8 +3310,8 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         auto* inner = new QFormLayout(box);
         forms.append(inner);
-        inner->setContentsMargins(10, 8, 10, 10);
-        inner->setVerticalSpacing(6);
+        inner->setContentsMargins(10, 5, 10, 7);
+        inner->setVerticalSpacing(5);
         inner->setHorizontalSpacing(12);
         inner->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         inner->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -3238,29 +3319,68 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         parent->addWidget(box);
         return inner;
     };
-    const auto paired = [](QComboBox* choice, QCheckBox* option) {
+    const int field_width =
+        std::clamp(38 * dialog.fontMetrics().horizontalAdvance(QLatin1Char('0')), 300, 440);
+    const int second_label =
+        std::max(dialog.fontMetrics().horizontalAdvance(ui("Snapshots per ROM")),
+                 dialog.fontMetrics().horizontalAdvance(ui("GIF scale")));
+    const auto paired = [second_label](QWidget* first, const QString& title, QWidget* second) {
         auto* row = new QHBoxLayout;
-        row->setSpacing(16);
-        row->addWidget(choice, 3);
-        row->addWidget(option, 2);
+        row->setSpacing(12);
+        row->addWidget(first);
+        row->addSpacing(8);
+        auto* label = new QLabel(title);
+        label->setMinimumWidth(second_label);
+        label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        label->setBuddy(second);
+        row->addWidget(label);
+        row->addWidget(second);
+        row->addStretch();
         return row;
     };
-    const int field_width = 28 * dialog.fontMetrics().horizontalAdvance(QLatin1Char('0'));
-    QSettings settings;
+    AppSettings settings;
     auto* general = page(ui("General"), style()->standardIcon(QStyle::SP_FileDialogDetailedView));
     auto* emulation = page(ui("Emulation"), menu_art(palette(), MenuArt::device));
-    auto* appearance = page(ui("Appearance"), style()->standardIcon(QStyle::SP_DesktopIcon));
-    auto* workspace = page(ui("Workspace"), style()->standardIcon(QStyle::SP_TitleBarNormalButton));
-    auto* editor_form = page(ui("Editor"), style()->standardIcon(QStyle::SP_FileIcon));
-    auto* startup = section(general, ui("Application"));
+    auto* workspace = page(ui("View"), menu_art(palette(), MenuArt::display));
+    auto* editor_form = page(ui("Editor"), editor_icon(palette(), ToolIcon::program));
+    auto* startup = section(general, ui("General settings"));
     auto* language = new QComboBox(&dialog);
     for (const auto& entry : ui_languages)
         language->addItem(QString::fromUtf8(entry.name), QString::fromLatin1(entry.code));
     language->setCurrentIndex(language->findData(active_language()));
     auto* reopen = new QCheckBox(ui("Reopen last ROM on startup"), &dialog);
     reopen->setChecked(settings.value(QStringLiteral("startup/reopen"), true).toBool());
-    startup->addRow(ui("Language"), paired(language, reopen));
+    startup->addRow(ui("Language"), language);
+    startup->addRow(reopen);
+
+    auto* saving = section(general, ui("Autosave"));
+    auto* autosave_enabled = new QCheckBox(ui("Automatically save snapshots"), &dialog);
+    autosave_enabled->setObjectName("preferences-autosave");
+    autosave_enabled->setChecked(autosave_timer_.isActive());
+    saving->addRow(autosave_enabled);
+    auto* minutes = new QSpinBox(&dialog);
+    minutes->setObjectName("preferences-autosave-minutes");
+    minutes->setRange(1, 1440);
+    minutes->setSuffix(ui(" min"));
+    minutes->setValue(settings.value("autosave/minutes", 5).toInt());
+    auto* keep = new QSpinBox(&dialog);
+    keep->setObjectName("preferences-autosave-keep");
+    keep->setRange(1, 999);
+    keep->setValue(autosave_keep_);
+    for (auto* option : {minutes, keep}) {
+        option->setEnabled(autosave_enabled->isChecked());
+        connect(autosave_enabled, &QCheckBox::toggled, option, &QSpinBox::setEnabled);
+    }
+    saving->addRow(ui("Save interval"), paired(minutes, ui("Snapshots per ROM"), keep));
+
     auto* arrangement = section(workspace, ui("Main window"));
+    auto* theme = new QComboBox(&dialog);
+    theme->setObjectName("preferences-theme");
+    theme->addItem(ui("System"), QString{});
+    for (const auto& name : QStyleFactory::keys())
+        theme->addItem(name, name);
+    theme->setCurrentIndex(std::max(0, theme->findData(settings.value("ui/theme").toString())));
+    arrangement->addRow(ui("Theme"), theme);
     auto* layout_choice = new QComboBox(&dialog);
     layout_choice->setObjectName("preferences-layout");
     auto* manage_layout =
@@ -3281,11 +3401,13 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         manage_layouts(&selected);
         fill_layouts(selected);
     });
+    arrangement->addRow(ui("Layout"), managed_choice(layout_choice, manage_layout));
+    auto* appearance_fields = section(workspace, ui("Calculator"));
     auto* separate = new QCheckBox(ui("Separate LCD and keypad"), &dialog);
     separate->setObjectName("preferences-split");
     const bool split_display_before = split_display_;
     separate->setChecked(split_display_);
-    arrangement->addRow(ui("Layout"), managed_choice(layout_choice, manage_layout, separate));
+    appearance_fields->addRow(separate);
     const std::array titles{ui("Rotation"), ui("LCD rotation"), ui("Keypad rotation")};
     std::array<QComboBox*, 3> angles{};
     for (std::size_t i = 0; i < angles.size(); ++i) {
@@ -3308,7 +3430,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     angle_row->addWidget(keypad_label);
     angle_row->addWidget(angles[2]);
     angle_row->addStretch();
-    arrangement->addRow(angle_label, angle_row);
+    appearance_fields->addRow(angle_label, angle_row);
     const auto show_rotations = [=](bool split) {
         angle_label->setText(titles[split ? 1 : 0]);
         angle_label->setBuddy(angles[split ? 1 : 0]);
@@ -3327,7 +3449,13 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     rate->setCurrentIndex(speed_->currentIndex());
     auto* auto_acceleration = new QCheckBox(ui("Accelerate link transfers"), &dialog);
     auto_acceleration->setChecked(auto_accelerate_link_);
-    timing->addRow(ui("Speed"), paired(rate, auto_acceleration));
+    timing->addRow(ui("Speed"), rate);
+    timing->addRow(auto_acceleration);
+    auto* pause_inactive =
+        new QCheckBox(ui("Pause emulation when the window is inactive"), &dialog);
+    pause_inactive->setObjectName("preferences-pause-inactive");
+    pause_inactive->setChecked(pause_inactive_);
+    timing->addRow(pause_inactive);
     auto* battery = section(emulation, ui("Battery"));
     battery->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
     std::function<void()> apply_battery;
@@ -3340,7 +3468,6 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         battery->addRow(ui("Battery type"), disabled);
     }
 
-    auto* appearance_fields = section(appearance, ui("Calculator"));
     HotkeyDraft hotkeys(section(workspace, ui("Keyboard shortcuts")), keyboard_layout_,
                         hotkey_profile_);
     auto* skins = populate_skin_choices();
@@ -3349,7 +3476,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     auto* auto_skin = new QCheckBox(ui("Automatically match skin to ROM"), &dialog);
     auto_skin->setObjectName(QStringLiteral("preferences-auto-skin"));
     auto_skin->setChecked(automatic_skin_);
-    appearance_fields->addRow(ui("Skin"), managed_choice(skins, manage_skin, auto_skin));
+    appearance_fields->addRow(ui("Skin"), managed_choice(skins, manage_skin));
 
     auto display_draft = display_;
     bool edited_palettes = false;
@@ -3374,9 +3501,16 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     const bool original_light = backlight_action_->isChecked();
     backlight->setChecked(original_light);
     backlight->setEnabled(backlight_action_->isEnabled());
-    appearance_fields->addRow(ui("LCD colors"),
-                              managed_choice(palette_choice, manage_lcd, backlight));
-    auto* scale_form = section(appearance, ui("Scaling"));
+    appearance_fields->addRow(ui("Monochrome LCD colors"),
+                              managed_choice(palette_choice, manage_lcd));
+    auto* appearance_options = new QHBoxLayout;
+    appearance_options->addWidget(auto_skin);
+    appearance_options->addSpacing(16);
+    appearance_options->addWidget(backlight);
+    appearance_options->addStretch();
+    appearance_fields->addRow(appearance_options);
+    auto* scale_form = section(workspace, ui("Scaling"));
+    workspace->insertWidget(2, scale_form->parentWidget());
     scale_form->parentWidget()->setObjectName("scaling-section");
     const auto program_font = [this] {
         if (!observation().loaded)
@@ -3386,9 +3520,17 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     };
     auto* scaling = new QComboBox(&dialog);
     scaling->setObjectName("pixel-scaling");
-    scaling->addItems({ui("Pixel coverage"), ui("Nearest neighbor"), ui("Sharp pixels"),
-                       QStringLiteral("Smoothstep"), QStringLiteral("Scale2x"),
-                       QStringLiteral("Scale3x")});
+    const auto algorithm = [](const QString& name, const QString& original) {
+        if (name.compare(original, Qt::CaseInsensitive) == 0)
+            return original;
+        return ui("%1 (%2)").arg(name, original);
+    };
+    scaling->addItems({algorithm(ui("Pixel coverage"), "Pixel Coverage"),
+                       algorithm(ui("Nearest neighbor"), "Nearest Neighbor"),
+                       algorithm(ui("Sharp pixels"), "Sharp Pixels"),
+                       algorithm(ui("Smoothstep"), "Smoothstep"),
+                       algorithm(ui("Scale2x"), "Scale2x"), algorithm(ui("Scale3x"), "Scale3x"),
+                       algorithm(ui("Sharp bilinear"), "Sharp Bilinear")});
     scaling->setCurrentIndex(int(pixels::filter()));
     scaling->setMaximumWidth(field_width);
     scale_form->addRow(ui("Scaling algorithm"), scaling);
@@ -3411,12 +3553,12 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     samples->setBackgroundRole(QPalette::Base);
     samples->setAutoFillBackground(true);
     auto* gallery = new QGridLayout(samples);
-    gallery->setContentsMargins(6, 6, 6, 8);
+    gallery->setContentsMargins(6, 4, 6, 4);
     gallery->setHorizontalSpacing(10);
     // On a narrow desktop put the 1× and 1.5× samples one above the other.
     // Never shrink a sample below its captioned magnification.
     const bool compact = dialog.parentWidget()->screen()->availableGeometry().width() < 920;
-    gallery->setVerticalSpacing(compact ? 4 : 8);
+    gallery->setVerticalSpacing(4);
     const auto glyph_image = sample_glyphs(program_font(), palette().text().color().rgb());
     std::array<ScalingPreview*, 3> screens{};
     for (int i = 0; i < 3; ++i) {
@@ -3525,7 +3667,12 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                             std::pair{rom_status_, ui("ROM file")},
                             std::pair{firmware_status_, ui("Firmware")},
                             std::pair{pc_status_, QStringLiteral("PC")},
-                            std::pair{cycles_status_, ui("Cycles")},
+                            std::pair{display_status_, ui("LCD power")},
+                            std::pair{keyboard_status_, ui("Keyboard layout")},
+                            std::pair{sd_status_, ui("SD card")},
+                            std::pair{debug_status_, ui("Breakpoints")},
+                            std::pair{serial_status_, QStringLiteral("3Pin")},
+                            std::pair{target_status_, ui("Target speed")},
                             std::pair{speed_status_, ui("Speed")},
                             std::pair{battery_status_, ui("Battery")}};
 
@@ -3541,9 +3688,11 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         auto* item = new QListWidgetItem(found->second, status_list);
         item->setData(Qt::UserRole, name);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsDragEnabled);
-        item->setCheckState(!found->first->isHidden() ? Qt::Checked : Qt::Unchecked);
+        const bool selected =
+            found->first == serial_status_ ? show_serial_status_ : !found->first->isHidden();
+        item->setCheckState(selected ? Qt::Checked : Qt::Unchecked);
     }
-    status_list->setFixedHeight(status_list->sizeHintForRow(0) * status_list->count() +
+    status_list->setFixedHeight(status_list->sizeHintForRow(0) * std::min(8, status_list->count()) +
                                 2 * status_list->frameWidth());
     auto* instructions =
         new QLabel(ui("Drag to reorder. Check items to show them in the status bar."), &dialog);
@@ -3577,7 +3726,10 @@ void CalculatorWindow::preferences(const QString& editor_language) {
             const auto name = item->data(Qt::UserRole).toString();
             order.push_back(name);
             if (apply) {
-                if (auto* field = findChild<QLabel*>(name))
+                if (name == serial_status_->objectName()) {
+                    show_serial_status_ = item->checkState() == Qt::Checked;
+                    update_serial_status();
+                } else if (auto* field = findChild<QLabel*>(name))
                     field->setVisible(item->checkState() == Qt::Checked);
             }
             if (item->checkState() == Qt::Checked) {
@@ -3603,7 +3755,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog,
             [&] { preview_status(); });
     preview_status();
-    auto* storage = section(general, ui("Storage"));
+    auto* storage = section(emulation, ui("Storage"));
     auto* live_refresh = storage_panel_->findChild<QCheckBox*>("storage-auto-refresh");
     auto* refresh_files = new QCheckBox(ui("Auto refresh"), &dialog);
     refresh_files->setObjectName("preferences-auto-refresh");
@@ -3616,8 +3768,11 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     sizes->setMaximumWidth(2 * field_width);
     storage->addRow(ui("Size format"), sizes);
     auto* encoding = new QComboBox(&dialog);
-    encoding->addItems({ui("Automatic (UTF-8 / GB18030)"), QStringLiteral("GB18030"),
-                        QStringLiteral("Shift-JIS"), ui("Escaped bytes")});
+    for (const auto& codec : filename_codecs)
+        encoding->addItem(!codec.name
+                              ? ui("Escaped bytes")
+                              : (codec.windows_page == 65001 ? ui("Automatic (UTF-8)")
+                                                             : QString::fromLatin1(codec.name)));
     encoding->setCurrentIndex(filename_encoding_);
     encoding->setMaximumWidth(2 * field_width);
     storage->addRow(ui("Filename encoding"), encoding);
@@ -3626,9 +3781,37 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     personal_path->setTextInteractionFlags(Qt::TextSelectableByMouse);
     personal_path->setWordWrap(true);
     personal->addRow(personal_path);
-    auto* open_personal = new QPushButton(ui("Open data directory"), &dialog);
-    auto* backup_personal = new QPushButton(ui("Export personal data…"), &dialog);
-    auto* restore_personal = new QPushButton(ui("Import personal data…"), &dialog);
+    auto* usage = new QLabel(&dialog);
+    usage->setObjectName("preferences-data-size");
+    show_folder_usage(usage, personalization_root());
+    personal->addRow(ui("Space used"), usage);
+    auto* portable = new QCheckBox(ui("Use portable settings"), &dialog);
+    portable->setObjectName("preferences-portable");
+    portable->setChecked(portable_after_restart());
+    portable->setEnabled(portable_preferences() == portable_after_restart());
+    personal->addRow(portable);
+    bool copy_data = false;
+    connect(portable, &QCheckBox::toggled, &dialog, [&](bool enabled) {
+        if (enabled == portable_preferences())
+            return;
+        const auto prompt =
+            enabled ? ui("Copy settings and personal data to the user folder beside Emu98?")
+                    : ui("Copy settings and personal data to the system user folder?");
+        const auto reply = QMessageBox::question(
+            &dialog, ui("Use portable settings"),
+            prompt + QStringLiteral("\n\n") +
+                ui("Copying replaces the settings and data there. ROMs and snapshots stay where "
+                   "they are. Restart Emu98 to switch folders."),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (reply == QMessageBox::Cancel) {
+            const QSignalBlocker block(portable);
+            portable->setChecked(!enabled);
+        }
+        copy_data = reply == QMessageBox::Yes;
+    });
+    auto* open_personal = new QPushButton(ui("Open directory"), &dialog);
+    auto* backup_personal = new QPushButton(ui("Export…"), &dialog);
+    auto* restore_personal = new QPushButton(ui("Import…"), &dialog);
     backup_personal->setObjectName(QStringLiteral("personalization-export"));
     restore_personal->setObjectName(QStringLiteral("personalization-import"));
     open_personal->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
@@ -3711,26 +3894,46 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     lock_keys->setObjectName(QStringLiteral("disable-script-keys"));
     lock_keys->setChecked(lock_script_keys_);
     scripts->addRow(lock_keys);
+    ScriptLimitDraft script_limits(settings);
+    auto* limits = new QPushButton(ui("Execution limits…"), &dialog);
+    limits->setObjectName("preferences-script-limits");
+    limits->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    scripts->addRow(limits);
+    connect(limits, &QPushButton::clicked, &dialog, [&] { script_limits.edit(&dialog); });
     auto* recording = section(general, ui("GIF recording"));
+    general->insertWidget(2, recording->parentWidget());
     auto* fps = new QComboBox(&dialog);
     fps->setObjectName("preferences-gif-fps");
     for (int value : {5, 10, 20, 25})
-        fps->addItem(QString::number(value), value);
+        fps->addItem(QStringLiteral("%1 fps").arg(value), value);
     fps->setCurrentIndex(fps->findData(gif_fps_));
-    fps->setFixedWidth(field_width / 2);
     auto* scale = new QSpinBox(&dialog);
     scale->setObjectName("preferences-gif-scale");
     scale->setRange(1, 4);
     scale->setValue(gif_scale_);
     scale->setSuffix(QStringLiteral("×"));
-    scale->setFixedWidth(field_width / 2);
-    recording->addRow(ui("GIF frame rate (fps)"), fps);
-    recording->addRow(ui("GIF scale"), scale);
+    recording->addRow(ui("Frame rate"), paired(fps, ui("GIF scale"), scale));
+    auto* skip = new QSpinBox(&dialog);
+    skip->setObjectName("preferences-gif-skip");
+    skip->setRange(0, 9);
+    skip->setValue(gif_skip_);
+    recording->addRow(ui("Frames to skip"), skip);
     auto* follow = new QCheckBox(ui("Follow PC"), &dialog);
     follow->setObjectName("preferences-follow-pc");
     follow->setChecked(follow_pc_->isChecked());
     auto* logging = section(emulation, ui("Debug"));
     logging->addRow(follow);
+    auto* reveal = new QCheckBox(ui("Show disassembly when a breakpoint is hit"), &dialog);
+    reveal->setObjectName("preferences-reveal-breakpoint");
+    reveal->setChecked(show_breakpoint_);
+    logging->addRow(reveal);
+    auto* debug_interval = new QSpinBox(&dialog);
+    debug_interval->setObjectName("preferences-debug-refresh");
+    debug_interval->setRange(50, 5000);
+    debug_interval->setSingleStep(50);
+    debug_interval->setSuffix(" ms");
+    debug_interval->setValue(debug_refresh_ms_);
+    logging->addRow(ui("Debugger refresh interval"), debug_interval);
     auto* severity = new QComboBox(&dialog);
     severity->addItems({ui("Debug"), ui("Information"), ui("Warning"), ui("Error")});
     severity->setCurrentIndex(int(log_level_));
@@ -3756,7 +3959,7 @@ void CalculatorWindow::preferences(const QString& editor_language) {
         new QLineEdit(settings.value("editor/externalExecutable").toString(), &dialog);
     executable->setObjectName("editor-external-executable");
     executable->setClearButtonEnabled(true);
-    auto* browse = new QPushButton(style()->standardIcon(QStyle::SP_DirOpenIcon), {}, &dialog);
+    auto* browse = new QPushButton(editor_icon(palette(), ToolIcon::open), {}, &dialog);
     browse->setObjectName("editor-external-browse");
     browse->setToolTip(ui("Select an executable"));
     browse->setAccessibleName(browse->toolTip());
@@ -3799,6 +4002,30 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     tip(recording, fps, ui("More frames per second make motion smoother and increase file size."));
     tip(recording, scale, ui("Multiply the width and height of each recorded frame."));
     tip(logging, severity, ui("Hide messages below this severity in the session log."));
+    // Use one control grid across pages. The two-line skin delegate needs a
+    // taller row, but its right edge and the manager column stay aligned.
+    const int row_height =
+        std::max({executable->sizeHint().height(), language->sizeHint().height(),
+                  manage_layout->sizeHint().height(), scale->sizeHint().height()});
+    const int compact_width = std::max({fps->sizeHint().width(), minutes->sizeHint().width(),
+                                        debug_interval->sizeHint().width(), 96});
+    const int combo_width = std::max(field_width, scaling->sizeHint().width() + 8);
+    for (auto* box : dialog.findChildren<QComboBox*>()) {
+        const bool short_field = box == fps || std::ranges::find(angles, box) != angles.end();
+        const int h = box == skins ? std::max(row_height, skins->sizeHint().height()) : row_height;
+        box->setFixedSize(short_field ? compact_width : combo_width, h);
+        if (!short_field)
+            box->view()->setMinimumWidth(combo_width);
+    }
+    for (auto* spin : {minutes, keep, scale, skip, debug_interval})
+        spin->setFixedSize(compact_width, row_height);
+    for (auto* button : dialog.findChildren<QPushButton*>()) {
+        if (button->text().isEmpty() && !button->icon().isNull())
+            button->setFixedSize(row_height, row_height);
+    }
+    executable->setFixedSize(combo_width, row_height);
+    arguments->setFixedSize(combo_width, row_height);
+    path_row->addStretch();
     QHash<QWidget*, int> columns;
     for (auto* form : std::as_const(forms)) {
         int& column = columns[form->parentWidget()->parentWidget()];
@@ -3842,8 +4069,14 @@ void CalculatorWindow::preferences(const QString& editor_language) {
     const auto chrome =
         QSize(nav->width() + content->spacing() + margin.left() + margin.right(),
               buttons->sizeHint().height() + layout->spacing() + margin.top() + margin.bottom());
-    const auto fit = appearance->parentWidget()->minimumSizeHint() + chrome;
-    size_desktop_window(dialog, QSize(740, 480).expandedTo(fit), QSize(900, 600));
+    const auto fit = QSize(workspace->parentWidget()->minimumSizeHint().width() +
+                               style()->pixelMetric(QStyle::PM_ScrollBarExtent),
+                           arrangement->parentWidget()->minimumSizeHint().height() +
+                               appearance_fields->parentWidget()->minimumSizeHint().height() +
+                               scale_form->parentWidget()->minimumSizeHint().height() +
+                               3 * workspace->spacing() + 12) +
+                     chrome;
+    size_desktop_window(dialog, QSize(740, 480), QSize(940, 680).expandedTo(fit));
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         try {
@@ -3901,6 +4134,11 @@ void CalculatorWindow::preferences(const QString& editor_language) {
             storage_panel_->set_display_options(storage_size_style_, filename_encoding_);
             gif_fps_ = fps->currentData().toInt();
             gif_scale_ = scale->value();
+            gif_skip_ = skip->value();
+            show_breakpoint_ = reveal->isChecked();
+            debug_refresh_ms_ = debug_interval->value();
+            debug_workspace_->set_refresh_interval(debug_refresh_ms_);
+            pause_inactive_ = pause_inactive->isChecked();
             lock_script_keys_ = lock_keys->isChecked();
             log_level_ = LogLevel(severity->currentIndex());
             rebuild_log();
@@ -3910,6 +4148,23 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                 settings.setValue(QStringLiteral("storage/filename-encoding"), filename_encoding_);
                 settings.setValue(QStringLiteral("recording/fps"), gif_fps_);
                 settings.setValue(QStringLiteral("recording/scale"), gif_scale_);
+                settings.setValue("recording/skip", gif_skip_);
+                settings.setValue("debug/reveal-breakpoint", show_breakpoint_);
+                settings.setValue("debug/refresh-ms", debug_refresh_ms_);
+                settings.setValue("window/pause-inactive", pause_inactive_);
+                settings.setValue("ui/theme", theme->currentData().toString());
+                settings.setValue("autosave/enabled", autosave_enabled->isChecked());
+                settings.setValue("autosave/minutes", minutes->value());
+                settings.setValue("autosave/keep", keep->value());
+                autosave_keep_ = keep->value();
+                if (autosave_enabled->isChecked()) {
+                    if (!autosave_timer_.isActive() ||
+                        autosave_timer_.interval() != 60000 * minutes->value())
+                        autosave_timer_.start(60000 * minutes->value());
+                } else {
+                    autosave_timer_.stop();
+                }
+                script_limits.save(settings);
                 settings.setValue(QStringLiteral("script/lock-input"), lock_script_keys_);
                 settings.setValue(QStringLiteral("log/level"), int(log_level_));
                 store_preferences();
@@ -3937,6 +4192,15 @@ void CalculatorWindow::preferences(const QString& editor_language) {
                     editor->set_word_wrap(wrap->isChecked());
                 }
             (void)set_ui_language(language->currentData().toString(), !test_mode_);
+            if (!test_mode_) {
+                settings.sync();
+                if (settings.status() != AppSettings::NoError)
+                    throw Fault("Cannot save preferences");
+                if (portable->isEnabled() && portable->isChecked() != portable_preferences())
+                    switch_preferences_on_restart(portable->isChecked(), copy_data);
+                apply_saved_theme();
+            }
+            refresh();
             dialog.accept();
         } catch (const std::exception& error) {
             QMessageBox::warning(&dialog, ui("Preferences…"), localized_error(error.what()));
@@ -4019,7 +4283,7 @@ void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> i
 void CalculatorWindow::remember_path(const QString& path) {
     if (test_mode_)
         return;
-    QSettings settings;
+    AppSettings settings;
     auto recent = settings.value(QStringLiteral("recentBackups")).toStringList();
     const auto absolute = QFileInfo(path).absoluteFilePath();
     recent.removeAll(absolute);
@@ -4034,7 +4298,7 @@ void CalculatorWindow::remember_path(const QString& path) {
 void CalculatorWindow::rebuild_recent() {
     recent_menu_->clear();
     if (!test_mode_) {
-        const QSettings settings;
+        const AppSettings settings;
         const auto recent = settings.value(QStringLiteral("recentBackups")).toStringList();
         for (const auto& path : recent) {
             auto* action = recent_menu_->addAction(
@@ -4046,7 +4310,7 @@ void CalculatorWindow::rebuild_recent() {
         if (!recent.isEmpty()) {
             recent_menu_->addSeparator();
             recent_menu_->addAction(ui("Clear recent backups"), this, [this] {
-                QSettings recent_settings;
+                AppSettings recent_settings;
                 recent_settings.remove(QStringLiteral("recentBackups"));
                 publish_recent_roms({});
                 refresh_recent_list();
@@ -4351,7 +4615,7 @@ void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
         }
         const bool writing = mode == SdAction::create || mode == SdAction::direct;
         const auto key = QStringLiteral("sd/hide-write-warning");
-        QSettings settings;
+        AppSettings settings;
         // The access chooser already explains that changes go to this image.
         if (writing && !chose_access && !settings.value(key, false).toBool()) {
             QDialog confirm(this);
@@ -4493,6 +4757,69 @@ bool CalculatorWindow::save_flash() {
     if (running)
         set_running(true);
     return ok;
+}
+
+void CalculatorWindow::update_inactive_pause() {
+    if ((!pause_inactive_ && !resume_on_activation_) || closing_ || script_running() ||
+        import_future_ || storage_dialog_active_ || serial_connected())
+        return;
+    // A floating tool or a dialog belonging to this calculator is still active.
+    auto* active = QApplication::activeWindow();
+    while (active && active != this)
+        active = active->parentWidget();
+    const auto state = observation();
+    if (pause_inactive_ && (!active || isMinimized())) {
+        if (state.running && !state.breakpoint) {
+            set_running(false);
+            resume_on_activation_ = true;
+        }
+    } else if (resume_on_activation_) {
+        resume_on_activation_ = false;
+        if (state.loaded && !state.running && !state.breakpoint && state.fault.empty())
+            set_running(true);
+    }
+}
+
+void CalculatorWindow::autosave() {
+    // The owner thread takes a consistent snapshot between execution slices.
+    // Never stop the UI, borrow machine memory or write on the owner thread.
+    if (autosave_job_ || closing_ || !observation().loaded || rom_identity_.sha256.empty() ||
+        serial_connected() || script_running() || storage_dialog_active_ || import_future_ ||
+        storage_panel_->busy() || observation().examination_mode)
+        return;
+    const auto path =
+        QDir(personalization_root())
+            .filePath(QStringLiteral("autosave/") + QString::fromStdString(rom_identity_.sha256));
+    try {
+        auto snapshot = runtime_.submit([](Session& session) { return session.save_snapshot(); });
+        autosave_job_.emplace(std::async(std::launch::async, [path, keep = autosave_keep_,
+                                                              task =
+                                                                  std::move(snapshot)]() mutable {
+            const auto bytes = task.get();
+            QDir folder(path);
+            if (!folder.mkpath(QStringLiteral(".")))
+                throw Fault("Cannot create the autosave folder");
+            QLockFile lock(folder.filePath(QStringLiteral(".autosave.lock")));
+            if (!lock.tryLock(5000))
+                throw Fault("Cannot lock the autosave folder");
+            const auto name = QStringLiteral("auto-%1-%2.e98state")
+                                  .arg(QDateTime::currentDateTimeUtc().toString(
+                                           QStringLiteral("yyyyMMdd-HHmmss-zzz")),
+                                       QUuid::createUuid().toString(QUuid::Id128));
+            write_export(folder.filePath(name), bytes);
+            // Prune only our files and only after the new file is committed.
+            const QRegularExpression generated(
+                QStringLiteral("^auto-[0-9]{8}-[0-9]{6}-[0-9]{3}-[0-9a-f]{32}\\.e98state$"));
+            int retained = 1;
+            for (const auto& file : folder.entryList(QDir::Files | QDir::NoSymLinks, QDir::Time)) {
+                if (file != name && generated.match(file).hasMatch() && ++retained > keep &&
+                    !folder.remove(file))
+                    throw Fault("Cannot remove an old autosave");
+            }
+        }));
+    } catch (const std::exception& error) {
+        note(ui("Autosave failed: %1").arg(localized_error(error.what())), LogLevel::warning);
+    }
 }
 
 void CalculatorWindow::save_state_file(const QString& path) {
@@ -4719,22 +5046,9 @@ void CalculatorWindow::toggle_gif() {
     gif_path_ = path;
     gif_stamp_ = OutputStamp(path);
     gif_.emplace(unsigned(gif_scale_));
-    gif_delay_ = u16(100 / gif_fps_);
+    gif_delay_ = u16((100 / gif_fps_) * (1 + gif_skip_));
     gif_panel_->set_path(path);
-    if (gif_dock_->isHidden()) {
-        gif_dock_->setFloating(true);
-        gif_dock_->resize(gif_panel_->sizeHint().expandedTo(QSize(300, 150)));
-        const auto available = screen()->availableGeometry();
-        const auto frame = frameGeometry();
-        const int x = frame.right() + gif_dock_->width() + 8 < available.right()
-                          ? frame.right() + 8
-                          : frame.left() - gif_dock_->width() - 8;
-        gif_dock_->move(std::max(available.left(), x),
-                        std::max(available.top(),
-                                 std::min(frame.top(), available.bottom() - gif_dock_->height())));
-        gif_dock_->show();
-    }
-    gif_dock_->raise();
+    show_recording_dock(gif_dock_);
     gif_clock_.start();
     sample_gif();
     if (gif_)
@@ -4762,25 +5076,12 @@ void CalculatorWindow::sample_gif() {
         stop_gif(localized_error(error.what()));
         return;
     }
-    gif_panel_->sample(*gif_, seconds);
+    gif_panel_->sample(*gif_, seconds, rendered(), gif_scale_, gif_delay_);
     const auto left = gif_->remaining_frames();
     if (!left) {
         stop_gif(gif_->frames() == LcdGif::frame_limit ? ui("Frame limit reached.")
                                                        : ui("64 MiB limit reached."));
         return;
-    }
-    const bool warn = seconds >= 270 || left <= 1000u / gif_delay_;
-    const auto progress = ui("GIF %1 s / %2 frames left").arg(seconds).arg(left);
-    if (auto* button = findChild<QToolButton*>("gif-record-stop")) {
-        button->setText((warn ? QStringLiteral("⚠ ") : QString{}) +
-                        QStringLiteral("GIF %1:%2")
-                            .arg(seconds / 60)
-                            .arg(seconds % 60, 2, 10, QLatin1Char('0')));
-        button->setToolTip(ui("Stop GIF recording") + "\n" + progress +
-                           QStringLiteral("\n%1 / 300 s / %2 / 3000 / %3 / 64 MiB")
-                               .arg(seconds)
-                               .arg(gif_->frames())
-                               .arg(double(gif_->size()) / 1048576.0, 0, 'f', 1));
     }
 }
 
@@ -5306,7 +5607,6 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         note(ui("Starting native USB import."), LogLevel::debug);
         resume_after_import_ = running;
         import_total_ = int(plan->items);
-        import_programs_ = main_memory;
         import_progress_count_ = std::make_shared<std::atomic<std::size_t>>(0);
         import_cancel_ = std::make_shared<std::atomic_bool>(false);
         import_future_.emplace(runtime_.submit(
@@ -5324,11 +5624,8 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                     session.import_storage(files, directory, progress, replace, cancelled);
             }));
         set_busy(true);
-        // A single item and an atomic MSC write have no intermediate file
-        // boundary. Use a busy indicator instead of a stationary 1/1 counter.
-        const bool incremental = import_total_ > 1 && !observation().usb_mass_storage;
-        import_progress_ = new QProgressDialog(ui("Importing…"), QString{}, 0,
-                                               incremental ? import_total_ + 1 : 0, this);
+        import_progress_ = new QProgressDialog(ui("Importing %1 / %2").arg(0).arg(import_total_),
+                                               QString{}, 0, import_total_ + 1, this);
         import_progress_->setCancelButton(nullptr);
         import_progress_->setObjectName(QStringLiteral("storage-import-progress"));
         import_progress_->setWindowTitle(ui("Import"));
@@ -5377,16 +5674,10 @@ void CalculatorWindow::set_busy(bool busy) {
 void CalculatorWindow::finish_import() {
     if (import_progress_) {
         const int count = int(import_progress_count_->load());
-        QString message = ui("Importing…");
-        if (count >= import_total_)
-            message = ui("Verifying imported files…");
-        else if (import_progress_->maximum())
-            message =
-                (import_programs_ ? ui("Importing item %1 of %2…") : ui("Importing file %1 of %2…"))
-                    .arg(count + 1)
-                    .arg(import_total_);
-        else if (import_total_ > 1)
-            message = ui("Importing %1 items…").arg(import_total_);
+        const auto message = count >= import_total_
+                                 ? ui("Verifying imported files…")
+                                 : ui("Importing %1 / %2").arg(count).arg(import_total_);
+        statusBar()->showMessage(message);
         import_progress_->setLabelText(message);
         if (auto* bar = import_progress_->findChild<QProgressBar*>(); bar && bar->maximum())
             bar->setValue(count);
@@ -5660,7 +5951,16 @@ void CalculatorWindow::new_window(bool duplicate) {
 }
 
 void CalculatorWindow::restore_preferences() {
-    const QSettings settings;
+    const AppSettings settings;
+    pause_inactive_ = settings.value("window/pause-inactive", false).toBool();
+    autosave_keep_ = std::clamp(settings.value("autosave/keep", 5).toInt(), 1, 999);
+    if (settings.value("autosave/enabled", false).toBool())
+        autosave_timer_.start(60000 *
+                              std::clamp(settings.value("autosave/minutes", 5).toInt(), 1, 1440));
+    show_breakpoint_ = settings.value("debug/reveal-breakpoint", false).toBool();
+    debug_refresh_ms_ = std::clamp(settings.value("debug/refresh-ms", 250).toInt(), 50, 5000);
+    debug_workspace_->set_refresh_interval(debug_refresh_ms_);
+    gif_skip_ = std::clamp(settings.value("recording/skip", 0).toInt(), 0, 9);
     automatic_skin_ = settings.value(QStringLiteral("window/auto-skin"), true).toBool();
     const auto saved_skin = settings.value(QStringLiteral("window/skin")).toString();
     // Upgrade the former default grid once; preserve explicitly chosen custom skins.
@@ -5688,7 +5988,8 @@ void CalculatorWindow::restore_preferences() {
         split_layout_needs_sizing_ = true;
     }
     follow_pc_->setChecked(settings.value("window/follow-pc", true).toBool());
-    const auto index = speed_->findData(settings.value(QStringLiteral("window/speed"), 100));
+    const auto index =
+        speed_->findData(settings.value(QStringLiteral("window/speed"), 100).toInt());
     if (index >= 0)
         speed_->setCurrentIndex(index);
     auto display = load_display_preferences();
@@ -5701,7 +6002,8 @@ void CalculatorWindow::restore_preferences() {
     storage_size_style_ =
         std::clamp(settings.value(QStringLiteral("storage/size-style"), 0).toInt(), 0, 2);
     filename_encoding_ =
-        std::clamp(settings.value(QStringLiteral("storage/filename-encoding"), 0).toInt(), 0, 3);
+        std::clamp(settings.value(QStringLiteral("storage/filename-encoding"), 0).toInt(), 0,
+                   int(std::size(filename_codecs)) - 1);
     storage_panel_->set_display_options(storage_size_style_, filename_encoding_);
     gif_fps_ = settings.value(QStringLiteral("recording/fps"), 10).toInt();
     if (gif_fps_ != 5 && gif_fps_ != 10 && gif_fps_ != 20 && gif_fps_ != 25)
@@ -5720,8 +6022,11 @@ void CalculatorWindow::restore_preferences() {
     restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
     apply_status_order(
         settings.value(QStringLiteral("status/order"), status_order_).toStringList());
-    for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,
-                        cycles_status_, speed_status_, battery_status_}) {
+    show_serial_status_ = settings.value("status/status-serial", true).toBool();
+    for (const auto& id : status_order_) {
+        auto* label = findChild<QLabel*>(id);
+        if (!label || label == serial_status_)
+            continue;
         const bool default_visible = label == model_status_ || label == profile_status_ ||
                                      label == speed_status_ || label == battery_status_;
         label->setVisible(
@@ -5733,7 +6038,7 @@ void CalculatorWindow::restore_preferences() {
 void CalculatorWindow::store_preferences() {
     if (test_mode_)
         return;
-    QSettings settings;
+    AppSettings settings;
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("window/layout"), saveState(1));
     settings.setValue(QStringLiteral("window/speed"), speed_->currentData());
@@ -5749,9 +6054,11 @@ void CalculatorWindow::store_preferences() {
     if (observation().loaded && QFileInfo(source_).isFile())
         settings.setValue(QStringLiteral("startup/last-rom"),
                           QFileInfo(source_).absoluteFilePath());
-    for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,
-                        cycles_status_, speed_status_, battery_status_})
-        settings.setValue(QStringLiteral("status/") + label->objectName(), !label->isHidden());
+    for (const auto& id : status_order_) {
+        if (auto* label = findChild<QLabel*>(id))
+            settings.setValue(QStringLiteral("status/") + id,
+                              label == serial_status_ ? show_serial_status_ : !label->isHidden());
+    }
 }
 
 void CalculatorWindow::closeEvent(QCloseEvent* event) {

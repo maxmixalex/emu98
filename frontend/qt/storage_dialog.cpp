@@ -1,3 +1,4 @@
+#include <QApplication>
 #include "validated_input.hpp"
 #include "rom_dialogs.hpp"
 #include <QSaveFile>
@@ -10,7 +11,7 @@
 #include <QGridLayout>
 #include <QCursor>
 #include <QCheckBox>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QPainter>
 #include <QFrame>
 #include <QDialog>
@@ -92,24 +93,7 @@ QIcon sd_card_icon() {
     return QIcon(image);
 }
 static QIcon main_memory_icon() {
-    // Keep the drive silhouette of storage memory, with a blue casing and
-    // a light slot to distinguish RAM even at the tree's small icon size.
-    QPixmap image(64, 64);
-    image.fill(Qt::transparent);
-    QPainter p(&image);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor(37, 79, 126), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    QLinearGradient lid(0, 10, 0, 39);
-    lid.setColorAt(0, QColor(198, 232, 255));
-    lid.setColorAt(1, QColor(99, 168, 225));
-    p.setBrush(lid);
-    p.drawPolygon(QPolygon{QPoint(4, 39), QPoint(13, 11), QPoint(51, 11), QPoint(60, 39)});
-    p.setBrush(QColor(49, 108, 172));
-    p.drawRoundedRect(QRect(4, 36, 56, 18), 4, 4);
-    p.setPen(QPen(Qt::white, 4, Qt::SolidLine, Qt::RoundCap));
-    p.drawLine(12, 45, 34, 45);
-    p.drawPoint(51, 45);
-    return QIcon(image);
+    return QApplication::style()->standardIcon(QStyle::SP_DriveHDIcon);
 }
 
 class CapacityChart final : public QWidget {
@@ -322,20 +306,18 @@ bool filename_component(std::string_view name) {
 }
 QString display_name(std::string_view name, int encoding) {
     const auto escaped = QByteArray(name.data(), qsizetype(name.size()));
-    if (encoding == 3 || !escaped.contains('%'))
+    if (encoding < 0 || encoding >= int(std::size(filename_codecs)) ||
+        !filename_codecs[encoding].name || !escaped.contains('%'))
         return QString::fromLatin1(escaped);
     const auto raw = QByteArray::fromPercentEncoding(escaped);
     if (encoding == 0) {
-        QStringDecoder utf8(QStringDecoder::Utf8);
+        QStringDecoder utf8(QStringDecoder::Utf8, QStringConverter::Flag::Stateless);
         const QString decoded = utf8(raw);
-        if (!utf8.hasError())
-            return decoded;
+        return utf8.hasError() ? QString::fromLatin1(escaped) : decoded;
     }
-    // Auto uses GB18030 for legacy Chinese firmwares; users can explicitly
-    // choose Shift-JIS or escaped bytes. Never use decoded names on the wire.
-    const bool japanese = encoding == 2;
+    const auto& codec = filename_codecs[encoding];
 #ifdef Q_OS_WIN
-    const UINT page = japanese ? 932u : 54936u;
+    const UINT page = codec.windows_page;
     const auto size = MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, raw.constData(),
                                           int(raw.size()), nullptr, 0);
     if (size > 0) {
@@ -345,7 +327,7 @@ QString display_name(std::string_view name, int encoding) {
             return QString::fromStdWString(wide);
     }
 #else
-    iconv_t converter = iconv_open("UTF-8", japanese ? "SHIFT-JIS" : "GB18030");
+    iconv_t converter = iconv_open("UTF-8", codec.name);
     // POSIX specifies (iconv_t)-1 as the iconv_open failure sentinel.
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
     if (converter != reinterpret_cast<iconv_t>(-1)) {
@@ -585,9 +567,9 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     auto_refresh_ = caption(new QCheckBox(this), "Auto refresh");
     auto_refresh_->setObjectName(QStringLiteral("storage-auto-refresh"));
     auto_refresh_->setChecked(
-        QSettings().value(QStringLiteral("storage/auto-refresh"), true).toBool());
+        AppSettings().value(QStringLiteral("storage/auto-refresh"), true).toBool());
     connect(auto_refresh_, &QCheckBox::toggled, this, [this](bool enabled) {
-        QSettings().setValue(QStringLiteral("storage/auto-refresh"), enabled);
+        AppSettings().setValue(QStringLiteral("storage/auto-refresh"), enabled);
         update_refresh_indicator();
     });
     bar->addWidget(import_);
@@ -877,7 +859,7 @@ void StoragePanel::retranslate() {
 
 void StoragePanel::set_display_options(int size_style, int filename_encoding) {
     size_style_ = std::clamp(size_style, 0, 2);
-    filename_encoding_ = std::clamp(filename_encoding, 0, 3);
+    filename_encoding_ = std::clamp(filename_encoding, 0, int(std::size(filename_codecs)) - 1);
     if ((catalog_valid_ || !main_files_.empty() || !sd_entries_.empty()) && !busy()) {
         populate();
         update_capacity();
@@ -1624,7 +1606,10 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
                                                     QMessageBox::Yes | QMessageBox::No,
                                                     QMessageBox::No) != QMessageBox::Yes)
         return;
-    on_busy_(true, ui("Updating storage…"));
+    const auto title = sources.empty() ? ui("Updating storage…") : ui("Import");
+    const auto initial_text =
+        sources.empty() ? title : ui("Importing %1 / %2").arg(0).arg(qulonglong(requests.size()));
+    on_busy_(true, initial_text);
     try {
         cancel_flag_ = std::make_shared<std::atomic_bool>(false);
         sd_edit_sources_ = std::size_t(sources.size());
@@ -2738,10 +2723,32 @@ void StoragePanel::check_main_memory(const RuntimeObservation& state) {
         auto task = std::move(*main_probe_);
         main_probe_.reset();
         try {
-            const auto files = task.get();
+            auto files = task.get();
             if (!std::ranges::equal(main_files_, files, [](const auto& a, const auto& b) {
                     return a.name == b.name && a.data == b.data;
                 })) {
+                // The probe already captured the new RAM bytes on the emulation thread.
+                // Never mount the USB disk or pause the session for an in-place PRGM edit.
+                const bool same_rows =
+                    std::ranges::equal(main_files_, files, [](const auto& a, const auto& b) {
+                        return a.name == b.name;
+                    });
+                if (auto_refresh_->isChecked() && !refresh_pending_ && catalog_valid_ &&
+                    catalog_revision_ == state.storage_revision && (!fat_storage() || same_rows)) {
+                    main_files_ = std::move(files);
+                    if (!same_rows)
+                        populate();
+                    else {
+                        for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+                            bool ok = false;
+                            const auto index = (*it)->data(0, main_index_role).toULongLong(&ok);
+                            if (ok && index < main_files_.size())
+                                (*it)->setText(
+                                    1, display_size(main_files_[index].data.size(), size_style_));
+                        }
+                    }
+                    return;
+                }
                 catalog_stale_ = true;
                 refresh_pending_ = true;
                 update_refresh_indicator();
@@ -2779,14 +2786,17 @@ void StoragePanel::poll() {
     if (sd_edit_task_ && sd_edit_progress_ && cancel_flag_ && !cancel_flag_->load()) {
         const auto n = sd_edit_progress_->load();
         const auto maximum = sd_edit_sources_ + sd_edit_count_ + 1;
-        const auto message = n < sd_edit_sources_ ? ui("Reading file %1 of %2…")
-                                                        .arg(qulonglong(n + 1))
-                                                        .arg(qulonglong(sd_edit_sources_))
-                             : n < sd_edit_sources_ + sd_edit_count_
-                                 ? ui("Staging operation %1 of %2…")
-                                       .arg(qulonglong(n - sd_edit_sources_ + 1))
-                                       .arg(qulonglong(sd_edit_count_))
-                                 : ui("Verifying storage…");
+        // Reading host files and staging their writes are two parts of one
+        // import. Count a file once, when the write has been staged.
+        const auto complete = n > sd_edit_sources_ ? n - sd_edit_sources_ : 0;
+        const auto message =
+            complete >= sd_edit_count_
+                ? (sd_edit_sources_ ? ui("Verifying imported files…") : ui("Verifying storage…"))
+            : sd_edit_sources_
+                ? ui("Importing %1 / %2").arg(qulonglong(complete)).arg(qulonglong(sd_edit_count_))
+                : ui("Staging operation %1 of %2…")
+                      .arg(qulonglong(complete + 1))
+                      .arg(qulonglong(sd_edit_count_));
         set_status(message);
         update_sd_progress(message, int(n), int(maximum));
     }

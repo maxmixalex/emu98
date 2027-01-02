@@ -12,4 +12,4 @@ The caller selects the session. On the command line, `--lua file.lua` selects th
 
 ## Two counters
 
-Lua runs on the host, while calculator instructions run in the emulator. Iterating a Lua loop has no fixed correspondence to calculator time. `run` specifies a cycle budget directly, `wait` converts a duration to cycles, and `tap` and `hold` also consume cycles. With `down` and `up`, arrange the intervening time explicitly.
+Lua runs on the host, while calculator instructions run in the emulator. Iterating a Lua loop has no fixed correspondence to calculator time. `run` specifies a cycle budget directly, `wait` converts a duration to cycles, and `tap` and `hold` also consume cycles. With `press` and `release`, arrange the intervening time explicitly.

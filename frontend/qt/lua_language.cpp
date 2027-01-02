@@ -1,8 +1,10 @@
 #include "lua_language.hpp"
+#include "localization.hpp"
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QSet>
@@ -11,6 +13,39 @@ namespace emu98::desktop {
 namespace {
 using Obj = QJsonObject;
 using Array = QJsonArray;
+// The declarations stay identical in every locale. Only translate the
+// prose in LuaCATS comments, before EmmyLua indexes the workspace.
+bool write_declarations(const QString& target, const QString& locale) {
+    QFile stub(":/types/emu98.lua"), out(target);
+    if (!stub.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly))
+        return false;
+    auto lines = QString::fromUtf8(stub.readAll()).split('\n');
+    const auto language = locale.left(2).toLower();
+    QFile translations(":/types/lua_api.json");
+    if (!language.isEmpty() && language != "en" && translations.open(QIODevice::ReadOnly)) {
+        const auto catalog = QJsonDocument::fromJson(translations.readAll()).object();
+        for (auto& line : lines) {
+            if (!line.startsWith("---"))
+                continue;
+            qsizetype start = 3;
+            if (line.startsWith("---@field ")) {
+                const auto name_end = line.indexOf(' ', 10);
+                if (name_end < 0)
+                    continue;
+                start = line.indexOf(' ', name_end + 1) + 1;
+                if (!start)
+                    continue;
+            } else if (line.startsWith("---@"))
+                continue;
+            const auto localized =
+                catalog.value(line.mid(start)).toObject().value(language).toString();
+            if (!localized.isEmpty())
+                line = line.left(start) + localized;
+        }
+    }
+    const auto data = lines.join('\n').toUtf8();
+    return out.write(data) == data.size() && out.flush();
+}
 QString uri_of(const QString& file) {
     return QUrl::fromLocalFile(file).toString(QUrl::FullyEncoded);
 }
@@ -40,7 +75,7 @@ Array tokens(const Array& data, const QStringList& legend) {
     return out;
 }
 } // namespace
-LuaLanguage::LuaLanguage() {
+LuaLanguage::LuaLanguage(const QString& locale) {
     if (!scratch_.isValid())
         return;
     auto exe = QCoreApplication::applicationDirPath() + "/runtime/emmylua_ls";
@@ -49,8 +84,8 @@ LuaLanguage::LuaLanguage() {
 #endif
     if (!QFileInfo::exists(exe))
         exe = QStandardPaths::findExecutable("emmylua_ls");
-    QFile stub(":/types/emu98.lua"), config(scratch_.filePath(".emmyrc.json"));
-    if (exe.isEmpty() || !stub.copy(scratch_.filePath("emu98.lua")) ||
+    QFile config(scratch_.filePath(".emmyrc.json"));
+    if (exe.isEmpty() || !write_declarations(scratch_.filePath("emu98.lua"), locale) ||
         !config.open(QIODevice::WriteOnly))
         return;
     // Host fields such as emu.cycles and calc.cpu.r0 are live observations.
@@ -74,6 +109,7 @@ LuaLanguage::LuaLanguage() {
     const auto caps =
         rpc("initialize", {{"processId", QCoreApplication::applicationPid()},
                            {"rootUri", root},
+                           {"locale", locale},
                            {"workspaceFolders", Array{Obj{{"name", "Emu98"}, {"uri", root}}}},
                            {"capabilities", Obj{{"workspace", Obj{}},
                                                 {"window", Obj{{"workDoneProgress", true}}},
@@ -119,9 +155,10 @@ QJsonValue LuaLanguage::request(const QString& method, const QString& uri, const
     if (!ready_) {
         if (method == "diagnostic") {
             const Obj zero{{"line", 0}, {"character", 0}};
-            return Obj{{"items", Array{Obj{{"range", Obj{{"start", zero}, {"end", zero}}},
-                                           {"severity", 2},
-                                           {"message", "EmmyLua language server unavailable."}}}}};
+            return Obj{
+                {"items", Array{Obj{{"range", Obj{{"start", zero}, {"end", zero}}},
+                                    {"severity", 2},
+                                    {"message", ui("EmmyLua language server unavailable.")}}}}};
         }
         return {};
     }

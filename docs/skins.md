@@ -24,7 +24,7 @@ These captures show the actual Qt renderer, including dynamic keycaps, legends a
 ## Version 5 SVG packages
 
 The distribution includes 37 XML/SVG pairs under `resources/skins/` and
-seven generated GIII skins. The build packages them as `data/skins/*.e98skin` beside
+seven generated GIII skins. The build packages them as `data/skin/*.e98skin` beside
 Emu98. User and distributed packages use the same loader. Copy any XML and
 SVG pair to a new basename, edit the SVG in a vector editor (for example
 Inkscape), adjust the XML coordinates if needed, and pack it:
@@ -45,7 +45,7 @@ my-skin.e98skin
 ```
 
 Install through Manage skins or copy the package into the personal
-`data/skins/` directory. Earlier built-in selection IDs remain compatible
+`data/skin/` directory. Earlier built-in selection IDs remain compatible
 through aliases to the distributed files. This replaces the experimental,
 unreleased `artwork.json` renderer; those intermediate development packages
 are not supported by the final v5 format. Released JSON v1–3, XML/CSS v4 and
@@ -300,7 +300,7 @@ Use View > Skin > Automatic (match ROM) to forget the current ROM's manual
 choice and recompute. A manual choice (including custom packages) is remembered
 locally by the complete backup digest, so reopening or renaming the same ROM
 retains its appearance without applying it to unrelated ROMs. Turn off automatic
-matching in **Preferences → Appearance → Calculator** to keep the globally chosen skin instead.
+matching in **Preferences > View > Calculator** to keep the globally chosen skin instead.
 A stale custom package falls back to the inferred built-in appearance.
 
 Reference: [Cahute Protocol 7 hardware identifiers](https://cahute.org/topics/protocols/seven/hardware-identifiers.html),

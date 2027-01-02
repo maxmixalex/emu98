@@ -24,7 +24,7 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QScreen>
-#include <QSettings>
+#include "app_settings.hpp"
 #include <QStandardPaths>
 #include <QStyle>
 #include <QUrl>
@@ -188,7 +188,7 @@ class SuggestionRow final : public QStyledItemDelegate {
 } // namespace
 CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent), gutter_(this), completion_(&options_, this) {
-    show_types_ = QSettings().value("editor/inlayTypes", true).toBool();
+    show_types_ = AppSettings().value("editor/inlayTypes", true).toBool();
     setLineWrapMode(QPlainTextEdit::NoWrap);
     gutter_.setObjectName(QStringLiteral("code-line-numbers"));
     gutter_.installEventFilter(this);
@@ -305,9 +305,9 @@ void CodeEditor::install_wrap_action(QToolBar* toolbar) {
     wrap_->setObjectName("program-wrap");
     wrap_->setCheckable(true);
     wrap_->setShortcut(QKeySequence("Alt+Z"));
-    set_word_wrap(QSettings().value("editor/wordWrap", false).toBool());
+    set_word_wrap(AppSettings().value("editor/wordWrap", false).toBool());
     connect(wrap_, &QAction::toggled, this, [this](bool enabled) {
-        QSettings().setValue("editor/wordWrap", enabled);
+        AppSettings().setValue("editor/wordWrap", enabled);
         set_word_wrap(enabled);
     });
 }
@@ -402,6 +402,44 @@ void CodeEditor::refresh_colors() {
     setPalette(colors);
     zoom_to(zoom_points_);
     mark_line();
+}
+void CodeEditor::contextMenuEvent(QContextMenuEvent* event) {
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const auto item = [this, menu](const QString& name, QKeySequence::StandardKey key, auto fn,
+                                   bool enabled) {
+        auto* action = menu->addAction(name, this, fn);
+        if (key != QKeySequence::UnknownKey)
+            action->setShortcut(QKeySequence(key));
+        action->setEnabled(enabled);
+    };
+    const bool selected = textCursor().hasSelection();
+    if (!isReadOnly()) {
+        item(ui("Undo"), QKeySequence::Undo, &QPlainTextEdit::undo, document()->isUndoAvailable());
+        item(ui("Redo"), QKeySequence::Redo, &QPlainTextEdit::redo, document()->isRedoAvailable());
+        menu->addSeparator();
+        item(ui("Cut"), QKeySequence::Cut, &QPlainTextEdit::cut, selected);
+    }
+    item(ui("Copy"), QKeySequence::Copy, &QPlainTextEdit::copy, selected);
+    if (!isReadOnly()) {
+        item(ui("Paste"), QKeySequence::Paste, &QPlainTextEdit::paste, canPaste());
+        item(
+            ui("Delete"), QKeySequence::UnknownKey, [this] { textCursor().removeSelectedText(); },
+            selected);
+    }
+    menu->addSeparator();
+    item(ui("Select all"), QKeySequence::SelectAll, &QPlainTextEdit::selectAll,
+         !document()->isEmpty());
+    menu->popup(event->globalPos());
+}
+void CodeEditor::set_preview_text(const QString& text) {
+    if (text == toPlainText())
+        return;
+    setPlainText(text);
+    analysis_.stop();
+    refresh_folds();
+    for (auto* highlighter : document()->findChildren<QSyntaxHighlighter*>())
+        highlighter->rehighlight();
 }
 void CodeEditor::configure(CodeLanguage language) {
     language_ = std::move(language);
@@ -1801,7 +1839,9 @@ void CodeEditor::display(QTextBrowser* view, const CodeHint& info, const QPoint&
     if (!info.key_image.isNull()) {
         const auto size = info.key_image.size().scaled(92, 44, Qt::KeepAspectRatio);
         view->document()->addResource(QTextDocument::ImageResource, QUrl("emu98:key"),
-                                      info.key_image);
+                                      info.key_image.scaled(size * view->devicePixelRatioF(),
+                                                            Qt::KeepAspectRatio,
+                                                            Qt::SmoothTransformation));
         pieces << QStringLiteral("<img src='emu98:key' width='%1' height='%2' valign='middle'> %3")
                       .arg(size.width())
                       .arg(size.height())
@@ -1812,7 +1852,24 @@ void CodeEditor::display(QTextBrowser* view, const CodeHint& info, const QPoint&
         if ((language_.id == "casio-python" || language_.id == "lua") &&
             info.description.contains('\x60')) {
             QTextDocument detail;
+            auto body_font = QApplication::font();
+            body_font.setPointSize(std::clamp(zoom_points_ - 1, 10, 16));
+            detail.setDefaultFont(body_font);
             detail.setMarkdown(info.description.trimmed(), QTextDocument::MarkdownNoHTML);
+            for (auto block = detail.begin(); block.isValid(); block = block.next()) {
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto fragment = it.fragment();
+                    if (!fragment.isValid() || !fragment.charFormat().fontFixedPitch())
+                        continue;
+                    QTextCursor cursor(&detail);
+                    cursor.setPosition(fragment.position());
+                    cursor.setPosition(fragment.position() + fragment.length(),
+                                       QTextCursor::KeepAnchor);
+                    QTextCharFormat code_format;
+                    code_format.setFontPointSize(body_font.pointSize() + 1);
+                    cursor.mergeCharFormat(code_format);
+                }
+            }
             auto html = QTextDocumentFragment(&detail).toHtml();
             // The fragment contains a complete HTML document. Keep just its body
             // so the active editor theme still governs the surrounding hint.
@@ -1936,7 +1993,7 @@ QStringList external_editor_arguments(const QString& pattern, const QString& pat
     return args;
 }
 static QString external_program() {
-    auto program = QSettings().value("editor/externalExecutable").toString().trimmed();
+    auto program = AppSettings().value("editor/externalExecutable").toString().trimmed();
     if (!program.isEmpty())
         return program;
 #if defined(Q_OS_WIN)
@@ -1959,10 +2016,10 @@ bool open_external_editor(const QString& path, int line, int column) {
     if (program.isEmpty())
         return path.endsWith(".txt", Qt::CaseInsensitive) &&
                QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-    auto args = external_editor_arguments(QSettings().value("editor/externalArguments").toString(),
-                                          path, line, column);
+    auto args = external_editor_arguments(
+        AppSettings().value("editor/externalArguments").toString(), path, line, column);
 #ifdef Q_OS_MACOS
-    if (QSettings().value("editor/externalExecutable").toString().trimmed().isEmpty())
+    if (AppSettings().value("editor/externalExecutable").toString().trimmed().isEmpty())
         args.prepend("-t");
 #endif
     return QProcess::startDetached(program, args);

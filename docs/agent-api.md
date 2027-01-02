@@ -19,8 +19,8 @@ Direct images use `--sd-file IMAGE` / `--sd-file-ro IMAGE`, or SDK `sd_file=...`
 Each line is a JSON object with `id` (integer or string), `method` and optional `params`.
 Each request receives exactly one `id`-correlated result or error, with no unsolicited
 records. `protocol.describe` returns the version and implemented methods. Requests
-are limited to 32,768 characters and native commands to 8,192 UTF-8 bytes. Unknown
-methods/fields and invalid types are rejected. The child uses a 180-second timeout for Lua, main memory and GIII storage requests. Other requests have a 30-second
+are limited to 32,768 characters and native commands to 16,384 UTF-8 bytes. Unknown
+methods/fields and invalid types are rejected. The child uses a 180-second timeout for Lua, synchronous key and duration operations, main memory and GIII storage requests. Other requests have a 30-second
 timeout. Run the service in a trusted local session.
 Host paths must be local and under the caller's authority; no shell is invoked.
 
@@ -39,16 +39,23 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `machine.run` | `cycles` (0–50,000,000); returns state at completion or breakpoint |
 | `machine.step` | one scheduler-cycle budget, including an atomic delay slot if applicable |
 | `machine.restart` | optional `cut`: unchanged/partial/complete for timed NOR |
-| `script.execute` | UTF-8 `source` string and explicit Boolean `isolated`. Returns `success`, `line`, `output` and `error`. |
-| `machine.wait` | `duration` in integer milliseconds or a string such as `"2.45s"`. Advances emulated time. |
+| `machine.device` | Board identifier, series, CPU architecture, SoC, model frequency, byte order, register names, physical keys, screen layout and current `is_on` state. |
+| `machine.rom_version` | Original OS version string, empty when unknown. |
+| `cpu.register` | `name` from `machine.device.registers`. Returns the current integer value. |
+| `script.execute` | UTF-8 `source`, explicit Boolean `isolated`, optional `limits` object. Returns `success`, `line`, `output` and `error`. |
+| `machine.wait` | `duration` object, e.g. `{"nanoseconds":2450000000}` for 2.45 seconds. |
+| `keyboard.keys`, `keyboard.has_key` | List physical key names, or pass one `key` to test membership. |
+| `keyboard.tap_cycles` | `key`. Number of model cycles consumed by a complete tap. |
 | `keyboard.hold` | `keys` (one name or an array of 1 to 64 names) and `duration`. Releases the chord before returning. |
-| `keyboard.tap`, `keyboard.down`, `keyboard.up` | `key` |
-| `keyboard.release_all` | no arguments |
-| `display.capture` | optional `format`: png, pbm, raw; Base64 image, dimensions |
+| `keyboard.tap`, `keyboard.press`, `keyboard.release` | `key`. A tap advances the machine through the release gap. Press and release change the matrix immediately. |
+| `keyboard.release_all` | Clear all pressed and queued keys. |
+| `display.capture` | Optional `format` (png, pbm or raw). Returns the Base64 image, dimensions, native `pixel_format` and raw row `stride` in bytes. |
+| `display.pixel` | Integer sample at zero-based `x` and `y`, measured from the upper left. |
 | `debug.watchpoint.add` | `address`, `size` in bytes and `access` (`read`, `write` or `access`). Up to 64 ranges. |
 | `debug.watchpoint.list`, `debug.watchpoint.remove` | List returns `watchpoints` in index order. Remove takes a zero-based `index`. |
 | `debug.watchpoint.clear`, `debug.watchpoint.resume` | Clear removes all ranges. Resume acknowledges the current hit without advancing the CPU. |
-| `memory.read` | numeric `address`, `count` (1–4096 bytes); hex string |
+| `memory.read` | Numeric `address`, `count` (1 to 4096 bytes). Returns a `hex` string in increasing address order. |
+| `memory.write` | Numeric `address`, `hex` with 1 to 4096 complete bytes. The entire destination must map to RAM. |
 | `debug.disassemble` | `address`, `count` (1–256 halfwords); row opcode, mnemonic and PC/breakpoint markers |
 | `debug.breakpoint.add`, `debug.breakpoint.remove` | aligned numeric `address` |
 | `debug.breakpoint.list`, `debug.breakpoint.clear` | list or clear ordinary instruction breakpoints |
@@ -134,31 +141,90 @@ independent observations, use the native SDK methods directly.
 
 | SDK call | Result or effect |
 | --- | --- |
-| `calc.register("r0")` | Current CPU register as an integer |
-| `calc.read_memory(address, width)` | Big-endian integer, width in bytes (1, 2 or 4) |
-| `calc.write_memory(address, value, width)` | Cache-coherent edit of mapped RAM |
-| `calc.down(key)`, `calc.up(key)` | Change a key's state |
-| `calc.wait(duration)` | Advance emulation by up to 600 seconds, e.g. `calc.wait(600)` or `calc.wait("0.6s")`. |
-| `calc.hold(keys, duration)` | Press and release one key or a chord, e.g. `calc.hold(["SHIFT", "7"], "1.3s")`. |
-| `calc.tap(key)` | Queue a tap. Use `calc.run(cycles)` to advance the guest. |
-| `calc.pixel(x, y)` | Boolean LCD pixel, origin at the upper left |
-| `calc.screen_hash()` | Hexadecimal digest of the visible LCD |
+| `calc.device()` | Board and processor properties, keyboard and display layout |
+| `calc.rom_version()`, `calc.is_on()` | Original OS version and current power state. The display must be enabled and the processor awake. |
+| `calc.registers()`, `calc.register(name)` | Available register names and current integer values |
+| `calc.read_memory(address, width)`, `calc.write_memory(address, value, width)` | Native-endian integer, width in bytes (1, 2 or 4). Writes update mapped RAM and caches. |
+| `calc.read_bytes(address, count)`, `calc.write_bytes(address, data)` | Transfer 1 to 4096 bytes. The address range cannot wrap. Reads avoid peripheral side effects. Writes validate the entire RAM range before modifying it. |
+| `calc.keys()`, `calc.has_key(name)` | Physical keys of this board. Letter shortcuts can represent multiple physical taps. |
+| `calc.press(key)`, `calc.release(key)` | Press or release a physical key without advancing time |
+| `calc.wait(duration)`, `calc.hold(keys, duration)` | Advance by simulated time with no extra keys, one key or a chord |
+| `calc.tap(key)`, `calc.tap_cycles(key)` | Execute a full tap or query its duration in cycles |
+| `calc.queue_tap(key)` | Queue raw input when an external scheduler owns all cycle advances |
+| `calc.capture_screen()` | Immutable frame with `width`, `height`, `format`, `stride`, `data`, `pixel(x, y)` and `hash()` |
+| `calc.pixel(x, y)`, `calc.screen_hash()` | Read a live sample or the SHA-256 digest of the current raw frame |
 
-A Lua `tap` advances the guest as part of the operation. For timing-sensitive
-tests that start with a recorded script, prefer `execute_lua` so these
-intervals are preserved.
+Use `calc.device()` or the JSON method `machine.device` to select operations
+supported by a particular board. The result contains `model`, `series`,
+`architecture`, `soc`, `frequency` (model cycles per simulated second),
+`byte_order`, `is_on`, the `registers` and `keys` arrays, and a `screen`
+object with `width`, `height`, `format` and `stride`. A board profile can
+cover several retail products. The classic and Slim profiles both belong
+to series `G`, yet only the Slim exposes `LIGHT` and `HELP`. The FD10
+keyboard provides `SIDE_EXE` and lacks `EXP`. Check the key directly
+instead of guessing from the family or processor.
+
+For a group of pixel checks, capture once. A frame keeps its original data
+after the calculator advances. On a `mono1-msb` display, a dark pixel has
+value 1. The leftmost pixel in each byte occupies bit 7.
 
 ```python
-from emu98_agent import Calculator
+from emu98_agent import Calculator, Duration
 
 with Calculator("flash.bin", executable="emu98-cli") as calc:
     calc.boot()
-    calc.tap("EXE")
-    calc.run(12_000_000)
+    if calc.has_key("EXE"):
+        calc.tap("EXE")
+    calc.wait(Duration.ms(400))
+    frame = calc.capture_screen()
+    print(frame.width, frame.height, frame.format, frame.hash())
     calc.screenshot("screen.png")
     calc.save_state("menu.e98state")
     calc.call("debug.disassemble", {"address": 0xA0000000, "count": 16})
 ```
+
+### Simulated time and resource limits
+
+Construct a `Duration` with `Duration.ns`, `.us`, `.ms`, `.s` or `.min`.
+The value stores 0 to 2^63 - 1 nanoseconds. Add, subtract or compare two
+durations and scale by a nonnegative number. Division requires a positive
+number. Integers use exact arithmetic. Floating-point operations use binary64.
+Each operation rounds to the nearest nanosecond with ties rounded up.
+Invalid scalars, negative results and overflows raise `ValueError`.
+An untyped number or string passed to `wait` or `hold` raises `AgentError`.
+
+```python
+from emu98_agent import Calculator, Duration, ScriptLimits
+
+with Calculator("flash.bin", executable="emu98-cli") as calc:
+    interval = Duration.s(1) + Duration.ms(250)
+    calc.hold(["SHIFT", "7"], interval / 2)
+    calc.wait(2 * interval)
+    result = calc.execute_lua("run(500)", isolated=True, limits=ScriptLimits(cycles=500))
+    assert result["success"], result["error"]
+```
+
+A key held by `press` must be released explicitly in the SDK. Pressing the
+same key twice, holding a chord that contains an already pressed key, or
+releasing an unpressed key raises `AgentError`. On a failed chord, earlier
+presses remain in effect. A script releases its own contacts on exit.
+
+A direct SDK wait or hold uses the default budget of 10 billion cycles
+per operation. To select a larger budget, execute a Lua script with explicit
+limits. The simulator converts elapsed nanoseconds using the selected model's cycle
+rate. Fractional cycles carry over to subsequent waits and holds on the same
+SDK connection. Each Lua invocation has its own accumulator. A cold restart
+or an SDK snapshot restore starts a fresh accumulator. CPU instructions can cross the requested endpoint.
+An intervening breakpoint stops the operation early and reports an error.
+
+The optional `limits` object in `script.execute` accepts the same fields as
+`ScriptLimits`. Omitted fields default to 10,000,000,000 model `cycles`,
+10,000,000 Lua `instructions`, 16,777,216 `memory_bytes` for the Lua heap
+and 65,536 `output_bytes`. The minimum heap is 65,536 bytes. A script may
+contain at most 1 MiB of UTF-8 source. In both SDK session modes
+`confirm` returns false and `message` writes to script output. No host
+dialog waits for user input.
+
 
 ## Benchmarks
 
@@ -215,7 +281,7 @@ from emu98_agent import Calculator
 
 with Calculator("owned-350.bin") as calc:
     calc.boot()
-    calc.tap("EXIT")
+    calc.queue_tap("EXIT")
     for cycles in (50_000_000, 50_000_000, 20_000_000):
         calc.run(cycles)
     print(calc.call("storage.list", {}))
@@ -224,5 +290,6 @@ with Calculator("owned-350.bin") as calc:
 When advertised, `storage.list`, `storage.import` and `storage.export`
 use the native FAT volume. Names are UTF-8, including spaces. The
 `@MainMem` projection is read-only. The default SDK request timeout is
-180 seconds for main memory and GIII storage operations to accommodate cold verification,
-and 30 seconds elsewhere. An explicit `timeout=` overrides both.
+180 seconds for Lua scripts, timed keyboard operations, waits, main memory
+and GIII storage operations. Other requests have a 30-second timeout.
+An explicit `timeout=` overrides both.

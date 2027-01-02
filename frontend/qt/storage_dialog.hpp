@@ -22,6 +22,15 @@ class QTreeWidgetItem;
 
 namespace emu98::desktop {
 QIcon sd_card_icon();
+// Index 0 is strict UTF-8 with lossless byte escapes on failure. Preserve the
+// explicit raw option so a decoded name never becomes a file identifier.
+struct FilenameCodec {
+    const char* name;
+    unsigned windows_page;
+};
+inline constexpr FilenameCodec filename_codecs[] = {
+    {"UTF-8", 65001},       {"GB18030", 54936},     {"Shift-JIS", 932}, {nullptr, 0},
+    {"Windows-1252", 1252}, {"Windows-1251", 1251}, {"Big5", 950},      {"EUC-KR", 51949}};
 class CapacityChart;
 // Collect visible file rows selected directly or through their parent folder.
 std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);

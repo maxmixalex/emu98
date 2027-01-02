@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <iostream>
+#include <future>
+#include <thread>
 
 using namespace emu98;
 namespace {
@@ -649,26 +651,84 @@ void debugger_tools() {
         assert(calc.memory.read32(0x88001000)==calc.cpu.r2)
         calc.memory.write16(0x88001000,0xabcd)
         assert(calc.memory.read8(0x88001000)==0xab)
-        assert(#calc.screen.hash()==64 and type(calc.screen.pixel(1,2))=="boolean")
+        assert(calc.cpu.architecture == "sh4a" and calc.cpu.model == "SH7305")
+        assert(calc.cpu.frequency == 30000000 and calc.model == "gii-sh4a-experimental")
+        assert(calc.cpu.register("R2") == calc.cpu.r2 and #calc.cpu.registers()==25)
+        assert(calc.memory.byteOrder == "big" and type(calc.rom.version) == "string")
+        local bytes = string.char(0, 255, 0, 33)
+        calc.memory.write(0x88001000, bytes)
+        assert(calc.memory.read(0x88001000, 4)==bytes and calc.memory.read32(0x88001000)==0xff0021)
+        assert(not pcall(calc.memory.write,0x88001000,""))
+        assert(not pcall(calc.memory.read,0x88001000,4097))
+        assert(not pcall(calc.memory.read,0xffffffff,2))
+        assert(not pcall(calc.memory.write,0xa0000000,bytes))
+        assert(calc.keyboard.hasKey("shift") and not calc.keyboard.hasKey("LIGHT"))
+        assert(calc.keyboard.tapCycles("A")==2*calc.keyboard.tapCycles("7"))
+        for _,key in ipairs(calc.keyboard.keys()) do assert(calc.keyboard.hasKey(key)) end
+        local frame = calc.screen.capture()
+        assert(frame.width == calc.screen.width and frame.height == calc.screen.height)
+        assert(frame.format == "mono1-msb" and #frame.data == frame.height * frame.stride)
+        assert(#frame.hash()==64 and frame.hash()==calc.screen.hash())
+        assert(frame.pixel(1,2)==calc.screen.pixel(1,2) and math.type(frame.pixel(0,0))=="integer")
+        assert(not pcall(frame.pixel,frame.width,0) and not pcall(calc.screen.pixel,0,frame.height))
+        assert(not pcall(function() frame.data = "" end))
+        assert(not pcall(function() calc.cpu.architecture="x" end))
         print(calc.rom.series)
     )",
                                     true);
     require(result.success && result.output == "GII\n" && session.save_snapshot() == before_test,
             "Lua fork and host API");
+    const auto time_test = execute_lua(session, R"(
+        assert(ms == nil and s == nil and down == nil and up == nil)
+        local ns,us,ms,s,min=duration.ns,duration.us,duration.ms,duration.s,duration.min
+        local delay=s(1)+ms(250)
+        assert(tostring(delay)=="1250000000ns" and delay.nanoseconds==1250000000)
+        assert(delay==s(1.25) and delay*2==s(2.5) and 2*delay==s(2.5))
+        assert(delay>=ms(500) and delay<min(1) and min(1)-delay==s(58.75))
+        assert(ns(3)/2==ns(2) and ns(3)/2.0==ns(2) and ns(0.5)==ns(1))
+        assert(us(0.125)==ns(125) and s(2.45)==ms(2450))
+        assert(ns(math.maxinteger).nanoseconds==math.maxinteger)
+        assert(ns(math.maxinteger)/2==ns(1<<62))
+        for _,bad in ipairs({
+            function() delay.nanoseconds=0 end, function() duration.ms=1 end,
+            function() return ns(-1) end, function() return ns(0/0) end,
+            function() return ns(math.huge) end,function() return us(math.maxinteger) end,
+            function() return ns(math.maxinteger)+ns(1) end, function() return ns(1)-ns(2) end,
+            function() return delay/0 end,function() return delay*delay end,
+            function() return delay*math.huge end,function() return 2/delay end,
+            function() return ns("1") end,function() return wait(1) end,
+            function() return wait("1ms") end,function() return hold("1", 1) end,
+            function() return hold({"1",[3]="2"},ms(0)) end,
+            function() return hold({"1",stray="2"},ms(0)) end
+        }) do assert(not pcall(bad)) end
+        local start = emu.cycles
+        wait(ns(33))
+        assert(emu.cycles==start)
+        hold("7",ns(67))
+        assert(emu.cycles==start+3)
+        press "7"
+        release "7"
+        assert(not confirm("Continue?"))
+        message("Finished", "Test")
+    )",
+                                       true);
+    require(time_test.success && time_test.output == "Finished\n",
+            "Duration, fractions, headless dialogs");
     const auto no_keys = [&] {
         for (u32 offset = 0; offset < 12; offset += 2)
             if (m.read(0xa44b0000 + offset, 2))
                 return false;
         return true;
     };
-    require(execute_lua(session, "down '7'", false).success && no_keys(),
+    require(execute_lua(session, "press '7'", false).success && no_keys(),
             "Keys released on return");
-    const auto failure = execute_lua(session, "down 'SHIFT'\nassert(false,'test')", false);
+    const auto failure = execute_lua(session, "press 'SHIFT'\nassert(false,'test')", false);
     require(!failure.success && failure.line == 2 &&
                 failure.error.find("test") != std::string::npos,
             "Lua failure line");
     require(no_keys(), "Keys released on assertion failure");
-    require(!execute_lua(session, "hold({'7','NOT_A_KEY'},'1s')", false).success && no_keys(),
+    require(!execute_lua(session, "hold({'7','NOT_A_KEY'},duration.s(1))", false).success &&
+                no_keys(),
             "Partial chords released on invalid key");
     ScriptControl stopping;
     bool observed_down = false;
@@ -680,9 +740,49 @@ void debugger_tools() {
                 stopping.stop();
             }
         },
-        "down '7'\nwhile true do end", false, stopping);
+        "press '7'\nwhile true do end", false, stopping);
     require(observed_down && interrupted.cancelled && no_keys(),
             "Stopping a running script releases its key");
+    for (bool stop : {true, false}) {
+        ScriptControl prompt;
+        prompt.interactive = true;
+        auto worker = std::async(std::launch::async, [&] {
+            return execute_lua([&](const SessionOperation& op) { op(session); },
+                               "press '7'\nassert(confirm('Continue?', 'Test'))", false, prompt);
+        });
+        std::optional<ScriptDialog> question;
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!(question = prompt.take_dialog()) && std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        prompt.pause(true);
+        if (!question || stop)
+            prompt.stop();
+        else {
+            prompt.reply(true);
+            prompt.pause(false);
+        }
+        const auto reply = worker.get();
+        require(question && question->confirm && question->text == "Continue?" &&
+                    question->title == "Test" && reply.cancelled == stop && reply.success != stop &&
+                    no_keys(),
+                "Script dialog cancellation and reply");
+    }
+    ScriptLimits limits;
+    limits.instructions = 12;
+    require(!execute_lua(session, "while true do end", false, limits).success,
+            "Configurable instruction limit");
+    limits = {};
+    limits.memory_bytes = 65536;
+    require(!execute_lua(session, "return string.rep('x',65536)", false, limits).success,
+            "Configurable heap limit");
+    limits = {};
+    limits.output_bytes = 1;
+    require(!execute_lua(session, "print('x')", false, limits).success,
+            "Configurable output limit");
+    limits = {};
+    limits.cycles = 29;
+    require(!execute_lua(session, "hold('7',duration.us(1))", false, limits).success && no_keys(),
+            "Configurable cycle limit");
     require(!execute_lua(session, "print(string.rep('x',65537))", false).success,
             "Bounded console");
     require(!execute_lua(session, "calc.cpu.r2 = 0", false).success,
@@ -700,7 +800,7 @@ void debugger_tools() {
     require(!execute_lua(session, "return string.rep('x', 17000000)", true).success,
             "Lua memory budget");
     require(!execute_lua(session, "wait '1.2345s'", true).success,
-            "Reject fractional milliseconds");
+            "Reject untyped duration strings");
     ScriptControl cancel;
     cancel.stop();
     require(execute_lua([&](const SessionOperation& op) { op(session); }, "run(1)", false, cancel)
