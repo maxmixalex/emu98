@@ -345,9 +345,10 @@ void bundles() {
 static void manual_examples(const std::filesystem::path& directory) {
     std::size_t examples = 0;
     for (const auto& entry : std::filesystem::directory_iterator(directory)) {
-        const auto path = entry.path();
+        const auto& path = entry.path();
         const auto name = path.filename().string();
-        if (!name.starts_with("basic") || !name.ends_with(".en.md"))
+        if (!name.starts_with("basic") ||
+            !(name.ends_with(".en.md") || name.ends_with(".zh_CN.md")))
             continue;
         std::ifstream in(path);
         check(bool(in), "Cannot open Casio BASIC manual page");

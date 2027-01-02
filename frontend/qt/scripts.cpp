@@ -13,6 +13,7 @@
 #include "lua_editor.hpp"
 #include "emu98/automation.hpp"
 #include <QScreen>
+#include <QWindow>
 #include <QStackedWidget>
 #include <QDockWidget>
 #include <QComboBox>
@@ -926,7 +927,7 @@ void CalculatorWindow::manage_scripts() {
     connect(edit, &QToolButton::clicked, dialog, internal);
     caption(choices->addAction(edit->icon(), QString{}, dialog, internal), "Program editor");
     caption(choices->addAction(editor_icon(palette(), ToolIcon::external), QString{}, dialog,
-                               [=, this] {
+                               [preview, selected] {
                                    open_external_editor(resource_path(selected()),
                                                         preview->textCursor().blockNumber() + 1);
                                }),

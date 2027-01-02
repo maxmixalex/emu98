@@ -151,3 +151,11 @@ PxlOff 10,40
 ```basic
 PxlChg 10,40
 ```
+
+## Cls
+
+`Cls`　草图命令，无参数或返回值　fx-9860G 1.11 / fx-9860GII 2.11 / fx-9860GIII 3.50
+
+清除当前图形画面。例如在 GRAPH 中调出保存在 Pict 1 的图像后，从 SKTCH 菜单选择 Cls，画面上的图像消失。重新调出 Pict 1 仍能看到原图。删除存储的图像是另一项操作。
+
+程序运行过程中要清屏，用 [ClrGraph](basic-12-graphics.zh_CN.md#section-2)。若要清除 Locate 写出的文字，则用 [ClrText](basic-09-console.zh_CN.md#section-7)。

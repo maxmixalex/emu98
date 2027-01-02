@@ -151,3 +151,11 @@ Toggle the addressed pixel. Supply a row in 1 to 63 and a column in 1 to 127.
 ```basic
 PxlChg 10,40
 ```
+
+## Cls
+
+`Cls`　Sketch command, no arguments or return value　fx-9860G 1.11 / fx-9860GII 2.11 / fx-9860GIII 3.50
+
+Clears the current graph screen. In GRAPH, for instance, recall a picture stored in Pict 1 and choose Cls from the SKTCH menu. The image disappears from the display. Recall Pict 1 again and the original picture reappears. Deleting the stored picture is a separate operation.
+
+To clear the graph screen during program execution, use [ClrGraph](basic-12-graphics.en.md#section-2). To clear text written by Locate, use [ClrText](basic-09-console.en.md#section-7).

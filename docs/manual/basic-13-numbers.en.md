@@ -311,3 +311,15 @@ Toggle engineering symbols. The command takes no argument. If the current state 
 ```basic
 EngOff:Eng:1200◢EngOff
 ```
+
+## MOD_Exp
+
+`MOD_Exp(n,p,m)`　Function　fx-9860GII 2.11 / fx-9860GIII 3.50 / fx-FD10 Pro
+
+Returns the remainder after dividing n raised to the power p by m. The arguments are the base, exponent and divisor, in that order. Select the exponential remainder operation from NUM. Use an integer base, a nonnegative integer exponent and a positive integer divisor. A zero divisor leaves the remainder undefined. The arguments are unchanged.
+
+For example, start at position 0 on a cycle of length 7 and advance 2 to the fifth power, or 32 steps. The new position is 4. If the step count is already known, `MOD(32,7)` gives the same answer.
+
+```basic
+MOD_Exp(2,5,7)◢
+```

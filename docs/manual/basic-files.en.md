@@ -51,3 +51,5 @@ The first display contains three characters. The second shows 2. Similarly, a co
 ## Explicit codes
 
 To specify a token exactly, write a form such as `\x{99}` or `\x{F700}`. The braces contain two or four hexadecimal digits. A two-byte code starts with one of the prefixes listed above. A single `00` cannot serve as an instruction. For example, the older list command `\Min(` represents `7F2D`, while the usual spelling `Min(` represents `7F99`.
+
+A number can be part of a token name. Older files may contain single tokens named `List1` through `List6` (7F6A to 7F6F), `VarList1` through `VarList6` (F7B2 to F7B7), or `File1` through `File6` (F7B8 to F7BD). For new programs on the models covered here, supply a number as an argument, as in `List 1`, `VarList 1` and `File 1`. This distinction explains why the editor can display a name that is missing from the target calculator's menu. When porting a file containing the older `Gosub` token (FA), establish where control should go and whether it should return. Use [Prog](basic-08-calls.en.md#section-1) to call a separate program. Goto transfers control to a local label without saving a return address.

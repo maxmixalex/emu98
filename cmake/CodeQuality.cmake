@@ -49,6 +49,10 @@ if(EMU98_CLANG_TIDY AND CMAKE_EXPORT_COMPILE_COMMANDS)
             add_custom_target(tidy-${batch}
                 COMMAND "${EMU98_CLANG_TIDY}" -p "${CMAKE_BINARY_DIR}" ${tidy_sources_${batch}}
                 COMMENT "Analyzing Emu98 native code (batch ${batch})" VERBATIM)
+            # Qt's generated manual.moc must exist even if tidy is the first build.
+            if(DEFINED EMU98_UI AND TARGET "${EMU98_UI}")
+                add_dependencies(tidy-${batch} ${EMU98_UI}_autogen)
+            endif()
             add_dependencies(tidy tidy-${batch})
         endif()
     endforeach()
