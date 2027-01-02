@@ -35,7 +35,9 @@ if(EMU98_CLANG_FORMAT)
 else()
     message(STATUS "clang-format not found; format targets unavailable")
 endif()
-if(EMU98_CLANG_TIDY AND CMAKE_EXPORT_COMPILE_COMMANDS)
+# Only Makefile and Ninja generators emit the compilation database used here.
+# Visual Studio may have clang-tidy installed but runs moc as a PRE_BUILD step.
+if(EMU98_CLANG_TIDY AND CMAKE_EXPORT_COMPILE_COMMANDS AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
     # Spread expensive Qt files over independent jobs. Bound peak memory
     # even with Ninja's default parallelism and keep the complete source list.
     add_custom_target(tidy)

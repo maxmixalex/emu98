@@ -19,7 +19,9 @@ bool write_declarations(const QString& target, const QString& locale) {
     QFile stub(":/types/emu98.lua"), out(target);
     if (!stub.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly))
         return false;
-    auto lines = QString::fromUtf8(stub.readAll()).split('\n');
+    // Resource files retain checkout line endings. A trailing CR changes the
+    // catalog key and makes every translated hover fall back to English.
+    auto lines = QString::fromUtf8(stub.readAll()).replace("\r\n", "\n").split('\n');
     const auto language = locale.left(2).toLower();
     QFile translations(":/types/lua_api.json");
     if (!language.isEmpty() && language != "en" && translations.open(QIODevice::ReadOnly)) {
