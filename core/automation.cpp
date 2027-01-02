@@ -432,20 +432,22 @@ template <char Op> int arithmetic(lua_State* l) {
     if constexpr (Op == '*') {
         const bool left = lua_type(l, 1) == LUA_TNUMBER;
         return push_duration(l, scaled(l, left ? 1 : 2, duration(l, left ? 2 : 1).nanoseconds()));
+    } else if constexpr (Op == '/') {
+        return push_duration(l, scaled(l, 2, duration(l, 1).nanoseconds(), true));
+    } else {
+        const auto a = duration(l, 1).nanoseconds();
+        const auto b = duration(l, 2).nanoseconds();
+        if constexpr (Op == '+') {
+            return push_duration(l, a + b);
+        } else if constexpr (Op == '-') {
+            if (b > a)
+                throw Fault("Duration cannot be negative");
+            return push_duration(l, a - b);
+        } else {
+            lua_pushboolean(l, Op == '=' ? a == b : Op == '<' ? a < b : a <= b);
+            return 1;
+        }
     }
-    const auto a = duration(l, 1).nanoseconds();
-    if constexpr (Op == '/')
-        return push_duration(l, scaled(l, 2, a, true));
-    const auto b = duration(l, 2).nanoseconds();
-    if constexpr (Op == '+')
-        return push_duration(l, a + b);
-    if constexpr (Op == '-') {
-        if (b > a)
-            throw Fault("Duration cannot be negative");
-        return push_duration(l, a - b);
-    }
-    lua_pushboolean(l, Op == '=' ? a == b : Op == '<' ? a < b : a <= b);
-    return 1;
 }
 int duration_field(lua_State* l) {
     if (str(l, 2) != "nanoseconds")
@@ -491,11 +493,9 @@ template <bool Confirm> int dialog(lua_State* l) {
         throw Fault(
             "Dialog requires 1..4096 bytes of text and a title of at most 256 bytes without NUL");
     const bool accepted = job(l).control.dialog({Confirm, std::string(text), std::string(title)});
-    if constexpr (Confirm) {
+    if constexpr (Confirm)
         lua_pushboolean(l, accepted);
-        return 1;
-    }
-    return 0;
+    return Confirm ? 1 : 0;
 }
 int tap(lua_State* l) {
     job(l).tap(key_name(l, 1));
